@@ -30,6 +30,8 @@ pub mod events;
 pub mod magic;
 pub mod p6;
 pub mod sim;
+#[cfg(feature = "arena")]
+pub mod gate;
 pub mod state;
 
 #[cfg(target_os = "solana")]
@@ -39,7 +41,12 @@ use errors::FallRushError;
 use events::*;
 use state::*;
 
+#[cfg(not(feature = "arena"))]
 declare_id!("4yehffTS5zxw9vqHpmiAgxoqqUDBVgrCTyH5eyL4Dsk4");
+// Arena build (W3): its own program id (interface program-gated.md §1). Do not run `anchor keys sync` (it rewrites
+// declare_id!); the keypair is programs/target/deploy/fall_rush_arena-keypair.json.
+#[cfg(feature = "arena")]
+declare_id!("7KUtUjMqAB2dy5e15DDdcSPkXCtSNuxX7d3Ef6aGgwv4");
 
 /// Request signer for VRF draws: `PDA(["identity"], crate::ID)`, derived at compile time
 /// (SDK 0.18; replaces the runtime lookup inside the removed `create_request_scoped_randomness_ix`).
@@ -535,6 +542,11 @@ pub mod fall_rush {
             ib.ring = [sim::InEntry { tick: 0, input: [0; 4] }; sim::RING];
             ib.latest = 0;
         }
+        #[cfg(feature = "arena")]
+        {
+            drop(a);
+            gate::on_open_lobby(&ctx.accounts.arena.to_account_info(), ctx.remaining_accounts)?;
+        }
         Ok(())
     }
 
@@ -542,6 +554,8 @@ pub mod fall_rush {
     /// itself or a session signer with a valid `SessionTokenV2` (authority = `wallet`, target = this program, not
     /// expired; seeds checked). The signer becomes the slot's InputBuf writer, the wallet its roster identity.
     pub fn join_lobby(ctx: Context<JoinLobby>, slot: u8, cosmetic: u8, wallet: Pubkey) -> Result<()> {
+        #[cfg(feature = "arena")]
+        gate::require_not_agent(&ctx.accounts.arena.to_account_info(), slot)?;
         let me = ctx.accounts.player.key();
         let token_key = match &ctx.accounts.session_token {
             Some(t) => {
@@ -573,6 +587,8 @@ pub mod fall_rush {
     /// ER. The Final on-chain after Classic rounds 1–3 (doc 15 OC-11): game authority; the `Match` after round 3 with
     /// exactly `slots` alive. Then the keeper schedules ticks.
     pub fn start_final(ctx: Context<StartSim>, slots: [u8; 3]) -> Result<()> {
+        #[cfg(feature = "arena")]
+        gate::require_realtime(&ctx.accounts.arena.to_account_info())?;
         let mut a = ctx.accounts.arena.load_mut()?;
         keq!(a.authority, ctx.accounts.authority.key(), FallRushError::Unauthorized);
         require!(a.status == sim::arena_status::LOBBY, FallRushError::BadArenaState);
@@ -590,6 +606,10 @@ pub mod fall_rush {
 
     /// ER. Roster lock + start: free slots become bots, the director starts from the match's VRF seed.
     pub fn start_sim(ctx: Context<StartSim>) -> Result<()> {
+        #[cfg(feature = "arena")]
+        if gate::is_gated(&[ctx.accounts.arena.to_account_info()]) {
+            return gate::start_sim_gated(ctx);
+        }
         let mut a = ctx.accounts.arena.load_mut()?;
         keq!(a.authority, ctx.accounts.authority.key(), FallRushError::Unauthorized);
         require!(a.status == sim::arena_status::LOBBY, FallRushError::BadArenaState);
@@ -605,6 +625,18 @@ pub mod fall_rush {
         require!(m.flags & sim::MATCH_SIM_STARTED == 0, FallRushError::InvalidStatus);
         m.flags |= sim::MATCH_SIM_STARTED;
         sim::start_sim(&mut a, &mut w, m, lobby)
+    }
+
+    /// Arena build (W3). Authority, arena not running: gated mode on / off and the decision window (0 = 10 s).
+    #[cfg(feature = "arena")]
+    pub fn set_gate(ctx: Context<GateAuth>, gate_mode: u8, window_ms: u32) -> Result<()> {
+        gate::set_gate(ctx, gate_mode, window_ms)
+    }
+
+    /// Arena build (W3). Authority, lobby: seats an agent at `slot` with the seat key `seat` (interface §4).
+    #[cfg(feature = "arena")]
+    pub fn join_agent(ctx: Context<JoinAgent>, slot: u8, wallet: Pubkey) -> Result<()> {
+        gate::join_agent(ctx, slot, wallet)
     }
 
     /// ER. The hot tick (see `sim::tick`). Accounts: arena, world, event log, match, 5 maps, 12 InputBufs — all in
@@ -647,6 +679,8 @@ pub mod fall_rush {
     /// ER. Schedules the timed task driving `tick()` (any payer: the keeper is permissionless). The task id comes
     /// from the arena's next nonce. remaining_accounts = the tick account list.
     pub fn schedule_ticks<'info>(ctx: Context<'info, ScheduleTicks<'info>>, interval_ms: i64, iterations: i64) -> Result<()> {
+        #[cfg(feature = "arena")]
+        gate::require_realtime(&ctx.accounts.arena.to_account_info())?;
         let world = ctx.remaining_accounts.get(1).ok_or(error!(FallRushError::BadTask))?.key();
         let tid = {
             let mut a = ctx.accounts.arena.load_mut()?;
@@ -1002,7 +1036,7 @@ pub struct InitArena<'info> {
     pub authority: Signer<'info>,
     #[account(seeds = [CONFIG_SEED], bump = config.bump)]
     pub config: Account<'info, GameConfig>,
-    #[account(init, payer = authority, space = 8 + core::mem::size_of::<sim::Arena>(), seeds = [sim::ARENA_SEED, &[id]], bump)]
+    #[account(init, payer = authority, space = sim::ARENA_SPACE, seeds = [sim::ARENA_SEED, &[id]], bump)]
     pub arena: AccountLoader<'info, sim::Arena>,
     #[account(init, payer = authority, space = 8 + core::mem::size_of::<sim::WorldAcc>(), seeds = [sim::WORLD_SEED, arena.key().as_ref()], bump)]
     pub world: AccountLoader<'info, sim::WorldAcc>,
@@ -1020,7 +1054,7 @@ pub struct InitInput<'info> {
     pub config: Account<'info, GameConfig>,
     #[account(mut, seeds = [sim::ARENA_SEED, &[id]], bump)]
     pub arena: AccountLoader<'info, sim::Arena>,
-    #[account(init, payer = authority, space = 8 + core::mem::size_of::<sim::InputBuf>(), seeds = [sim::INPUT_SEED, arena.key().as_ref(), &[slot]], bump)]
+    #[account(init, payer = authority, space = sim::INPUT_SPACE, seeds = [sim::INPUT_SEED, arena.key().as_ref(), &[slot]], bump)]
     pub input: AccountLoader<'info, sim::InputBuf>,
     pub system_program: Program<'info, System>,
 }
@@ -1178,4 +1212,28 @@ mod identity_tests {
         let (cb, _) = Pubkey::find_program_address(&[b"identity", crate::ID.as_ref()], &vrf_program);
         assert_eq!(VRF_CALLBACK_IDENTITY, cb);
     }
+}
+
+// ---------------------------------------------------------------- Arena W3 gated mode (gate.rs)
+
+#[cfg(feature = "arena")]
+#[derive(Accounts)]
+pub struct GateAuth<'info> {
+    pub authority: Signer<'info>,
+    #[account(mut)]
+    pub arena: AccountLoader<'info, sim::Arena>,
+}
+
+#[cfg(feature = "arena")]
+#[derive(Accounts)]
+pub struct JoinAgent<'info> {
+    pub authority: Signer<'info>,
+    #[account(mut)]
+    pub arena: AccountLoader<'info, sim::Arena>,
+    #[account(mut)]
+    pub input: AccountLoader<'info, sim::InputBuf>,
+    /// CHECK: the seat key (becomes `InputBuf.owner`; signs the seat's commits); not a signer here
+    pub seat: UncheckedAccount<'info>,
+    /// With a session token: `session_signer == seat`, `authority == wallet` (join_lobby checks).
+    pub session_token: Option<Box<Account<'info, session_keys::SessionTokenV2>>>,
 }

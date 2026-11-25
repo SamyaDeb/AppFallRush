@@ -51,6 +51,16 @@ pub const INPUT_LEAD_MAX: u32 = (RING as u32) - INPUT_BATCH as u32;
 
 /// `Match::flags` bit set by `start_sim` (bits 1..=4 are `commit_round`'s per-round marks, bit 0 = unranked).
 pub const MATCH_SIM_STARTED: u8 = 0x20;
+
+/// Account sizes for `init_arena` / `init_input`: the arena build adds the gated tails (interface program-gated.md §2).
+#[cfg(not(feature = "arena"))]
+pub const ARENA_SPACE: usize = 8 + core::mem::size_of::<Arena>();
+#[cfg(feature = "arena")]
+pub const ARENA_SPACE: usize = crate::gate::ARENA_TAIL_END;
+#[cfg(not(feature = "arena"))]
+pub const INPUT_SPACE: usize = 8 + core::mem::size_of::<InputBuf>();
+#[cfg(feature = "arena")]
+pub const INPUT_SPACE: usize = crate::gate::RING_END;
 /// `Match::flags` bit: the match's Final runs on-chain after Classic rounds 1–3 (`start_final`, doc 15 OC-11).
 pub const MATCH_FINAL_MODE: u8 = 0x40;
 
@@ -250,7 +260,7 @@ pub fn map_bytes<'a>(info: &AccountInfo, d: &'a [u8]) -> Option<&'a [u8]> {
     d.get(MAP_HDR..MAP_HDR + len)
 }
 
-fn zero_copy_mut<'a, T: bytemuck::Pod + anchor_lang::Discriminator>(info: &'a AccountInfo) -> Option<core::cell::RefMut<'a, T>> {
+pub(crate) fn zero_copy_mut<'a, T: bytemuck::Pod + anchor_lang::Discriminator>(info: &'a AccountInfo) -> Option<core::cell::RefMut<'a, T>> {
     if info.owner != &crate::ID || !info.is_writable {
         return None;
     }
@@ -261,7 +271,7 @@ fn zero_copy_mut<'a, T: bytemuck::Pod + anchor_lang::Discriminator>(info: &'a Ac
     Some(core::cell::RefMut::map(d, |d| bytemuck::from_bytes_mut(&mut d[8..8 + core::mem::size_of::<T>()])))
 }
 
-fn zero_copy_ref<'a, T: bytemuck::Pod + anchor_lang::Discriminator>(info: &'a AccountInfo) -> Option<core::cell::Ref<'a, T>> {
+pub(crate) fn zero_copy_ref<'a, T: bytemuck::Pod + anchor_lang::Discriminator>(info: &'a AccountInfo) -> Option<core::cell::Ref<'a, T>> {
     if info.owner != &crate::ID {
         return None;
     }
@@ -292,6 +302,10 @@ pub fn crank(accs: &[AccountInfo], budget: u32) -> Result<()> {
 }
 
 fn tick_with(accs: &[AccountInfo], budget: u32) -> Result<()> {
+    #[cfg(feature = "arena")]
+    if crate::gate::is_gated(accs) {
+        return crate::gate::tick_gated(accs, budget);
+    }
     let code = tick_inner(accs, budget);
     if let Some(w) = accs.get(1).and_then(zero_copy_mut::<WorldAcc>) {
         let mut w = w;
@@ -527,7 +541,7 @@ fn match_aborted(info: &AccountInfo) -> bool {
 
 /// Writes the director's state into the `Match` account: round, alive / eliminated / champion, transcript, deal,
 /// status. Done on director phase changes only (a `Match` deserialize is ≈ 10k CU).
-fn mirror_match(info: &AccountInfo, w: &World) {
+pub(crate) fn mirror_match(info: &AccountInfo, w: &World) {
     use rush_core::rules::director::phase as dp;
     if info.owner != &crate::ID || !info.is_writable {
         return;

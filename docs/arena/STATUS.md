@@ -18,6 +18,12 @@
   p1-check OK after the merge (86 tests, 10/10 vectors native + WASM). Consequences in doc 17 §8.
 - **Phase plan:** `docs/arena/18-PHASE-PLAN.md` (phases, gates, timeline, ownership, sync rule).
 
+- **W3-0 interface frozen:** `docs/arena/interfaces/program-gated.md` v1 (`c8c0c2c`), for the W2 gateway and W4 bridge.
+- **W3a gated skeleton:** Arena program id `7KUtUjMqAB2dy5e15DDdcSPkXCtSNuxX7d3Ef6aGgwv4` (`--features arena`), gate
+  tails, `set_gate` / `join_agent`, gated `start_sim` / `tick` / `crank`. LiteSVM: gated 4/4; econ + p6 8/8 on both
+  builds. Feature-off build = the same program as before W3 (only panic line numbers differ, `scripts/w3-identity.py`).
+  Proof: `docs/proof/A3-gated.md`.
+
 ## Next
 - **Remaining plan R1–R13** in doc 18 §1b. Now: R1 rebase W2 + W3 onto `arena`; R2 W3 close-out (v1.1 interface);
   start new sessions for W4 bridge (R3), W6 spectator (R7), W5 house agents + caster (R8), W8 skill (R9).
@@ -27,6 +33,9 @@
   Chaos, Ghost Duels; M0 setup + kill tests 27 Nov. Waiting on: the test phone, OK to install the Android toolchain.
 - Tuning candidates (not blocking): ROB steal cooldown (ROB qualifies 80 %), weak `block` / `knock_down` / `hunt` /
   `bait` / `patient`.
+- W3b: `commit_intent` / `reveal_intent` / `advance_beat`, rule tests, full gated League match parity vs a native
+  `step_slice` replay, CU table.
+- W3c (Crown → ArenaVault, `claim_crown`): only after W3a/W3b are green and Akash says go.
 
 ## Blocked / waiting
 - **[ASK DEV3PACK] urgent:** Arena code was written before 27 Nov (W1, W2-0, W3-0); confirm allowed (doc 18 §5)
@@ -34,6 +43,11 @@
 - [ASK BYTE] WebGL in capture, caster role, call limit (doc 15 §3)
 
 ## Decisions taken today
+- W3 gated mode G-1…G-7 (interface §9): the program ends beats itself with `beat_boundary` (no `ticks` argument);
+  hash = sha256("fallrush-arena-intent-v1" ‖ arena ‖ match PDA ‖ slot ‖ beat LE ‖ code ‖ arg ‖ salt16); validity
+  checked at `advance_beat`; revoked session = AUTO while revoked; drops enter at a beat's first tick only; no
+  real-time gate in gated mode; gate state in tails after `Arena` / `InputBuf` (+ reserved `vault`).
+- W3 works in its own git worktree (the W2 session shares `~/Downloads/fall-rush-arena`).
 - AR-02 as revised by doc 17: intents are inputs beside the World (unchanged).
 - `SPIRAL` = left / right lane of the current floor (the code's Survival `section` is a floor, not a side).
 - `TAKE_ROUTE` metadata derived from waypoints at runtime (the blob has none); no mapblob change.

@@ -1,0 +1,591 @@
+//! Arena W3: gated mode (`docs/arena/interfaces/program-gated.md` v1). Compiled only with `--features arena`.
+//!
+//! Agents decide one intent per beat; the World stays paused at a beat boundary (`gate_reached`) until
+//! `advance_beat` applies the revealed intents. `tick` / `crank` run the beat and stop at the next boundary, which the
+//! program finds itself with rush-core's `beat_boundary` (G-1). The live build has none of this: every hook into
+//! existing code is a `#[cfg(feature = "arena")]` statement, and the gated tick is a separate copy of the tick body
+//! (`tick_inner_gated`) so the realtime path stays as it is.
+//!
+//! State lives in fixed tails after the existing structs (interface §2): `ArenaGate` after `Arena`, an 8-entry
+//! `IntentRec` ring after `InputBuf`. Accounts of this program are created at the full size, so no realloc.
+
+use anchor_lang::prelude::*;
+use rush_core::bots::intent::{self, BeatMark, Intent};
+use rush_core::config::MovementParams;
+use rush_core::input::InputCmd;
+use rush_core::mapblob::MapView;
+use rush_core::world::{StepEvents, World};
+
+use crate::errors::FallRushError;
+use crate::sim::{self, arena_status, tick_code, Arena, InputBuf, WorldAcc, MAP_LOBBY_SLOT, MAP_SLOTS, N, RING};
+
+/// Account offset of the `ArenaGate` tail (8 discriminator + `Arena`).
+pub const ARENA_TAIL_OFF: usize = 8 + core::mem::size_of::<Arena>();
+pub const ARENA_TAIL_END: usize = ARENA_TAIL_OFF + core::mem::size_of::<ArenaGate>();
+/// Account offset of the intent ring (8 discriminator + `InputBuf`).
+pub const RING_OFF: usize = 8 + core::mem::size_of::<InputBuf>();
+pub const RING_N: usize = 8;
+pub const RING_END: usize = RING_OFF + RING_N * core::mem::size_of::<IntentRec>();
+
+pub mod mode {
+    pub const REALTIME: u8 = 0;
+    pub const GATED: u8 = 1;
+}
+
+pub mod rec_state {
+    pub const EMPTY: u8 = 0;
+    pub const COMMITTED: u8 = 1;
+    pub const REVEALED: u8 = 2;
+}
+
+/// The gated tick's no-op code (interface §4): the World is paused at a beat boundary.
+pub const TICK_GATED: u8 = 5;
+pub const DEFAULT_WINDOW_MS: u32 = 10_000;
+pub const DOMAIN: &[u8; 24] = b"fallrush-arena-intent-v1";
+/// `Intent::AUTO.to_bytes()`.
+pub const AUTO_BYTES: [u8; 2] = [0, 0xFF];
+
+#[zero_copy]
+#[repr(C)]
+pub struct ArenaGate {
+    pub gate_mode: u8,
+    pub gate_reached: u8,
+    pub agent_mask: u16,
+    pub beat: u32,
+    pub gate_tick: u32,
+    pub window_slots: u32,
+    pub beat_deadline_slot: u64,
+    pub commit_mask: u16,
+    pub reveal_mask: u16,
+    pub elig_mask: u16,
+    pub live_mask: u16,
+    pub auto_mask: u16,
+    pub drop_cut: u8,
+    pub _pad0: u8,
+    pub cur_intents: [[u8; 2]; N],
+    pub mark_tick: u32,
+    pub mark_wave: i32,
+    pub mark_phase: u8,
+    pub mark_floor: [u8; N],
+    pub _pad1: [u8; 7],
+    pub beat_open_slot: u64,
+    pub vault: Pubkey,
+    pub _reserved: [u8; 64],
+}
+
+#[zero_copy]
+#[repr(C)]
+pub struct IntentRec {
+    pub beat: u32,
+    pub commit: [u8; 32],
+    pub code: u8,
+    pub arg: i8,
+    pub state: u8,
+    pub _pad: u8,
+}
+
+impl ArenaGate {
+    pub fn mark(&self) -> BeatMark {
+        BeatMark { tick: self.mark_tick, phase: self.mark_phase, floor: self.mark_floor, wave: self.mark_wave }
+    }
+    pub fn set_mark(&mut self, m: &BeatMark) {
+        self.mark_tick = m.tick;
+        self.mark_phase = m.phase;
+        self.mark_floor = m.floor;
+        self.mark_wave = m.wave;
+    }
+}
+
+// Interface v1 §2 offsets (account offsets = tail offset + field offset).
+const _: () = assert!(core::mem::size_of::<ArenaGate>() == 192);
+const _: () = assert!(ARENA_TAIL_OFF == 1432);
+const _: () = assert!(core::mem::offset_of!(ArenaGate, beat) == 4);
+const _: () = assert!(core::mem::offset_of!(ArenaGate, beat_deadline_slot) == 16);
+const _: () = assert!(core::mem::offset_of!(ArenaGate, cur_intents) == 36);
+const _: () = assert!(core::mem::offset_of!(ArenaGate, mark_tick) == 60);
+const _: () = assert!(core::mem::offset_of!(ArenaGate, mark_floor) == 69);
+const _: () = assert!(core::mem::offset_of!(ArenaGate, beat_open_slot) == 88);
+const _: () = assert!(core::mem::offset_of!(ArenaGate, vault) == 96);
+const _: () = assert!(ARENA_TAIL_END == 1624);
+const _: () = assert!(core::mem::size_of::<IntentRec>() == 40);
+const _: () = assert!(RING_OFF == 248);
+const _: () = assert!(RING_END == 568);
+
+// ------------------------------------------------------------------ errors and events
+
+#[error_code(offset = 6100)]
+pub enum ArenaError {
+    #[msg("Arena is not running in gated mode")]
+    GateOff,
+    #[msg("Beat is not the arena's open beat")]
+    WrongBeat,
+    #[msg("Slot is not an agent seat (or the seat is taken)")]
+    NotAgentSeat,
+    #[msg("Slot is out of the match")]
+    SlotOut,
+    #[msg("Intent already committed for this beat")]
+    AlreadyCommitted,
+    #[msg("Decision window closed")]
+    CommitClosed,
+    #[msg("No commitment for this beat")]
+    NoCommit,
+    #[msg("Reveal does not match the commitment")]
+    BadRevealHash,
+    #[msg("Reveals are not open yet")]
+    RevealNotOpen,
+    #[msg("Intent already revealed")]
+    AlreadyRevealed,
+    #[msg("The previous beat is still running")]
+    GateNotReached,
+    #[msg("Decision window open: a live seat has not revealed")]
+    DecisionOpen,
+    #[msg("Match is over")]
+    MatchOver,
+    #[msg("Gated-mode argument or arena state invalid")]
+    GateBadArg,
+}
+
+#[event]
+pub struct GatedStart {
+    pub arena: Pubkey,
+    pub match_account: Pubkey,
+    pub agent_mask: u16,
+    pub core_version: u16,
+    pub window_slots: u32,
+    pub deadline_slot: u64,
+}
+
+#[event]
+pub struct GateReached {
+    pub arena: Pubkey,
+    pub beat: u32,
+    pub tick: u32,
+}
+
+// ------------------------------------------------------------------ tail access
+
+/// The gate tail of an Arena account's data (`None` if the account is too short).
+pub fn gate_of(d: &[u8]) -> Option<&ArenaGate> {
+    d.get(ARENA_TAIL_OFF..ARENA_TAIL_END).map(bytemuck::from_bytes)
+}
+
+pub fn gate_of_mut(d: &mut [u8]) -> Option<&mut ArenaGate> {
+    d.get_mut(ARENA_TAIL_OFF..ARENA_TAIL_END).map(bytemuck::from_bytes_mut)
+}
+
+/// The intent ring of an InputBuf account's data.
+pub fn ring_of_mut(d: &mut [u8]) -> Option<&mut [IntentRec; RING_N]> {
+    d.get_mut(RING_OFF..RING_END).map(bytemuck::from_bytes_mut)
+}
+
+/// A copy of the gate of an Arena account of this program (`None`: not ours, wrong type or too short).
+pub fn read_gate(info: &AccountInfo) -> Option<ArenaGate> {
+    if info.owner != &crate::ID {
+        return None;
+    }
+    let d = info.try_borrow_data().ok()?;
+    if d.len() < ARENA_TAIL_END || d[..8] != *<Arena as anchor_lang::Discriminator>::DISCRIMINATOR {
+        return None;
+    }
+    gate_of(&d).copied()
+}
+
+/// Is `accs[0]` (the tick's arena) in gated mode?
+pub fn is_gated(accs: &[AccountInfo]) -> bool {
+    accs.first().and_then(read_gate).is_some_and(|g| g.gate_mode == mode::GATED)
+}
+
+/// The gate of an Arena account, or `GateBadArg` when the account has no tail.
+fn gate_req(info: &AccountInfo) -> Result<ArenaGate> {
+    read_gate(info).ok_or(error!(ArenaError::GateBadArg))
+}
+
+fn with_gate_mut<R>(info: &AccountInfo, f: impl FnOnce(&mut ArenaGate) -> R) -> Result<R> {
+    let mut d = info.try_borrow_mut_data()?;
+    let g = gate_of_mut(&mut d).ok_or(error!(ArenaError::GateBadArg))?;
+    Ok(f(g))
+}
+
+// ------------------------------------------------------------------ hooks into existing instructions
+
+/// `join_lobby` (arena build): a human cannot take an agent seat.
+pub fn require_not_agent(arena: &AccountInfo, slot: u8) -> Result<()> {
+    if let Some(g) = read_gate(arena) {
+        require!((slot as usize) >= N || g.agent_mask >> slot & 1 == 0, FallRushError::SlotTaken);
+    }
+    Ok(())
+}
+
+/// `start_final` / `schedule_ticks` (arena build): not in gated mode (gated matches start with `start_sim` and are
+/// driven by the bridge's cranks, not by timed tasks).
+pub fn require_realtime(arena: &AccountInfo) -> Result<()> {
+    if let Some(g) = read_gate(arena) {
+        require!(g.gate_mode != mode::GATED, ArenaError::GateBadArg);
+    }
+    Ok(())
+}
+
+/// `open_lobby` (arena build): clears the per-match gate state (mode and window stay) and the intent rings.
+pub fn on_open_lobby(arena: &AccountInfo, inputs: &[AccountInfo]) -> Result<()> {
+    if read_gate(arena).is_none() {
+        return Ok(());
+    }
+    with_gate_mut(arena, |g| {
+        let (m, win, vault) = (g.gate_mode, g.window_slots, g.vault);
+        *g = bytemuck::Zeroable::zeroed();
+        g.gate_mode = m;
+        g.window_slots = win;
+        g.vault = vault;
+        g.cur_intents = [AUTO_BYTES; N];
+    })?;
+    for info in inputs {
+        let mut d = info.try_borrow_mut_data()?;
+        if let Some(r) = ring_of_mut(&mut d) {
+            *r = bytemuck::Zeroable::zeroed();
+        }
+    }
+    Ok(())
+}
+
+// ------------------------------------------------------------------ set_gate / join_agent
+
+/// `set_gate(gate_mode, window_ms)`: authority; arena not running.
+pub fn set_gate(ctx: Context<crate::GateAuth>, gate_mode: u8, window_ms: u32) -> Result<()> {
+    let arena_info = ctx.accounts.arena.to_account_info();
+    gate_req(&arena_info)?;
+    let slot_ms = {
+        let a = ctx.accounts.arena.load()?;
+        keq!(a.authority, ctx.accounts.authority.key(), FallRushError::Unauthorized);
+        require!(a.status != arena_status::RUNNING, FallRushError::BadArenaState);
+        a.slot_ms.max(1) as u32
+    };
+    require!(gate_mode == mode::REALTIME || gate_mode == mode::GATED, ArenaError::GateBadArg);
+    let ms = if window_ms == 0 { DEFAULT_WINDOW_MS } else { window_ms };
+    let win = ms.div_ceil(slot_ms).max(1);
+    with_gate_mut(&arena_info, |g| {
+        g.gate_mode = gate_mode;
+        g.window_slots = win;
+    })
+}
+
+/// `join_agent(slot, wallet)`: the authority seats an agent. `seat` becomes the slot's InputBuf writer (commits);
+/// with a `SessionTokenV2` the join_lobby checks apply (`session_signer == seat`, `authority == wallet`). The World
+/// sees a bot seat (roster `bot:<slot>`); `wallets[]` / `human_mask` stay untouched.
+pub fn join_agent(ctx: Context<crate::JoinAgent>, slot: u8, wallet: Pubkey) -> Result<()> {
+    let ainfo = ctx.accounts.arena.to_account_info();
+    let g = gate_req(&ainfo)?;
+    require!(g.gate_mode == mode::GATED, ArenaError::GateOff);
+    let seat = ctx.accounts.seat.key();
+    let token_key = match &ctx.accounts.session_token {
+        Some(t) => {
+            crate::sim_session_check(t, &seat, &wallet)?;
+            t.key()
+        }
+        None => Pubkey::default(),
+    };
+    let s = slot as usize;
+    {
+        let mut a = ctx.accounts.arena.load_mut()?;
+        keq!(a.authority, ctx.accounts.authority.key(), FallRushError::Unauthorized);
+        require!(a.status == arena_status::LOBBY, FallRushError::BadArenaState);
+        require!(s < N, FallRushError::InvalidSlot);
+        require!((a.human_mask | g.agent_mask) >> s & 1 == 0, ArenaError::NotAgentSeat);
+        require!(seat != Pubkey::default() && !a.owners.contains(&seat), FallRushError::AlreadyJoined);
+        keq!(a.inputs[s], ctx.accounts.input.key(), FallRushError::InvalidSlot);
+        a.owners[s] = seat;
+        let mut ib = ctx.accounts.input.load_mut()?;
+        ib.owner = seat;
+        ib.token = token_key;
+    }
+    with_gate_mut(&ainfo, |g| g.agent_mask |= 1 << s)
+}
+
+// ------------------------------------------------------------------ start_sim (gated)
+
+/// After `sim::start_sim` in gated mode: agent seats at tier GOOD + the Rush League (`set_league`), the World paused
+/// at its start tick with beat 0 open.
+pub fn start_gated(wa: &mut WorldAcc, agent_mask: u16) -> Result<u32> {
+    let mut w = sim::heap_world();
+    require!(w.load_from(&wa.world[..wa.len as usize]), FallRushError::BadArenaState);
+    let mut s = 0;
+    while s < N {
+        if agent_mask >> s & 1 == 1 {
+            w.players[s].bot.tier = rush_core::bots::tier::GOOD;
+        }
+        s += 1;
+    }
+    intent::set_league(&mut w, agent_mask);
+    let n = w.to_bytes(&mut wa.world);
+    wa.len = n as u32;
+    Ok(w.tick)
+}
+
+/// The gate tail at a gated start.
+pub fn open_first_beat(g: &mut ArenaGate, tick: u32, now: u64) {
+    g.gate_reached = 1;
+    g.beat = 0;
+    g.gate_tick = tick;
+    g.commit_mask = 0;
+    g.reveal_mask = 0;
+    g.elig_mask = g.agent_mask;
+    g.live_mask = 0;
+    g.auto_mask = 0;
+    g.drop_cut = 0;
+    g.cur_intents = [AUTO_BYTES; N];
+    g.set_mark(&BeatMark::default());
+    g.beat_open_slot = now;
+    g.beat_deadline_slot = now.saturating_add(g.window_slots as u64);
+}
+
+/// `start_sim` (arena build, gated arena): the existing handler's checks and `sim::start_sim`, then the gated set-up.
+pub fn start_sim_gated(ctx: Context<crate::StartSim>) -> Result<()> {
+    let ainfo = ctx.accounts.arena.to_account_info();
+    let g0 = gate_req(&ainfo)?;
+    let (tick, mkey, core) = {
+        let mut a = ctx.accounts.arena.load_mut()?;
+        keq!(a.authority, ctx.accounts.authority.key(), FallRushError::Unauthorized);
+        require!(a.status == arena_status::LOBBY, FallRushError::BadArenaState);
+        keq!(a.match_account, ctx.accounts.match_account.key(), FallRushError::BadArenaState);
+        keq!(a.maps[MAP_LOBBY_SLOT], ctx.accounts.lobby_map.key(), FallRushError::BadMap);
+        require!(g0.agent_mask != 0 && g0.agent_mask & a.human_mask == 0 && g0.window_slots > 0, ArenaError::GateBadArg);
+        let info = ctx.accounts.lobby_map.to_account_info();
+        let d = info.try_borrow_data()?;
+        let lobby = sim::map_bytes(&info, &d).ok_or(error!(FallRushError::BadMap))?;
+        let mut w = ctx.accounts.world.load_mut()?;
+        keq!(w.arena, ctx.accounts.arena.key(), FallRushError::BadArenaState);
+        let m = &mut ctx.accounts.match_account;
+        require!(m.flags & sim::MATCH_SIM_STARTED == 0, FallRushError::InvalidStatus);
+        m.flags |= sim::MATCH_SIM_STARTED;
+        sim::start_sim(&mut a, &mut w, m, lobby)?;
+        let tick = start_gated(&mut w, g0.agent_mask)?;
+        (tick, a.match_account, u16::from_le_bytes(w.core_version))
+    };
+    let now = Clock::get()?.slot;
+    let g = with_gate_mut(&ainfo, |g| {
+        open_first_beat(g, tick, now);
+        *g
+    })?;
+    emit!(GatedStart { arena: ainfo.key(), match_account: mkey, agent_mask: g.agent_mask, core_version: core, window_slots: g.window_slots, deadline_slot: g.beat_deadline_slot });
+    Ok(())
+}
+
+// ------------------------------------------------------------------ gated tick / crank
+
+/// `tick()` / `crank(budget)` on a gated arena (same accounts; the arena must be writable). Never fails.
+pub fn tick_gated(accs: &[AccountInfo], budget: u32) -> Result<()> {
+    let (code, hit) = tick_inner_gated(accs, budget);
+    if let Some((beat, tick)) = hit {
+        let ok = with_gate_mut(&accs[0], |g| {
+            g.gate_reached = 1;
+            g.gate_tick = tick;
+        })
+        .is_ok();
+        if ok {
+            emit!(GateReached { arena: accs[0].key(), beat, tick });
+        }
+    }
+    if let Some(mut w) = accs.get(1).and_then(sim::zero_copy_mut::<WorldAcc>) {
+        w.executions = w.executions.wrapping_add(1);
+        w.last_code = code;
+    }
+    if code != tick_code::RAN {
+        msg!("tick no-op {}", code);
+    }
+    Ok(())
+}
+
+/// The realtime `tick_inner` with the gated rules (interface §4): no-op at the gate, intents from the gate tail on
+/// every part, no real-time gate, Chaos Drops only at a beat's first tick up to `drop_cut`, and `beat_boundary` after
+/// each completed tick. Returns the code and, when the beat ended, (beat that ended, tick).
+#[inline(never)]
+fn tick_inner_gated(accs: &[AccountInfo], budget: u32) -> (u8, Option<(u32, u32)>) {
+    if accs.len() < 9 + N || !accs[0].is_writable {
+        return (tick_code::BAD_ACCOUNTS, None);
+    }
+    let g = match read_gate(&accs[0]) {
+        Some(g) => g,
+        None => return (tick_code::BAD_ACCOUNTS, None),
+    };
+    let arena = match sim::zero_copy_ref::<Arena>(&accs[0]) {
+        Some(a) => a,
+        None => return (tick_code::BAD_ACCOUNTS, None),
+    };
+    if arena.status != arena_status::RUNNING {
+        return (tick_code::NOT_RUNNING, None);
+    }
+    let mut wa = match sim::zero_copy_mut::<WorldAcc>(&accs[1]) {
+        Some(w) => w,
+        None => return (tick_code::BAD_ACCOUNTS, None),
+    };
+    if wa.arena != accs[0].key() || arena.match_account != accs[3].key() {
+        return (tick_code::BAD_ACCOUNTS, None);
+    }
+    let mut k = 0;
+    while k < MAP_SLOTS {
+        if accs[4 + k].key() != arena.maps[k] {
+            return (tick_code::BAD_ACCOUNTS, None);
+        }
+        k += 1;
+    }
+    let part = wa.part_pending;
+    // gating only at tick boundaries: a tick in progress always finishes
+    if part == 0 && g.gate_reached != 0 {
+        return (TICK_GATED, None);
+    }
+    let clock = match Clock::get() {
+        Ok(c) => c,
+        Err(_) => return (tick_code::BAD_STATE, None),
+    };
+    if part == 0 && wa.ticks_run == 0 {
+        wa.start_slot = clock.slot;
+    }
+    let mut w = sim::heap_world();
+    if !w.load_from(&wa.world[..wa.len as usize]) {
+        return (tick_code::BAD_STATE, None);
+    }
+    // the running beat's intents (inputs beside the World; never written back)
+    let mut s = 0;
+    while s < N {
+        w.intents[s] = Intent::from_bytes(g.cur_intents[s]);
+        s += 1;
+    }
+    let mut h = sim::ProgHasher;
+    let map_slot = |w: &World| -> usize {
+        let id = if w.round_index >= 1 { w.map_key } else { rush_core::deal::LOBBY };
+        if (id as usize) < 4 {
+            id as usize
+        } else {
+            MAP_LOBBY_SLOT
+        }
+    };
+    if part == 0 {
+        let next = w.tick.wrapping_add(1);
+        let mut some = 0u16;
+        let mut s = 0;
+        while s < N {
+            let info = &accs[9 + s];
+            if info.key() != arena.inputs[s] {
+                return (tick_code::BAD_ACCOUNTS, None);
+            }
+            wa.cur[s] = [0; 4];
+            if arena.human_mask >> s & 1 == 1 {
+                if let Some(ib) = sim::zero_copy_ref::<InputBuf>(info) {
+                    let e = &ib.ring[next as usize % RING];
+                    if e.tick == next {
+                        wa.cur[s] = e.input;
+                        some |= 1 << s;
+                        wa.applied_tick[s] = next;
+                    }
+                }
+            }
+            s += 1;
+        }
+        wa.cur_some = some;
+        if let Some(id) = rush_core::rules::director::needs_map(&w) {
+            let ms = if (id as usize) < 4 { id as usize } else { MAP_LOBBY_SLOT };
+            let d = match accs[4 + ms].try_borrow_data() {
+                Ok(d) => d,
+                Err(_) => return (tick_code::BAD_STATE, None),
+            };
+            let mb = match sim::map_bytes(&accs[4 + ms], &d) {
+                Some(b) => b,
+                None => return (tick_code::BAD_STATE, None),
+            };
+            let v = match MapView::new(mb) {
+                Ok(v) => v,
+                Err(_) => return (tick_code::BAD_STATE, None),
+            };
+            rush_core::rules::director::load_round(&mut w, &v, &mut h);
+        }
+        // G-5: Chaos Drops enter only at the beat's first tick, up to the count taken at `advance_beat`
+        if w.tick == g.mark_tick {
+            if let Some(dqi) = accs.get(9 + N) {
+                ingest_drops_cut(dqi, &accs[0], &arena, &mut w, g.drop_cut);
+            }
+        }
+    }
+    let ms = map_slot(&w);
+    let d = match accs[4 + ms].try_borrow_data() {
+        Ok(d) => d,
+        Err(_) => return (tick_code::BAD_STATE, None),
+    };
+    let mb = match sim::map_bytes(&accs[4 + ms], &d) {
+        Some(b) => b,
+        None => return (tick_code::BAD_STATE, None),
+    };
+    let v = match MapView::new(mb) {
+        Ok(v) => v,
+        Err(_) => return (tick_code::BAD_STATE, None),
+    };
+    let mut inputs = [None; N];
+    let mut s = 0;
+    while s < N {
+        if wa.cur_some >> s & 1 == 1 {
+            let b = wa.cur[s];
+            inputs[s] = Some(InputCmd { move_x: b[0] as i8, move_y: b[1] as i8, buttons: b[2], cam_yaw: (b[3] as u16) << 8 });
+        }
+        s += 1;
+    }
+    let mut sc = sim::heap_scene(v);
+    let mut ev: Box<StepEvents> = Box::default();
+    let params = MovementParams::default();
+    let phase_before = w.dir.phase;
+    let next = rush_core::world::step_slice(&mut w, &inputs, &v, &params, &mut h, &mut ev, &mut sc, part, budget);
+    drop(sc);
+    let n = w.to_bytes(&mut wa.world);
+    wa.len = n as u32;
+    wa.tick = w.tick;
+    wa.budget_hit = wa.budget_hit.wrapping_add(ev.capped as u64);
+    if part == 0 {
+        wa.last_slot = clock.slot;
+    }
+    wa.part_pending = next;
+    if next == 0 {
+        wa.ticks_run = wa.ticks_run.wrapping_add(1);
+    }
+    wa.phase = w.dir.phase;
+    wa.round = w.dir.round;
+    wa.round_phase = w.round.phase;
+    if ev.n > 0 {
+        if let Some(mut log) = sim::zero_copy_mut::<sim::EventLog>(&accs[2]) {
+            let mut i = 0;
+            while i < ev.n.min(rush_core::world::MAX_EVENTS) {
+                let e = ev.ev[i];
+                let hd = log.head as usize % sim::EV_N;
+                log.e[hd] = sim::EvE { tick: e.tick, seq: e.seq, arg: e.arg, kind: e.kind, tag: e.tag, slot: e.slot, _pad: e.round };
+                log.head = log.head.wrapping_add(1);
+                i += 1;
+            }
+        }
+    }
+    if w.dir.phase != phase_before {
+        sim::mirror_match(&accs[3], &w);
+    }
+    // G-1: the program ends the beat (after a completed tick only)
+    let hit = if next == 0 && intent::beat_boundary(&w, &v, &g.mark()) { Some((g.beat.wrapping_sub(1), w.tick)) } else { None };
+    (tick_code::RAN, hit)
+}
+
+/// `sim::ingest_drops` with a cap: purchases `[queued, min(count, cut))` enter the World with the telegraph.
+#[inline(never)]
+fn ingest_drops_cut(dqi: &AccountInfo, arena_info: &AccountInfo, arena: &Arena, w: &mut World, cut: u8) {
+    let dq = match sim::zero_copy_ref::<crate::econ::DropQueue>(dqi) {
+        Some(d) => d,
+        None => return,
+    };
+    if dq.arena != arena_info.key() || dq.match_account != arena.match_account {
+        return;
+    }
+    let have = rush_core::drops::queued(&w.drop_queue);
+    let mut i = have;
+    let trigger = w.tick.wrapping_add(1).wrapping_add(rush_core::drops::TELEGRAPH);
+    let end = (dq.count as usize).min(dq.buys.len()).min(cut as usize);
+    while i < end {
+        let k = dq.buys[i].kind;
+        let arg = rush_core::drops::arg_for(w.hazard_seed, i as u8, k);
+        if !rush_core::drops::enqueue(&mut w.drop_queue, k, arg, trigger) {
+            break;
+        }
+        i += 1;
+    }
+}

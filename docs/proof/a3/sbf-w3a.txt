@@ -1,0 +1,22 @@
+# W3 sBPF builds 2026-11-25T09:05:13Z @ c8c0c2c+dirty
+cbea2565a3b08c919b8952a0a280c1f1ccccfff0c1156f1bd31427078fe8ac7f  target/deploy/fall_rush.so
+aafcc0705351582b7fa0cbba0810280500c93bf481df3f06486ea46c5272c489  target/deploy/fall_rush_arena.so
+1230408 target/deploy/fall_rush.so
+1275912 target/deploy/fall_rush_arena.so
+# identity (scripts/w3-identity.py baseline = c8c0c2c feature-off build, sha256 baa558606b86380f4eb182cfd58a399477c6d412d0154e511648550888ae079c):
+.rodata identical: True
+.data.rel.ro: 46 differing words, all Location.line: True
+.text: 134567 lines, 72 differ, all line-number stores: True
+SAME PROGRAM (only panic line numbers differ)
+
+running 4 tests
+test account_sizes_and_core_version ... ok
+test gated_start_pauses_the_world_at_beat_0 ... gated no-op crank(1000): 10626 CU
+gated no-op crank(6000): 10626 CU
+ok
+test realtime_mode_in_the_arena_build_still_ticks ... realtime crank(6000) in the arena build: 161427 CU
+ok
+test seat_rules ... ok
+
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+

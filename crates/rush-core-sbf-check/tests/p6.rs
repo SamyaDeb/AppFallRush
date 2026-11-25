@@ -15,7 +15,14 @@ use solana_sdk::pubkey::Pubkey;
 use solana_sdk::signature::{Keypair, Signer};
 use solana_sdk::transaction::Transaction;
 
-const PID: Pubkey = Pubkey::from_str_const("4yehffTS5zxw9vqHpmiAgxoqqUDBVgrCTyH5eyL4Dsk4");
+// Arena W3: `W3_ARENA=1` at test build time runs this suite on the arena build (`fall_rush_arena.so`, its own id) in
+// realtime mode; unset = the live build.
+const PID: Pubkey = if option_env!("W3_ARENA").is_some() {
+    Pubkey::from_str_const("7KUtUjMqAB2dy5e15DDdcSPkXCtSNuxX7d3Ef6aGgwv4")
+} else {
+    Pubkey::from_str_const("4yehffTS5zxw9vqHpmiAgxoqqUDBVgrCTyH5eyL4Dsk4")
+};
+const PROGRAM_SO: &str = if option_env!("W3_ARENA").is_some() { "programs/target/deploy/fall_rush_arena.so" } else { "programs/target/deploy/fall_rush.so" };
 const SESSION: Pubkey = Pubkey::from_str_const("KeyspM2ssCJbqUhQ4k7sveSiY4WjnYsrXkC8oDbwde5");
 const CORE: Pubkey = Pubkey::from_str_const("CoREENxT6tW1HoK8ypY1SxRMZTcVPm7R94rH4PZNhX7d");
 const SYS: Pubkey = Pubkey::from_str_const("11111111111111111111111111111111");
@@ -109,7 +116,7 @@ impl T {
     fn new() -> T {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let mut svm = LiteSVM::new();
-        svm.add_program(PID, &std::fs::read(root.join("programs/target/deploy/fall_rush.so")).expect("anchor build first")).unwrap();
+        svm.add_program(PID, &std::fs::read(root.join(PROGRAM_SO)).expect("anchor build first")).unwrap();
         svm.add_program(CORE, &std::fs::read(root.join("crates/rush-core-sbf-check/tests/fixtures/mpl_core.so")).expect("scripts/p4-fixtures.sh")).unwrap();
         let auth = Keypair::new();
         svm.airdrop(&auth.pubkey(), 100_000_000_000).unwrap();
