@@ -533,3 +533,79 @@ fn intent_vector_cases_exercise_the_intents() {
         assert!(differ >= 4, "{file}: only {differ}/8 vector cases are changed by their intents");
     }
 }
+
+#[test]
+fn all_agent_roster_plays_the_normal_ladder() {
+    use crate::rules::director;
+    let lb = real_map("Lobby.mapblob");
+    let lm = MapView::new(&lb).unwrap();
+    for (agents, want) in [(0xFFFu16, [8u8, 5, 3, 1]), (0x3F, [5, 4, 3, 1])] {
+        let mut w = World::new(&lm, 30);
+        director::start_match(&mut w, &lm, &[7u8; 32], 12, &[0u8; 32], &mut crate::world::NoHasher);
+        super::intent::set_league(&mut w, agents);
+        assert_eq!(w.dir.targets, want, "agent mask {agents:#x}");
+    }
+}
+
+/// Runs a 60 s Star Fountain League round (6 agents + 6 bots) with `f(w)` setting intents; returns (golden stars
+/// taken by slots 0..2, stars knocked loose from slots 3..5).
+#[allow(clippy::needless_range_loop)]
+fn skill_round(seed: u64, set: impl Fn(&mut World)) -> (u32, u32) {
+    let b = real_map("StarScramble.mapblob");
+    let m = MapView::new(&b).unwrap();
+    let mut w = league_world(&m, seed, 3);
+    set(&mut w);
+    let mut ev = StepEvents::default();
+    let (mut golden, mut dropped) = (0u32, 0u32);
+    let mut prev = [0i32; 12];
+    let mut t = 0;
+    while !crate::rules::is_over(&w) && t < 30 * 80 {
+        ev.n = 0;
+        step(&mut w, &[None; 12], &m, &MovementParams::default(), &mut NoHasher, &mut ev);
+        for s in 0..12 {
+            let sc = w.players[s].r.score;
+            if s < 3 && sc - prev[s] >= 3 {
+                golden += 1; // a golden star is worth 3 on StarScramble
+            }
+            if (3..6).contains(&s) && sc < prev[s] {
+                dropped += (prev[s] - sc) as u32;
+            }
+            prev[s] = sc;
+        }
+        t += 1;
+    }
+    (golden, dropped)
+}
+
+#[test]
+fn hunt_star_golden_takes_island_trips() {
+    let (mut g_auto, mut g_hunt) = (0, 0);
+    for seed in 1..=6u64 {
+        g_auto += skill_round(seed, |_| {}).0;
+        g_hunt += skill_round(seed, |w| {
+            for s in 0..3 {
+                assert!(set_intent(w, s, Intent::new(ic::HUNT_STAR, 0)));
+            }
+        })
+        .0;
+    }
+    std::println!("golden stars over 6 rounds: auto {g_auto}, hunt_star golden {g_hunt}");
+    assert_eq!(g_auto, 0, "AUTO bots never make island trips (pre-Arena behaviour)");
+    assert!(g_hunt >= 3, "golden hunters reach island stars ({g_hunt})");
+}
+
+#[test]
+fn league_dive_steal_knocks_stars_loose_for_rob() {
+    let (mut d_auto, mut d_rob) = (0, 0);
+    for seed in 1..=6u64 {
+        d_auto += skill_round(seed, |_| {}).1;
+        d_rob += skill_round(seed, |w| {
+            for s in 0..3 {
+                assert!(set_intent(w, s, Intent::new(ic::ROB, (s + 3) as i8)));
+            }
+        })
+        .1;
+    }
+    std::println!("stars lost by slots 3..5 over 6 rounds: auto {d_auto}, robbed {d_rob}");
+    assert!(d_rob > d_auto * 2 + 3, "robbers knock stars loose ({d_rob} vs {d_auto})");
+}

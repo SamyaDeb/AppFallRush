@@ -177,7 +177,8 @@ pub fn make_agent_seat(w: &mut World, map: &crate::mapblob::MapView, slot: usize
 }
 
 /// Sets the Rush League: `sf::AGENT` on exactly the slots in `agent_mask`, and (when a director match is running) the
-/// League round targets. `agent_mask == 0` turns the League off (classic rules).
+/// round targets: the normal ladder when every roster seat is an agent, else the League ladder. `agent_mask == 0`
+/// turns the League off (classic rules).
 pub fn set_league(w: &mut World, agent_mask: u16) {
     let mut n = 0u8;
     let mut i = 0;
@@ -190,7 +191,11 @@ pub fn set_league(w: &mut World, agent_mask: u16) {
         i += 1;
     }
     if n > 0 && w.dir.phase >= crate::rules::director::phase::ROSTER_LOCKED {
-        w.dir.targets = league_targets(n);
+        // D-A1-1: an all-agent roster (the Arena default) plays the normal ladder (12 → 8, 5, 3, 1); a roster that
+        // mixes agents and bots plays the League ladder over the agents (6 → 5, 4, 3, 1).
+        let all = w.dir.roster & !agent_mask == 0;
+        let size = w.dir.roster.count_ones() as i32;
+        w.dir.targets = if all { crate::rules::targets::round_targets(size).unwrap_or(league_targets(n)) } else { league_targets(n) };
     }
 }
 
@@ -354,7 +359,7 @@ pub fn random_intent(w: &World, slot: usize, r: &mut crate::vectors::Rng) -> Int
 
 /// Intent vector case `i` on `map`: a seeded League round at 30 Hz with [`VEC_AGENTS`] agent seats and bots in the
 /// other slots, beats cut by [`beat_boundary`], a random intent schedule per beat (some invalid on purpose: they fall
-/// back to AUTO), [`VEC_TICKS`] ticks. Skill / Final cases start 0–30 s into hazard time (stars, lid waves). Writes
+/// back to AUTO), [`VEC_TICKS`] ticks. Skill cases start 10–50 s, Final 0–30 s into hazard time. Writes
 /// the beat count, the schedule digest, the round state and the World hash.
 pub fn intents_case_with<'m>(w: &mut World, sc: &mut crate::collide::Scene<'m>, map: &crate::mapblob::MapView<'m>, seed: u64, i: u32, out: &mut [u8]) -> usize {
     intents_case_impl(w, sc, map, seed, i, out, false)
@@ -380,7 +385,8 @@ pub fn intents_case_impl<'m>(w: &mut World, sc: &mut crate::collide::Scene<'m>, 
     let mut ev = StepEvents::default();
     crate::rules::begin_round(w, map, 0, (VEC_AGENTS - 1) as u8, (1u16 << MAX_PLAYERS) - 1, 0, 0, &mut ev);
     if w.round.mode == mode::SKILL || w.round.mode == mode::FINAL {
-        let off = r.range(0, 900) as u32;
+        // Skill: 10–50 s in (golden stars live, carried stars to steal); Final: 0–30 s
+        let off = if w.round.mode == mode::SKILL { r.range(300, 1500) } else { r.range(0, 900) } as u32;
         w.round_start = w.round_start.wrapping_sub(off);
     }
     let params = crate::config::MovementParams::default();

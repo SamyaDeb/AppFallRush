@@ -417,9 +417,9 @@ fn noise(c: &Ctx, b: &mut BotState, plan: Plan) -> InputCmd {
         let ry = div_round(mx * sn + my * cs, ONE_Q15 as i64);
         let k = if precise { 1000 } else { c.sk.speed_permille };
         // P2 0.3: race bots pace (on-chain bots define the round length; Capsule Run Normal median 85–110 s)
-        let k = if c.w.round.mode == mode::RACE && !c.reference { div_round(k * RACE_PACE_PERMILLE as i64, 1000) } else { k };
-        // Arena ALL_IN / RUSH_CHECKPOINT: full stick (no tier speed scale, no race pacing).
-        let k = if c.intent.code == intent::code::ALL_IN || c.intent.code == intent::code::RUSH_CHECKPOINT { 1000 } else { k };
+        // (Arena D-A1-2: agent seats are not paced; only pre-Arena bots define the round length.)
+        let agent = c.w.players[c.slot].r.has(crate::rules::sf::AGENT);
+        let k = if c.w.round.mode == mode::RACE && !c.reference && !agent { div_round(k * RACE_PACE_PERMILLE as i64, 1000) } else { k };
         let mut ox = div_round(rx * k, 1000);
         let mut oy = div_round(ry * k, 1000);
         let l = isqrt_i64(ox * ox + oy * oy);

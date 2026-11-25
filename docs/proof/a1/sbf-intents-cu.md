@@ -2,15 +2,15 @@ Arena intents CU per tick (LiteSVM 0.9.1, 30 Hz, up to 40 s of RUSH per arm; CU 
 
 | map | players (agents) | arm | ticks | beats | CU p50 | CU p95 | CU max | parity |
 |---|---|---|---|---|---|---|---|---|
-| BlockPartyDash | 12 (6) | auto | 1200 | 18 | 906541 | 1039602 | 1848613 | OK |
-| BlockPartyDash | 12 (6) | intents | 1200 | 16 | 933061 | 1072485 | 2005868 | OK |
-| GooTower | 12 (6) | auto | 1200 | 38 | 535167 | 712604 | 929131 | OK |
-| GooTower | 12 (6) | intents | 1200 | 34 | 518172 | 724935 | 984188 | OK |
-| StarScramble | 12 (6) | auto | 1200 | 5 | 427097 | 568660 | 825404 | OK |
-| StarScramble | 12 (6) | intents | 1200 | 5 | 524905 | 763520 | 970988 | OK |
-| CrumbleShelf | 12 (6) | auto | 1200 | 20 | 387759 | 793081 | 1330221 | OK |
-| CrumbleShelf | 12 (6) | intents | 1200 | 20 | 388664 | 737658 | 1398671 | OK |
-| CrumbleShelf | 3 (3) | auto | 1200 | 20 | 136024 | 218225 | 270399 | OK |
-| CrumbleShelf | 3 (3) | intents | 1200 | 20 | 141271 | 207458 | 278536 | OK |
+| BlockPartyDash | 12 (6) | auto | 1200 | 22 | 892019 | 1054899 | 1635623 | OK |
+| BlockPartyDash | 12 (6) | intents | 1200 | 18 | 915710 | 1076840 | 1971796 | OK |
+| GooTower | 12 (6) | auto | 1200 | 38 | 535484 | 712928 | 929456 | OK |
+| GooTower | 12 (6) | intents | 1200 | 32 | 490167 | 733359 | 977848 | OK |
+| StarScramble | 12 (6) | auto | 1200 | 5 | 433856 | 577580 | 831130 | OK |
+| StarScramble | 12 (6) | intents | 1200 | 5 | 537218 | 789069 | 978775 | OK |
+| CrumbleShelf | 12 (6) | auto | 1200 | 20 | 388006 | 793321 | 1330461 | OK |
+| CrumbleShelf | 12 (6) | intents | 1200 | 20 | 388932 | 737916 | 1398931 | OK |
+| CrumbleShelf | 3 (3) | auto | 1200 | 20 | 136084 | 218285 | 270459 | OK |
+| CrumbleShelf | 3 (3) | intents | 1200 | 20 | 141335 | 207527 | 278600 | OK |
 
-Final, 3 agent seats with intents: worst tick 278536 CU (doc 03 §6.5 bar: ≤ 300,000).
+Final, 3 agent seats with intents: worst tick 278600 CU (doc 03 §6.5 bar: ≤ 300,000).

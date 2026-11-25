@@ -37,8 +37,9 @@ fn island_of(f: &StarFieldDef, a: i32) -> i32 {
     }
 }
 
-/// Star position for scoring: (x, z, value), or `None` when not a live, reachable target.
-fn star_target(c: &Ctx, hz: &Hazards, f: &StarFieldDef, id: i32, t30: i64) -> Option<(i32, i32, i64)> {
+/// Star position for scoring: (x, z, value, island), or `None` when not a live, reachable target. With `islands` (Arena HUNT_STAR golden only) an island star is a target too, at its spawn-tick
+/// pose, if the spring trip (≈ 3 s) fits before it expires: (x, z, value, island or −1).
+fn star_target_isl(c: &Ctx, hz: &Hazards, f: &StarFieldDef, id: i32, t30: i64, islands: bool) -> Option<(i32, i32, i64, i32)> {
     if !c.sc.spend(4) {
         return None; // work budget spent
     }
@@ -46,8 +47,14 @@ fn star_target(c: &Ctx, hz: &Hazards, f: &StarFieldDef, id: i32, t30: i64) -> Op
     if t30 < ss.spawn_t as i64 || t30 >= ss.expire_t as i64 || star_taken(c, id) {
         return None;
     }
-    if island_of(f, ss.anchor) >= 0 {
-        return None; // spring-pad island trips are not ported (see bots/mod.rs)
+    let isl = island_of(f, ss.anchor);
+    if isl >= 0 {
+        // AUTO: spring-pad island trips are not taken (see bots/mod.rs); HUNT_STAR golden takes them (`island_trip`)
+        if !islands || ss.expire_t as i64 - t30 < 90 {
+            return None;
+        }
+        let p = hazards::star_anchor(f, hz, ss.anchor, c.t60(0).max(2 * ss.spawn_t as i64));
+        return Some((p.x, p.z, ss.value as i64, isl));
     }
     let t60 = c.t60(0).max(2 * ss.spawn_t as i64);
     let p = hazards::star_anchor(f, hz, ss.anchor, t60);
@@ -55,7 +62,7 @@ fn star_target(c: &Ctx, hz: &Hazards, f: &StarFieldDef, id: i32, t30: i64) -> Op
     // Aim where it will be when we get there (≤ 1 s lead at 5 m/s).
     let lead30 = (isqrt_i64(dx * dx + dz * dz) * 30 / 5000).min(30);
     let p = if lead30 > 0 { hazards::star_anchor(f, hz, ss.anchor, t60 + 2 * lead30) } else { p };
-    Some((p.x, p.z, ss.value as i64))
+    Some((p.x, p.z, ss.value as i64, -1))
 }
 
 /// `SkillPlan` (simplified, see bots/mod.rs).
@@ -74,13 +81,17 @@ pub(crate) fn skill(c: &Ctx, b: &mut BotState) -> Plan {
     let mut best_score = i64::MIN;
     let (mut bx, mut bz) = (0, 0);
     let sk = SkillIntent::of(c, &hz);
-    let consider = |id: i32, x: i32, z: i32, value: i64, best: &mut i32, best_score: &mut i64, bx: &mut i32, bz: &mut i32| {
+    let islands = sk.kind == sk_kind::GOLDEN;
+    let mut b_island = -1i32;
+    let mut consider = |id: i32, x: i32, z: i32, value: i64, island: i32, best: &mut i32, best_score: &mut i64, bx: &mut i32, bz: &mut i32| {
         let (dx, dz) = ((x - s.pos.x) as i64, (z - s.pos.z) as i64);
         let d2 = dx * dx + dz * dz;
         let dist = isqrt_i64(d2);
         if dist > range {
             return;
         }
+        // an island star costs the detour via its spring (C#: + 4 m)
+        let dist = if island >= 0 { dist + 4000 } else { dist };
         if !sk.auto && !sk.allows(id, x, z, dist) {
             return;
         }
@@ -101,6 +112,7 @@ pub(crate) fn skill(c: &Ctx, b: &mut BotState) -> Plan {
             *best = id;
             *bx = x;
             *bz = z;
+            b_island = island;
         }
     };
     if t30 >= 0 && f.wave_every_ticks > 0 && f.wave_size > 0 {
@@ -114,8 +126,8 @@ pub(crate) fn skill(c: &Ctx, b: &mut BotState) -> Plan {
                 if id >= STAR_GOLDEN_BASE {
                     break;
                 }
-                if let Some((x, z, v)) = star_target(c, &hz, &f, id, t30) {
-                    consider(id, x, z, v, &mut best, &mut best_score, &mut bx, &mut bz);
+                if let Some((x, z, v, isl)) = star_target_isl(c, &hz, &f, id, t30, islands) {
+                    consider(id, x, z, v, isl, &mut best, &mut best_score, &mut bx, &mut bz);
                 }
                 k += 1;
             }
@@ -126,8 +138,8 @@ pub(crate) fn skill(c: &Ctx, b: &mut BotState) -> Plan {
             let mut g = 1;
             while g <= gmax {
                 let id = STAR_GOLDEN_BASE + g as i32;
-                if let Some((x, z, v)) = star_target(c, &hz, &f, id, t30) {
-                    consider(id, x, z, v, &mut best, &mut best_score, &mut bx, &mut bz);
+                if let Some((x, z, v, isl)) = star_target_isl(c, &hz, &f, id, t30, islands) {
+                    consider(id, x, z, v, isl, &mut best, &mut best_score, &mut bx, &mut bz);
                 }
                 g += 1;
             }
@@ -140,12 +152,40 @@ pub(crate) fn skill(c: &Ctx, b: &mut BotState) -> Plan {
         let age = c.tick as i64 - d.tick as i64;
         if d.tick != 0 && !d.taken && age >= 0 && age < c.t(f.drop_life_ticks) as i64 {
             let p = hazards::drop_pos(&f, d.pos, k as u32 + 1, f.drop_pop_ticks as i64);
-            consider(STAR_DROP_BASE + k as i32, p.x, p.z, 1, &mut best, &mut best_score, &mut bx, &mut bz);
+            consider(STAR_DROP_BASE + k as i32, p.x, p.z, 1, -1, &mut best, &mut best_score, &mut bx, &mut bz);
         }
         k += 1;
     }
+    let b_island = if best < 0 { -1 } else { b_island };
     b.target = best as i16;
     let rr = isqrt_i64(s.pos.x as i64 * s.pos.x as i64 + s.pos.z as i64 * s.pos.z as i64);
+    // Arena HUNT_STAR golden: the G4.4 spring-pad island trip (`BotBrain.SteerToIsland` / `FlyTo` / `LeaveIsland`).
+    let mut on_isl = false;
+    let mut trip: Option<InputCmd> = None;
+    if islands {
+        let t60 = c.t60(0);
+        on_isl = on_island(c, &hz, t60) >= 0;
+        // committed to a spring flight: keep steering at that island until we land
+        if s.has(flag::GROUNDED) {
+            if b.wp >= FLIGHT_TAG {
+                b.wp = 255;
+            }
+        } else if b.wp < FLIGHT_TAG && s.vel.y > 600 {
+            let k = launched_toward(c, &hz);
+            if k >= 0 {
+                b.wp = FLIGHT_TAG + k as u8;
+            }
+        }
+        if b.wp >= FLIGHT_TAG && b.wp != 255 && !s.has(flag::GROUNDED) {
+            return Plan::of(fly_to(c, &hz, (b.wp - FLIGHT_TAG) as i32, t60));
+        }
+        if b_island >= 0 {
+            trip = Some(steer_to_island(c, b, &hz, b_island, t60));
+        } else if on_isl {
+            trip = Some(leave_island(c, &hz, t60));
+        }
+    }
+    let away = b_island >= 0 || on_isl;
     let mut cmd = if best < 0 {
         if let (false, Some((tx, tz))) = (sk.auto, sk.home) {
             steer_to(&s, tx, tz, 600) // TURNTABLE_HOLD: back to the table; HUNT_STAR golden: to the next golden's spots
@@ -158,16 +198,36 @@ pub(crate) fn skill(c: &Ctx, b: &mut BotState) -> Plan {
     } else {
         steer_to(&s, bx, bz, 60)
     };
-    if rr > 16_800 {
-        cmd = steer_to(&s, 0, 0, 60); // stay off the rim
+    if let Some(t) = trip {
+        cmd = t;
+    }
+    // ROB (League dive steal, D-A1-3): a rival carrying stars within 5 m and not too far up or down → run at it and
+    // dive within 1.5 m (the rules knock one star loose; ours to grab). Otherwise contest its star (`value`).
+    let mut rob_dive = false;
+    if sk.kind == sk_kind::ROB && crate::rules::league(c.w) {
+        let t = c.intent.arg.max(0) as usize;
+        if let Some(m) = c.other(t) {
+            let (ox, oz) = ((m.pos.x - s.pos.x) as i64, (m.pos.z - s.pos.z) as i64);
+            let d2 = ox * ox + oz * oz;
+            if c.w.players[t].r.score > 0 && d2 < 5000 * 5000 && (m.pos.y - s.pos.y).abs() < 800 {
+                cmd = steer_to(&s, m.pos.x, m.pos.z, 0);
+                rob_dive = s.has(flag::GROUNDED) && s.dive_cooldown == 0 && d2 <= 1500 * 1500;
+            }
+        }
+    }
+    if rr > 16_800 && !away {
+        cmd = steer_to(&s, 0, 0, 60); // stay off the rim (unless on an island trip)
     }
     avoid_bumpers(c, &hz, &mut cmd);
-    if s.has(flag::GROUNDED) {
+    if s.has(flag::GROUNDED) && b_island < 0 {
         avoid_pads(c, &hz, &mut cmd);
     }
     bars(c, &mut cmd);
+    if rob_dive {
+        cmd.buttons |= DIVE_PRESSED | DIVE_HELD;
+    }
     let hop_every = (47 * c.cfg.rate / 30).max(1);
-    if s.has(flag::GROUNDED) && c.tick % hop_every == c.slot as u32 % hop_every && rr < 14_000 {
+    if s.has(flag::GROUNDED) && c.tick % hop_every == c.slot as u32 % hop_every && rr < 14_000 && !away && !rob_dive {
         cmd.buttons |= JUMP_PRESSED | JUMP_HELD; // a hop now and then (players do)
     }
     Plan::of(cmd)
@@ -316,6 +376,189 @@ impl SkillIntent {
             _ => v,
         }
     }
+}
+
+// ------------------------------------------------------------------ Arena: spring-pad island trips (HUNT_STAR golden)
+
+/// `BotState::wp` during Skill: `FLIGHT_TAG + island` while committed to a spring flight (255 / anything lower =
+/// none). Skill never uses `wp` otherwise; the Final's lid plan reads it only as "noticed lid" (< 81), so a tagged
+/// value left over reads as none there too.
+pub const FLIGHT_TAG: u8 = 200;
+
+/// The island (platform) we stand on at hazard time `t60`, or −1 (`BotBrain.OnIsland`).
+fn on_island(c: &Ctx, hz: &Hazards, t60: i64) -> i32 {
+    let s = &c.s;
+    if s.pos.y < 500 {
+        return -1;
+    }
+    let n = hz.count(HazardType::MovingPlatform).min(16);
+    let mut i = 0;
+    while i < n {
+        let p = hz.platform(i);
+        let ctr = hazards::platform_center(&p, t60);
+        if (s.pos.x - ctr.x).abs() <= p.half_x + 100 && (s.pos.z - ctr.z).abs() <= p.half_z + 100 && s.pos.y >= ctr.y && s.pos.y <= ctr.y + p.half_y + 1500 {
+            return i as i32;
+        }
+        i += 1;
+    }
+    -1
+}
+
+/// The spring pad whose launch points at `island`'s middle position (cos > 0.8), or −1 (`BotBrain.PadFor`).
+fn pad_for(hz: &Hazards, island: i32) -> i32 {
+    let np = hz.count(HazardType::MovingPlatform);
+    if island < 0 || island as usize >= np {
+        return -1;
+    }
+    let pl = hz.platform(island as usize);
+    let n = hz.count(HazardType::SpringPad).min(16);
+    let (mut best, mut best_c) = (-1i32, 800i64); // cos × 1000
+    let mut i = 0;
+    while i < n {
+        let p = hz.pad(i);
+        let (lx, lz) = (p.launch_x_cms as i64, p.launch_z_cms as i64);
+        let (tx, tz) = ((pl.center_x - p.center_x) as i64, (pl.center_z - p.center_z) as i64);
+        let ll = isqrt_i64(lx * lx + lz * lz) * isqrt_i64(tx * tx + tz * tz);
+        if ll >= 1 {
+            let cs = (lx * tx + lz * tz) * 1000 / ll;
+            if cs > best_c {
+                best_c = cs;
+                best = i as i32;
+            }
+        }
+        i += 1;
+    }
+    best
+}
+
+/// Just thrown by a spring pad (rising, within 2.5 m of one): the island it launches toward, or −1.
+fn launched_toward(c: &Ctx, hz: &Hazards) -> i32 {
+    let n = hz.count(HazardType::SpringPad).min(16);
+    let np = hz.count(HazardType::MovingPlatform).min(16);
+    let mut i = 0;
+    while i < n {
+        let p = hz.pad(i);
+        let (dx, dz) = ((c.s.pos.x - p.center_x) as i64, (c.s.pos.z - p.center_z) as i64);
+        if dx * dx + dz * dz <= 2500 * 2500 {
+            let mut k = 0;
+            while k < np {
+                if pad_for(hz, k as i32) == i as i32 {
+                    return k as i32;
+                }
+                k += 1;
+            }
+        }
+        i += 1;
+    }
+    -1
+}
+
+/// Spring flight from a pad top to an island top `dy` mm higher: (30 Hz ticks, horizontal mm) (`BotBrain.Flight`).
+fn flight(c: &Ctx, p: &crate::hazards::defs::SpringPadDef, dy: i64) -> (i64, i64) {
+    let vy = p.launch_y_cms as i64 * 10; // mm/s
+    let vh = isqrt_i64(p.launch_x_cms as i64 * p.launch_x_cms as i64 + p.launch_z_cms as i64 * p.launch_z_cms as i64) * 10;
+    let g = (c.cfg.gravity as i64).max(1000); // mm/s² (C#: max 1 m/s²)
+    let gf = (g * (c.cfg.fall_multiplier_permille as i64).max(1000) / 1000).max(1);
+    let up_ms = vy * 1000 / g;
+    let apex = vy * vy / (2 * g);
+    let fall = (apex - dy).max(50);
+    let down_ms = isqrt_i64(2 * fall * 1_000_000 / gf);
+    let ms = up_ms + down_ms;
+    ((ms * 30 + 500) / 1000, vh * ms / 1000)
+}
+
+/// In the air toward an island: steer at it only within 30° of the flight direction, else keep the flight line.
+fn fly_to(c: &Ctx, hz: &Hazards, island: i32, t60: i64) -> InputCmd {
+    let s = &c.s;
+    if island < 0 || island as usize >= hz.count(HazardType::MovingPlatform) {
+        return InputCmd::NEUTRAL;
+    }
+    let ctr = hazards::platform_center(&hz.platform(island as usize), t60 + 16);
+    let (vx, vz) = (s.vel.x as i64, s.vel.z as i64);
+    let (tx, tz) = ((ctr.x - s.pos.x) as i64, (ctr.z - s.pos.z) as i64);
+    let (vl, tl) = (isqrt_i64(vx * vx + vz * vz), isqrt_i64(tx * tx + tz * tz));
+    if vl < 50 || tl < 1 || (vx * tx + vz * tz) * 1000 >= 866 * vl * tl {
+        return steer_to(s, ctr.x, ctr.z, 30);
+    }
+    steer_to(s, s.pos.x + div_round(vx * 3000, vl) as i32, s.pos.z + div_round(vz * 3000, vl) as i32, 30)
+}
+
+/// Back from an island: run in 30° off the island's line (missing its spring) and hop at its inner edge.
+fn leave_island(c: &Ctx, hz: &Hazards, t60: i64) -> InputCmd {
+    let s = &c.s;
+    let rr = isqrt_i64(s.pos.x as i64 * s.pos.x as i64 + s.pos.z as i64 * s.pos.z as i64);
+    let (ux, uz) = if rr < 1 { (0, 0) } else { (s.pos.x as i64 * 1000 / rr, s.pos.z as i64 * 1000 / rr) };
+    let sn: i64 = if c.slot & 1 == 0 { 497 } else { -497 }; // sin / cos of ±0.52 rad, × 1000
+    let cs: i64 = 868;
+    let tx = (ux * cs - uz * sn) * 10_000 / 1_000_000;
+    let tz = (ux * sn + uz * cs) * 10_000 / 1_000_000;
+    let mut cmd = steer_to(s, tx as i32, tz as i32, 30);
+    let i = on_island(c, hz, t60);
+    if i < 0 || !s.has(flag::GROUNDED) || rr < 1 {
+        return cmd;
+    }
+    let p = hz.platform(i as usize);
+    let ctr = hazards::platform_center(&p, t60);
+    // 0.45 m further in: off the island → jump now
+    let ax = s.pos.x as i64 - s.pos.x as i64 * 450 / rr;
+    let az = s.pos.z as i64 - s.pos.z as i64 * 450 / rr;
+    if (ax - ctr.x as i64).abs() > p.half_x as i64 || (az - ctr.z as i64).abs() > p.half_z as i64 {
+        cmd.buttons |= JUMP_PRESSED | JUMP_HELD;
+    }
+    cmd
+}
+
+/// To an island by its spring: wait 2.5 m short of the pad until the island will be under the landing point, then
+/// run over the pad (the launch does the rest); in the air steer at the island (`BotBrain.SteerToIsland`).
+fn steer_to_island(c: &Ctx, b: &mut BotState, hz: &Hazards, island: i32, t60: i64) -> InputCmd {
+    let s = &c.s;
+    let pl = hz.platform(island as usize);
+    if on_island(c, hz, t60) == island {
+        let ctr = hazards::platform_center(&pl, t60 + 6);
+        return steer_to(s, ctr.x, ctr.z, 60);
+    }
+    let pi = pad_for(hz, island);
+    if pi < 0 {
+        let ctr = hazards::platform_center(&pl, t60);
+        return steer_to(s, ctr.x, ctr.z, 60);
+    }
+    let p = hz.pad(pi as usize);
+    let (lx, lz) = (p.launch_x_cms as i64, p.launch_z_cms as i64);
+    let dl = isqrt_i64(lx * lx + lz * lz).max(1);
+    let (dlx, dlz) = (lx * 1000 / dl, lz * 1000 / dl); // unit × 1000
+    let (rx, rz) = ((s.pos.x - p.center_x) as i64, (s.pos.z - p.center_z) as i64);
+    let along = (rx * dlx + rz * dlz) / 1000; // < 0: short of the pad
+    if !s.has(flag::GROUNDED) && (along > -400 || s.vel.y > 300) {
+        if s.vel.y > 600 && along > -1200 {
+            b.wp = FLIGHT_TAG + island as u8; // launched by the pad
+        }
+        return fly_to(c, hz, island, t60);
+    }
+    let (fly30, reach) = flight(c, &p, (pl.center_y + pl.half_y - p.center_y) as i64);
+    let (wx, wz) = (p.center_x as i64 - dlx * 2500 / 1000, p.center_z as i64 - dlz * 2500 / 1000);
+    let lateral = ((rx * dlz - rz * dlx) / 1000).abs();
+    let committed = along > -2700 && lateral < 700;
+    let to_pad30 = (-along).max(0) * 30 / 5000 + 2;
+    let from = -(p.half_x.max(p.half_z) as i64) * 7 / 10;
+    let (lpx, lpz) = (p.center_x as i64 + dlx * (from + reach) / 1000, p.center_z as i64 + dlz * (from + reach) / 1000);
+    let ctr = hazards::platform_center(&pl, t60 + 2 * (to_pad30 + fly30));
+    let margin = if committed { 200 } else { 450 };
+    let good = (lpx - ctr.x as i64).abs() <= (pl.half_x - margin) as i64 && (lpz - ctr.z as i64).abs() <= (pl.half_z - margin) as i64;
+    let over = (p.center_x as i64 + dlx * 3, p.center_z as i64 + dlz * 3); // 3 m past the pad centre
+    if committed {
+        return if good { steer_to(s, over.0 as i32, over.1 as i32, 30) } else { steer_to(s, wx as i32, wz as i32, 30) };
+    }
+    let (ddx, ddz) = (wx - s.pos.x as i64, wz - s.pos.z as i64);
+    if ddx * ddx + ddz * ddz > 500 * 500 {
+        return steer_to(s, wx as i32, wz as i32, 30);
+    }
+    if good {
+        return steer_to(s, over.0 as i32, over.1 as i32, 30);
+    }
+    // hold at the wait point, facing the launch
+    let mut hold = InputCmd::NEUTRAL;
+    hold.cam_yaw = (crate::fx::atan2_yaw256(dlx as i32, dlz as i32, s.yaw) as u16) << 8;
+    hold
 }
 
 /// Re-normalise an accumulated stick (ax, az) to length 127, keeping the camera yaw.

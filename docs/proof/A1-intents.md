@@ -31,16 +31,20 @@ are the existing code. Bounded loops only; integer state; nothing allocated.
 | | `draft` (rival) | take the rival's route when it is in the same section; on open ground (Run → Run waypoints, grounded, not on a platform) with the rival ahead within 8 m, slot in 1 m behind it |
 | | `block` (rival) | the rival's route as above; rival behind within 6 m → step onto its line to our waypoint, 1.5 m ahead of it |
 | | `patient` | the safe route; WaitClear look-ahead margins +50 % |
-| | `all_in` | the fast route; full stick (no tier speed scale, no `RACE_PACE_PERMILLE`); WaitClear margins ÷ 3 |
+| | `all_in` | the fast route; WaitClear margins ÷ 3 (D-A1-2 b: agent seats are never race-paced, so ALL_IN is no longer a speed boost) |
 | Survival | `spiral` (0 left, 1 right) | the left / right lane of the current floor (see §3, [CHECK] 2) |
-| | `rush_checkpoint` | the fast lane + full stick |
+| | `rush_checkpoint` | the fast lane |
 | | `steady_climb` | the safe lane + margins +50 % |
 | | `knock_down` (rival) | rival within 3 m, level or below → steer to contact, dive within 1.5 m |
 | Skill | `camp_fountain` | only stars within 8 m of the fountain; else the existing ring fallback |
-| | `hunt_star` (0 golden, 1 nearest, 2 far side) | golden: in the 3 s before a golden spawn, only goldens (else wait at the golden spots' centroid); nearest: every star value 1, no crowd penalty; far side: crowd penalty 600 (AUTO 250) + 1 per 6 m from the others' centroid |
-| | `rob` (rival) | contest the rival: its current target star ×3, dropped stars within 4 m of it ×2 |
+| | `hunt_star` (0 golden, 1 nearest, 2 far side) | golden: golden ×3, **island stars become targets** (+4 m detour) with the G4.4 spring-pad trip ported from `BotBrain.cs` (`PadFor`, `Flight`, `SteerToIsland`, `FlyTo`, `LeaveIsland`, `OnIsland`; integer, D-A1-4 a); in the 3 s before a golden spawn, only goldens when a non-island golden spot exists; nearest: every star value 1, no crowd penalty; far side: crowd penalty 600 (AUTO 250) + 1 per 6 m from the others' centroid |
+| | `rob` (rival) | League: a rival carrying stars within 5 m → run at it, dive within 1.5 m (the League dive steal knocks one loose, D-A1-3); otherwise contest its target star ×3 and its drops ×2 |
 | | `turntable_hold` | only stars on the turntable or within 4 m; else back to the table |
 | Final | `go_region`, `hold_ground`, `hunt`, `bait`, `take_shelf` | as built in `297659d` (doc 17 §4) |
+
+Agent seats (`sf::AGENT`) are not slowed by `RACE_PACE_PERMILLE` in Race (D-A1-2 b): that pacing exists so on-chain
+bots define the round length, and an agent should not need ALL_IN to run at its tier's speed. The island-trip flight
+state lives in `BotState::wp` during Skill (`FLIGHT_TAG + island`; Skill never used `wp`), so the layout is unchanged.
 
 `bot_input` treats an intent whose mode is not the round's as AUTO (an intent left over from the previous round of a
 director match cannot leak into the next one).
@@ -62,6 +66,12 @@ AGENT slots in it. With the League on:
 - Survival: a bot may still escape (DONE) but does not use an escape place; escapes / timer ranking qualify agents only;
   the round also ends when no agent is in play;
 - Skill / Final: the top-N ranking skips non-agents; the Final ends when ≤ 1 agent is in play.
+- **Skill dive steal (D-A1-3, League only):** a diving counting slot touching a rival (same rule distances as the
+  pickups: 2 × 310 mm + 150, |dy| < 1 m) who carries stars knocks one loose where the rival stands (the existing drop),
+  at most once a second per victim (its `score_tick`, no new state). Outside the League nothing changes.
+- **Round ladder (D-A1-1):** `set_league` on an **all-agent roster** (the Arena default: every seat an agent) sets the
+  normal ladder `round_targets(n)` (12 → 8, 5, 3, 1); a roster mixing agents and bots gets the League ladder over the
+  agents (6 → 5, 4, 3, 1).
 
 ### 1.4 Segment beats (doc 03 §5, doc 17 §5)
 `beat_boundary(w, map, &BeatMark)` ends a beat at the first of: the round phase changed, `beat_max_ticks` passed
@@ -91,17 +101,19 @@ Parity, native = WASM = sBPF, every file (`scripts/p1-check.sh` for native + Nod
 | hazard_v2 | 6,000 | `2faf4f08b08867f2` | OK | OK | OK | 2,304 |
 | world_v1 | 64 | `8645acb10aa14091` | OK | OK | OK | 6.15 M |
 | drops_v1 | 48 | `213041e7246aefa3` | OK | OK | OK | 12.9 M |
-| **intents_race_v1** | 8 | `194c9816934eca4a` | OK | OK | OK | 220 M (240 ticks × 12) |
-| **intents_survival_v1** | 8 | `ef2939f54688dd1d` | OK | OK | OK | 112 M |
-| **intents_skill_v1** | 8 | `a294099029c57148` | OK | OK | OK | 96 M |
+| **intents_race_v1** | 8 | `3cf2e817f77975a0` | OK | OK | OK | 220 M (240 ticks × 12) |
+| **intents_survival_v1** | 8 | `c6b202b5b53da0da` | OK | OK | OK | 112 M |
+| **intents_skill_v1** | 8 | `4954ca75995f2c80` | OK | OK | OK | 96 M |
 | **intents_final_v1** | 8 | `4997a42b3a8883fc` | OK | OK | OK | 100 M |
 
-**Split / slice with intents** (`rush-sim split-check --intents --runs 4 --parts 3 --slice 1000`): 4 full 12-slot
-director matches as a League (6 agent seats, ladder 5 → 4 → 3 → 1), a random intent schedule re-drawn at every beat
-(108–147 beats, 550–746 intents set per match), all 4 rounds through the director to a champion (always an agent
-seat: slots 1, 3, 5, 0). `step_slice(1000)` = `step_slice(6000)` on **every tick of every match** (10,089–11,923
-ticks); whole step = 3 parts = slice until the first work-budget cap (≈ tick 400, round 1 start, the same point as
-the plain `split-check` without intents: by design, as P2).
+**Split / slice with intents** (`rush-sim split-check --intents --runs 4 --parts 3 --slice 1000 --agents 12`, and
+`--agents 6`): full director matches as a League with a random intent schedule re-drawn at every beat, all 4 rounds
+to a champion. 12-agent roster (ladder 8 → 5 → 3 → 1): 4 matches, 4,684–10,082 ticks, 94–149 beats, 947–1,500 intents
+set; 6-agent + 6-bot roster (5 → 4 → 3 → 1): 2 matches. **`step_slice(1000)` = `step_slice(6000)` on every tick of
+every match** (the keeper's "slice size never changes the result"). Whole `step` vs `step_slice` part at the first
+work-budget cap (≈ tick 380–410, round 1 start); the bot planner's cap is `min(BOT_WORK, slice limit)` and is not
+counted in `capped`, so they can part silently. This is pre-Arena behaviour (whole vs `SLICE=2000` transcripts differ
+for all 12 seeds on `6a27a18` too), which is why the chain and every client step with `step_slice`.
 
 ## 3. [CHECK] results (doc vs code)
 
@@ -112,12 +124,11 @@ the plain `split-check` without intents: by design, as P2).
    bot to another floor's waypoints. Each floor has 2–3 parallel lanes (inner / outer). Implemented `SPIRAL` as the
    left / right **lane** of the current floor (relative to the travel direction), which keeps the arg meaning.
 3. **`ROB` ("stars drop on hit; existing rule"):** only **hazard** knocks drop a carried star
-   (`timed.rs` skill tick: `step_result::HAZARD_HIT`); a player's dive into a rival drops nothing. A chase-and-dive
-   ROB measured badly (own score 1.95 vs AUTO 5.49, rival 7.13 vs 5.43, 50 runs). ROB is now "contest the rival's
-   star" (§1.1), which is honest but weak (§4). A real steal needs a rules change — decision for you (§6).
-4. **`HUNT_STAR golden` on StarScramble:** the map has golden stars (every 15 s, value 3), but all 3 golden anchors are
-   on spring-pad islands, and the bot port never makes island trips (`bots/mod.rs`: "island stars … not ported"). So
-   the intent is a measured no-op on this map (identical to AUTO in 50/50 runs).
+   (`timed.rs` skill tick: `step_result::HAZARD_HIT`); player contact never knocks (`bump` is off in the movement
+   config, `separate` only pushes apart). Fixed by the League dive steal (D-A1-3, §1.3).
+4. **`HUNT_STAR golden` on StarScramble:** all 3 golden anchors (22–24) are on spring-pad islands and the Rust bot
+   port had left island trips out. Fixed by porting them for this intent (D-A1-4 a); AUTO still never makes the trip
+   (test `hunt_star_golden_takes_island_trips`: AUTO 0 golden stars in 6 rounds, golden hunters 18).
 5. **League qualification ([CHECK] `rules/{race,timed}.rs`):** race places are taken in `race::try_checkpoint` /
    `race::end`; timed modes rank in `survival_rank` / `skill_rank` / `final_rank`; Survival escapes are limited by
    `finished_count`. All five now go through `counts` (§1.3). `begin_round` reset every `SlotRules` (it would have wiped
@@ -129,45 +140,45 @@ the plain `split-check` without intents: by design, as P2).
 
 ## 4. Behaviour QA (`rush-sim qa --intents --runs 50`, raw `docs/proof/a1/qa-intents-50.{txt,json}`)
 
-League round per map at 30 Hz: 6 agent seats (0..5, GOOD) + 6 bots, real intro / countdown. The intent arm gives slots
-0..2 the intent for the whole round (rival intents aim at slots 3..5, which play AUTO); the AUTO arm is the same seeds.
-Means over 50 seeds × 3 slots. Every arm: **0 bots qualified** (League rule), **0 timeouts** (no soft-locks).
-`stall` = agent-rounds without 0.5 m of movement for 10 s (normal in Lid Flip: standing on a safe lid).
+League round per map at 30 Hz: 6 agent seats (0..5, GOOD) + 6 bots, real intro / countdown, after D-A1-1…4. The
+intent arm gives slots 0..2 the intent for the whole round (rival intents aim at slots 3..5, which play AUTO); the
+AUTO arm uses the same seeds. Means over 50 seeds × 3 slots. Every arm: **0 bots qualified** (League rule), **0
+timeouts** (no soft-locks). `stall` = agent-rounds without 0.5 m of movement for 10 s (normal in Lid Flip).
 
 | Map | Arm | Time (s) | Hits | Falls | Qualified | Other | Rival (slot +3) |
 |---|---|---|---|---|---|---|---|
-| Race | auto | 77.1 | 4.07 | 0.59 | 0.84 | | dist 28.2 m |
-| | take_route fast | **75.2** | 3.98 | 0.46 | 0.85 | | |
-| | take_route safe | 76.3 | **3.89** | **0.40** | 0.88 | | |
-| | take_route left / right | 79.4 / 78.9 | 4.85 / 4.51 | 0.81 / 0.83 | 0.82 / 0.81 | lateral lanes are longer | |
-| | draft | 76.8 | 3.74 | 0.65 | 0.81 | | **dist 22.4 m** (−21 %) |
-| | block | 83.6 | 4.49 | 0.79 | 0.81 | | dist 21.3 m, rival qual 0.86 (no gain) |
-| | patient | 79.8 | 4.25 | 0.65 | 0.86 | | |
-| | all_in | **60.8** | 2.39 | 0.09 | **0.97** | dominant (D-A1-2) | rival qual 0.70 |
+| Race | auto | 63.5 | 2.84 | 0.33 | 0.85 | (unpaced agents; was 77.1 s paced) | dist 22.8 m |
+| | take_route fast | **62.3** | 2.73 | 0.27 | 0.87 | | |
+| | take_route safe | 63.1 | **2.42** | 0.29 | 0.85 | | |
+| | take_route left / right | 63.5 / 62.6 | 3.37 / 2.40 | 0.41 / 0.34 | 0.82 / 0.86 | | |
+| | draft | 63.9 | 2.63 | 0.31 | 0.87 | | **dist 16.2 m** (−29 %) |
+| | block | 65.2 | 2.55 | 0.33 | 0.81 | | dist 15.5 m, rival qual 0.85 |
+| | patient | 68.9 | 3.27 | 0.64 | 0.84 | | |
+| | all_in | 61.2 | 2.55 | **0.13** | 0.87 | no longer dominant (D-A1-2) | |
 | Survival | auto | 49.5 | 3.97 | 0.51 | 0.46 | height 16.5 m | |
 | | spiral left / right | 47.7 / 50.1 | 3.84 / 4.30 | 0.31 / 0.48 | **0.63** / 0.44 | 19.5 / 15.8 m | |
-| | rush_checkpoint | 47.3 | 4.03 | 0.33 | 0.60 | 19.4 m | |
+| | rush_checkpoint | 47.8 | 3.80 | 0.33 | 0.62 | 19.3 m | |
 | | steady_climb | 48.4 | 4.07 | 0.35 | 0.59 | 19.2 m | |
-| | knock_down | 51.2 | 4.35 | 0.48 | 0.47 | 16.8 m | rival hits 4.08, qual 0.59 (no gain) |
+| | knock_down | 51.2 | 4.35 | 0.48 | 0.47 | 16.8 m | rival qual 0.59 (no gain) |
 | Skill | auto | 60 | 1.05 | 0 | 0.50 | score 5.49 | score 5.43 |
 | | camp_fountain | | **0.01** | | 0.46 | 5.21 | |
-| | hunt_star golden | | | | | **= auto** (goldens on islands, §3.4) | |
+| | hunt_star golden | | 0.63 | **1.02** | 0.53 | **6.76** (island trips; falls in the gap) | |
 | | hunt_star nearest | | 0.73 | | 0.33 | 3.98 | |
 | | hunt_star far | | 1.21 | | 0.47 | 5.53 | |
-| | rob | | 1.07 | | 0.43 | 4.76 | score 5.57, dist **5.6 m** (vs 7.3) |
+| | rob | | 2.87 | | **0.80** | 4.65 | **score 1.53**, qual 0.20 |
 | | turntable_hold | | **0.01** | | 0.36 | 4.60 | |
 | Final | auto | 99.1 in play | 0.77 | 0.49 | 0.17 | | |
 | | go_region NE / CENTER | 90.6 / 102.2 | 0.73 / **3.95** | 0.60 / 0.35 | 0.16 / 0.12 | centre = the sweeper hub | |
 | | hold_ground | 95.7 | 0.89 | 0.55 | 0.18 | | |
 | | hunt / bait | 77.1 / 84.7 | 0.61 / 0.45 | 0.75 / 0.68 | 0.07 / 0.08 | | rival qual 0.26 / 0.25 |
-| | take_shelf upper / lower | 99.8 / 73.9 | 0.87 / 0.07 | 0.47 / 0.52 | 0.19 / 0.04 | lower ranks below upper (tiebreak) | |
+| | take_shelf upper / lower | 99.8 / 73.9 | 0.87 / 0.07 | 0.47 / 0.52 | 0.19 / 0.04 | lower ranks below upper | |
 
-Measurable effects (doc 03 §6.3): `take_route safe` has fewer hits (3.89) and falls (0.40) than `fast` (3.98 / 0.46)
-and AUTO; `fast` is the quickest route; `draft` closes the gap to its rival by 21 %; `spiral`, `rush_checkpoint`,
-`steady_climb` each change climb height by ≥ 2.7 m; `camp_fountain` / `turntable_hold` nearly remove hazard hits at a
-score cost. **Weak or counter-productive** (honest): `block`, `knock_down`, `rob` (no steal mechanic), `hunt` /
-`bait` (the hunter falls more, the quarry does not), `hunt_star golden` (no-op on this map). These are trade-offs an
-agent can choose, not failures of determinism; tuning them is D-A1-2…4.
+Measurable effects (doc 03 §6.3): `take_route safe` has the fewest hits (2.42 vs fast 2.73, AUTO 2.84); `fast` is the
+quickest route; `draft` closes the gap to its rival by 29 %; `spiral left`, `rush_checkpoint`, `steady_climb` add
+≥ 2.7 m of climb; `camp_fountain` / `turntable_hold` nearly remove hazard hits at a score cost; `hunt_star golden`
++23 % score for +1 fall; `rob` takes the rival from 5.43 to 1.53 stars. **Still weak** (honest, tuning candidates):
+`block`, `knock_down`, `hunt` / `bait` (the hunter falls more, the quarry does not), `patient` (slower and no safer).
+`rob` may now be **too strong** (0.80 qualify): a follow-up could raise the steal cooldown (1 s now).
 
 ## 5. CU per tick with intents (LiteSVM, `docs/proof/a1/sbf-intents-cu.md`)
 
@@ -178,40 +189,34 @@ seed. 40 s of RUSH per arm.
 
 | Map | Players (agents) | Arm | Beats | CU p50 | CU p95 | CU max |
 |---|---|---|---|---|---|---|
-| Race (BlockPartyDash) | 12 (6) | auto | 18 | 906,541 | 1,039,602 | 1,848,613 |
-| | | intents | 16 | 933,061 | 1,072,485 | 2,005,868 |
-| Survival (GooTower) | 12 (6) | auto | 38 | 535,167 | 712,604 | 929,131 |
-| | | intents | 34 | 518,172 | 724,935 | 984,188 |
-| Skill (StarScramble) | 12 (6) | auto | 5 | 427,097 | 568,660 | 825,404 |
-| | | intents | 5 | 524,905 | 763,520 | 970,988 |
-| Final (CrumbleShelf) | 12 (6) | auto | 20 | 387,759 | 793,081 | 1,330,221 |
-| | | intents | 20 | 388,664 | 737,658 | 1,398,671 |
-| **Final** | **3 (3)** | auto | 20 | 136,024 | 218,225 | 270,399 |
-| | | **intents** | 20 | 141,271 | 207,458 | **278,536** |
+| Race (BlockPartyDash) | 12 (6) | auto | 22 | 892,019 | 1,054,899 | 1,635,623 |
+| | | intents | 18 | 915,710 | 1,076,840 | 1,971,796 |
+| Survival (GooTower) | 12 (6) | auto | 38 | 535,484 | 712,928 | 929,456 |
+| | | intents | 32 | 490,167 | 733,359 | 977,848 |
+| Skill (StarScramble) | 12 (6) | auto | 5 | 433,856 | 577,580 | 831,130 |
+| | | intents | 5 | 537,218 | 789,069 | 978,775 |
+| Final (CrumbleShelf) | 12 (6) | auto | 20 | 388,006 | 793,321 | 1,330,461 |
+| | | intents | 20 | 388,932 | 737,916 | 1,398,931 |
+| **Final** | **3 (3)** | auto | 20 | 136,084 | 218,285 | 270,459 |
+| | | **intents** | 20 | 141,335 | 207,527 | **278,600** |
 
-- **Doc 03 §6.5 bar met:** the Final with 3 agent seats running intents, worst tick **278,536 CU ≤ 300,000**.
-- 12-player whole ticks exceed one 1.4 M-CU transaction at the worst tick (Race 2.0 M, AUTO already 1.85 M), as known
+- **Doc 03 §6.5 bar met:** the Final with 3 agent seats running intents, worst tick **278,600 CU ≤ 300,000**.
+- 12-player whole ticks exceed one 1.4 M-CU transaction at the worst tick (Race 1.97 M vs AUTO 1.64 M), as known
   from the fullchain research (doc 17 §6): on chain these run through `crank(budget)` / `step_slice`, whose result does
-  not depend on the slice size (§2, proven with intents). Intents cost ≈ +3 % p50 on Race, +23 % p50 on Skill (star
-  rescoring), ≈ 0 on Survival and the Final.
+  not depend on the slice size (§2, proven with intents). Intents cost ≈ +1 % p50 on Race, +24 % p50 on Skill (star
+  rescoring, island trips), ≈ 0 on Survival and the Final. (Re-measured after D-A1-1…4.)
 
-## 6. Open decisions (for Akash)
+## 6. Decisions (taken 2026-11-25, Akash)
 
-- **D-A1-1 League bots after round 1.** Implemented: in the League only AGENT slots take places, so bots are
-  eliminated at the end of every round (6 agents + 6 bots in round 1, then agents only: 5 → 4 → 3 → 1). Alternative: bots
-  qualify too but never take an agent's place (bots stay in later rounds as obstacles). One line in `rules::counts`
-  callers; say which you want.
-- **D-A1-2 ALL_IN is dominant in Race** (−21 % time, 97 % qualify, fewer hits). It removes the bots' race pacing
-  (`RACE_PACE_PERMILLE` 875) and the tier speed scale, the biggest lever there is. Options: (a) keep; (b) give AUTO agent
-  seats full pace too and make ALL_IN only the fast route + short margins; (c) add a cost (e.g. ALL_IN skips the
-  ball / bar reflex look-ahead). Recommend (b): agents should not win by picking one word.
-- **D-A1-3 ROB has no steal mechanic.** A rules change (League only, so every existing vector stays): a dive hit from
-  an agent knocks one star loose from the target, like a hazard knock. Needs your OK (it changes Star Fountain rules).
-- **D-A1-4 Golden stars on islands.** `hunt_star golden` cannot work on StarScramble until the bot port learns spring-pad
-  island trips (G4.4 left them out). Options: port island trips (W1 follow-up, CU cost), or redefine arg 0 as "highest
-  value reachable".
-- Smaller, already decided and listed in STATUS: SPIRAL = lane (§3.2), TAKE_ROUTE metadata from waypoints (§3.1),
-  `BeatMark` signature (§1.4), the removed ALL_IN dive / ROB chase.
+- **D-A1-1 → every seat is an agent** (Arena default). Built: an all-agent roster plays the normal ladder
+  (12 → 8, 5, 3, 1); a mixed roster keeps the League rule (only agents take places) and the League ladder. Test
+  `all_agent_roster_plays_the_normal_ladder`.
+- **D-A1-2 → (b)**: agent seats are never race-paced; ALL_IN is the fast route + short WaitClear margins.
+- **D-A1-3 → League dive steal** (§1.3) + ROB uses it. Test `league_dive_steal_knocks_stars_loose_for_rob`
+  (6 rounds: rivals lose 149 stars to robbers vs 10 under AUTO).
+- **D-A1-4 → (a)**: spring-pad island trips ported, for `hunt_star golden` only (AUTO unchanged).
+- Earlier, unchanged: SPIRAL = lane (§3.2), TAKE_ROUTE metadata from waypoints (§3.1), `BeatMark` (§1.4), the removed
+  ALL_IN dive. Open tuning: `rob` steal cooldown, the weak intents in §4.
 
 ## 7. Files
 - `crates/rush-core/src/bots/{intent,nav,plans,mod,tests}.rs`, `rules/{mod,race,timed}.rs`, `vectors.rs`

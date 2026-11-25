@@ -1077,8 +1077,8 @@ fn wait_margin30(c: &Ctx, base: i32) -> i32 {
 /// - BLOCK: a rival behind within 6 m → step onto its line toward our waypoint, 1.5 m ahead of it;
 /// - KNOCK_DOWN: a rival within 3 m, level or below → steer to contact; within 1.5 m → dive.
 ///
-/// (ALL_IN is full stick in `noise` + the fast route + short WaitClear margins; a straight-line dive was measured
-/// slower and riskier in QA and is not used.)
+/// (ALL_IN is the fast route + short WaitClear margins; agent seats already run unpaced (D-A1-2). A straight-line
+/// dive was measured slower and riskier in QA and is not used.)
 ///
 /// `(dx, dz)` = the way to our current target. Only the steering and the dive change; the waypoint logic is untouched.
 fn intent_steer(c: &Ctx, cmd: &mut InputCmd, dive: &mut bool, dx: i64, dz: i64) {

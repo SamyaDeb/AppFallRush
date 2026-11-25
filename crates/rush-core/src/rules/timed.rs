@@ -324,6 +324,25 @@ fn star_candidates(f: &crate::hazards::defs::StarFieldDef, seed: u64, t: i64, ou
     n
 }
 
+/// One carried star of `slot` drops where it stands (a knock: hazard, or the League dive steal).
+fn drop_star(w: &mut World, i: usize, tick: u32, ev: &mut StepEvents) {
+    let s = w.players[i].m;
+    w.players[i].r.score -= 1;
+    w.players[i].r.score_tick = tick;
+    let d = w.rx.drop_count as usize;
+    // C# stores cm (truncated toward zero) and reads them back × 10.
+    w.rx.drops[d % MAX_DROPS] = crate::world::DroppedStar {
+        tick,
+        slot: i as u8,
+        taken: false,
+        pos: IVec3::new(s.pos.x / 10 * 10, (s.pos.y + 600) / 10 * 10, s.pos.z / 10 * 10),
+    };
+    w.rx.drop_count = w.rx.drop_count.wrapping_add(1);
+    w.rx.seq = w.rx.seq.wrapping_add(1);
+    let sc = w.players[i].r.score;
+    emit(w, ev, super::evt::DROPPED, tick, i as u8, sc);
+}
+
 /// Most timeline stars `skill_tick` precomputes per tick (more: the per-player `live_stars` path).
 const STAR_CANDS: usize = 64;
 
@@ -347,21 +366,35 @@ fn skill_tick(w: &mut World, map: &MapView, sc: Option<&crate::collide::Scene>, 
         if w.players[i].last_step & step_result::HAZARD_HIT == 0 || w.players[i].r.score <= 0 {
             continue;
         }
-        let s = w.players[i].m;
-        w.players[i].r.score -= 1;
-        w.players[i].r.score_tick = tick;
-        let d = w.rx.drop_count as usize;
-        // C# stores cm (truncated toward zero) and reads them back × 10.
-        w.rx.drops[d % MAX_DROPS] = crate::world::DroppedStar {
-            tick,
-            slot: i as u8,
-            taken: false,
-            pos: IVec3::new(s.pos.x / 10 * 10, (s.pos.y + 600) / 10 * 10, s.pos.z / 10 * 10),
-        };
-        w.rx.drop_count = w.rx.drop_count.wrapping_add(1);
-        w.rx.seq = w.rx.seq.wrapping_add(1);
-        let sc = w.players[i].r.score;
-        emit(w, ev, super::evt::DROPPED, tick, i as u8, sc);
+        drop_star(w, i, tick, ev);
+    }
+    // 1b) Arena Rush League only (D-A1-3): a diving agent touching a rival who carries stars knocks one loose where the
+    //     rival stands, at most once a second per victim (its `score_tick`). Never outside the League.
+    if league(w) {
+        let cool = super::t30_to_ticks(30, w.rate) as u32;
+        let reach = (2 * cfg_r + 150) as i64;
+        for a in 0..MAX_PLAYERS {
+            if !in_play(w, a) || !w.players[a].active() || !counts(w, true, a) {
+                continue;
+            }
+            let am = w.players[a].m;
+            if !am.has(flag::DIVING) || am.has(flag::RESPAWNING) {
+                continue;
+            }
+            for v in 0..MAX_PLAYERS {
+                if v == a || !in_play(w, v) || !w.players[v].active() {
+                    continue;
+                }
+                let (vm, vr) = (w.players[v].m, w.players[v].r);
+                if vr.score <= 0 || vm.has(flag::RESPAWNING) || tick.wrapping_sub(vr.score_tick) < cool {
+                    continue;
+                }
+                let (dx, dz, dy) = ((am.pos.x - vm.pos.x) as i64, (am.pos.z - vm.pos.z) as i64, (am.pos.y - vm.pos.y) as i64);
+                if dy.abs() < 1000 && dx * dx + dz * dz < reach * reach {
+                    drop_star(w, v, tick, ev);
+                }
+            }
+        }
     }
     // 2) pickups in slot order
     let t60 = w.t60(tick);
