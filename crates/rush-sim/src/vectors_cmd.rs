@@ -15,6 +15,51 @@ pub const KINDS: [(&str, u8, u32); 6] = [
     ("drops_v1", KIND_DROPS, COUNT_DROPS),
 ];
 
+/// Arena intent vectors (doc 03 §6): one file per deal map (Race, Survival, Skill, Final), map embedded.
+pub const INTENT_FILES: [(&str, &str); 4] = [
+    ("intents_race_v1", "maps/BlockPartyDash.mapblob"),
+    ("intents_survival_v1", "maps/GooTower.mapblob"),
+    ("intents_skill_v1", "maps/StarScramble.mapblob"),
+    ("intents_final_v1", "maps/CrumbleShelf.mapblob"),
+];
+
+fn write_file(d: &std::path::Path, name: &str, kind: u8, n: u32, map: &[u8], cs: &[Vec<u8>]) {
+    let mut h = Fnv::default();
+    for c in cs {
+        h.bytes(c);
+    }
+    let digest = run(kind, SEED, n, Some(map));
+    assert_eq!(digest, h.0, "{name}: run() digest differs from the case bytes");
+    let mut f = Vec::new();
+    f.extend_from_slice(b"RCV1");
+    f.push(kind);
+    f.extend_from_slice(&SEED.to_le_bytes());
+    f.extend_from_slice(&n.to_le_bytes());
+    f.extend_from_slice(&digest.to_le_bytes());
+    let emb: &[u8] = if matches!(kind, KIND_FX | KIND_HAZARD) { &[] } else { map };
+    f.extend_from_slice(&(emb.len() as u32).to_le_bytes());
+    f.extend_from_slice(emb);
+    for c in cs {
+        f.extend_from_slice(&(c.len() as u16).to_le_bytes());
+        f.extend_from_slice(c);
+    }
+    let p = d.join(format!("{name}.bin"));
+    std::fs::write(&p, &f).unwrap();
+    println!("{name:8} {n:6} cases  digest {digest:016x}  {} bytes  sha256 {}", f.len(), crate::sha256_hex(&f));
+}
+
+/// `rush-sim vectors gen --intents`: writes only the `intents_*_v1.bin` files (the P1–P4 files stay untouched).
+pub fn gen_intents(args: &[String]) -> i32 {
+    let d = dir(args);
+    std::fs::create_dir_all(&d).unwrap();
+    for (name, rel) in INTENT_FILES {
+        let map = std::fs::read(crate::repo_root().join(rel)).unwrap_or_else(|e| panic!("{rel}: {e}"));
+        let cs = cases(KIND_INTENTS, COUNT_INTENTS, &map);
+        write_file(&d, name, KIND_INTENTS, COUNT_INTENTS, &map, &cs);
+    }
+    0
+}
+
 /// The Lid Flip map blob (`maps/CrumbleShelf.mapblob`, map id 3) for the Chaos Drop vectors.
 pub fn lid_flip_map() -> Vec<u8> {
     std::fs::read(crate::repo_root().join("maps/CrumbleShelf.mapblob")).expect("maps/CrumbleShelf.mapblob")
@@ -45,6 +90,10 @@ fn cases(kind: u8, n: u32, map: &[u8]) -> Vec<Vec<u8>> {
                 let mut w = rush_core::world::World::new(&view, 30);
                 rush_core::world::drops_case(&mut w, map, SEED, i, &mut buf)
             }
+            KIND_INTENTS => {
+                let mut w = rush_core::world::World::new(&view, 30);
+                rush_core::bots::intent::intents_case(&mut w, map, SEED, i, &mut buf)
+            }
             _ => {
                 let mut w = rush_core::world::World::new(&view, 20);
                 rush_core::world::vector_case(&mut w, map, SEED, i, &mut buf)
@@ -56,6 +105,9 @@ fn cases(kind: u8, n: u32, map: &[u8]) -> Vec<Vec<u8>> {
 }
 
 pub fn gen(args: &[String]) -> i32 {
+    if args.iter().any(|a| a == "--intents") {
+        return gen_intents(args);
+    }
     let d = dir(args);
     std::fs::create_dir_all(&d).unwrap();
     let map = vector_map();
@@ -114,7 +166,15 @@ pub fn read(p: &std::path::Path) -> VecFile {
 pub fn check(args: &[String]) -> i32 {
     let d = dir(args);
     let mut bad = 0;
-    for (name, _, _) in KINDS {
+    // `--intents`: only the Arena intent files; default: every file (the intent files when present)
+    let only_intents = args.iter().any(|a| a == "--intents");
+    let mut names: Vec<&str> = if only_intents { Vec::new() } else { KINDS.iter().map(|k| k.0).collect() };
+    for (name, _) in INTENT_FILES {
+        if only_intents || d.join(format!("{name}.bin")).exists() {
+            names.push(name);
+        }
+    }
+    for name in names {
         let v = read(&d.join(format!("{name}.bin")));
         let map = if v.map.is_empty() { None } else { Some(v.map.as_slice()) };
         let got = run(v.kind, v.seed, v.count, map);

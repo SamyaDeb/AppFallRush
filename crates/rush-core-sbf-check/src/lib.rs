@@ -64,6 +64,20 @@ pub fn process(_program: &Pubkey, accounts: &[AccountInfo], data: &[u8]) -> Prog
                     set_return_data(&h.0.to_le_bytes());
                     return Ok(());
                 }
+                if kind == rush_core::vectors::KIND_INTENTS {
+                    // Arena intent cases on a heap Scene, like the world cases
+                    let mut sc = new_scene(v);
+                    let mut h = rush_core::vectors::Fnv(state);
+                    let mut buf = [0u8; rush_core::vectors::MAX_CASE];
+                    let mut i = start;
+                    while i < start + n {
+                        let len = rush_core::bots::intent::intents_case_with(&mut world, &mut sc, &v, seed, i, &mut buf);
+                        h.bytes(&buf[..len]);
+                        i += 1;
+                    }
+                    set_return_data(&h.0.to_le_bytes());
+                    return Ok(());
+                }
                 if kind == rush_core::vectors::KIND_WORLD {
                     // world cases on a heap Scene (sBPF frames are 4 KB; a Scene is ≈ 3.5 KB)
                     let mut sc = new_scene(v);
@@ -90,7 +104,8 @@ pub fn process(_program: &Pubkey, accounts: &[AccountInfo], data: &[u8]) -> Prog
 /// P2 0.2 CU bench: `[0x20, what]`, accounts `[map (ro), world (rw)]`. The world account holds canonical `World`
 /// bytes; `what` 0 = decode + one `step()` (all bots / no human input) + encode back, 1 = decode + encode only (the
 /// codec overhead), 2 = step on a `World` decoded but never re-encoded (the step alone, minus the write).
-/// 3 = like 0 with a compute-unit log at every `Hasher::mark` (profile).
+/// 3 = like 0 with a compute-unit log at every `Hasher::mark` (profile). 7 = Arena: intents from the instruction
+/// (`[0x20, 7, 12 × (code, arg)]`) set after `load_from`, then a whole tick (the program's intent path).
 pub const BENCH_STEP: u8 = 0x20;
 
 /// A heap `Scene` (≈ 3.5 KB): built in its own frame so the temporary never shares a 4 KB frame with other locals.
@@ -136,6 +151,19 @@ fn bench_step(accounts: &[AccountInfo], data: &[u8]) -> ProgramResult {
         let mut ev: Box<rush_core::world::StepEvents> = Box::default();
         let params = rush_core::config::MovementParams::default();
         let mut sc = new_scene(v);
+        if what == 7 {
+            // Arena: the program's intent path (docs/arena/17 §3): load_from (intents AUTO), set every seat's intent
+            // from the 2-byte records `[0x20, 7, 12 × (code, arg)]`, step the whole tick (bots), encode back.
+            for s in 0..rush_core::world::MAX_PLAYERS {
+                if let Some(b) = data.get(2 + s * 2..4 + s * 2) {
+                    world.intents[s] = rush_core::bots::intent::Intent::from_bytes([b[0], b[1]]);
+                }
+            }
+            rush_core::world::step_with(&mut world, &[None; rush_core::world::MAX_PLAYERS], &v, &params, &mut rush_core::world::NoHasher, &mut ev, &mut sc);
+            let n = world.to_bytes(&mut wd);
+            set_return_data(&(n as u32).to_le_bytes());
+            return Ok(());
+        }
         if what == 6 {
             // whole tick with human inputs: [0x20, 6, 12 × (mx, my, buttons, yaw_hi)]
             let mut inputs = [None; rush_core::world::MAX_PLAYERS];

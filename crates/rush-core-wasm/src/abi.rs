@@ -624,3 +624,61 @@ pub unsafe extern "C" fn rc_step_chain(h: i32, inputs_ptr: *const u8, budget: u3
 pub extern "C" fn rc_round(h: i32) -> u32 {
     with(h, |c| c.w.dir.round as u32 | (c.w.dir.phase as u32) << 8 | (c.w.round_index as u32) << 16 | (c.w.map_key as u32) << 24).unwrap_or(0)
 }
+
+// ------------------------------------------------------------------ Arena intents (docs/arena/03, 17 §3)
+
+/// Sets `slot`'s intent for the next ticks, validated like the program's reveal (`intent_valid`; invalid → AUTO).
+/// Returns 1 accepted, 0 rejected (AUTO set), −1 bad handle / slot.
+#[no_mangle]
+pub extern "C" fn rc_set_intent(h: i32, slot: u32, code: u32, arg: i32) -> i32 {
+    if slot as usize >= MAX_PLAYERS {
+        return -1;
+    }
+    with(h, |c| rush_core::bots::intent::set_intent(&mut c.w, slot as usize, rush_core::bots::intent::Intent::new(code as u8, arg as i8)) as i32).unwrap_or(-1)
+}
+
+/// Sets every seat's intent from 12 × 2 bytes `(code, arg)` **as given** (replay: exactly what the program applied
+/// from its intent records). Returns 0 or −1.
+#[no_mangle]
+pub unsafe extern "C" fn rc_set_intents(h: i32, ptr: *const u8) -> i32 {
+    if ptr.is_null() {
+        return -1;
+    }
+    let b = core::slice::from_raw_parts(ptr, MAX_PLAYERS * 2);
+    with(h, |c| {
+        for s in 0..MAX_PLAYERS {
+            c.w.intents[s] = rush_core::bots::intent::Intent::from_bytes([b[s * 2], b[s * 2 + 1]]);
+        }
+        0
+    })
+    .unwrap_or(-1)
+}
+
+/// `slot`'s current intent: code | (arg as u8) << 8, or 0xFFFF_FFFF.
+#[no_mangle]
+pub extern "C" fn rc_intent(h: i32, slot: u32) -> u32 {
+    if slot as usize >= MAX_PLAYERS {
+        return u32::MAX;
+    }
+    with(h, |c| {
+        let i = c.w.intents[slot as usize];
+        i.code as u32 | (i.arg as u8 as u32) << 8
+    })
+    .unwrap_or(u32::MAX)
+}
+
+/// Rush League: `sf::AGENT` on the slots in `mask` (League round targets when a director match runs). Returns 0 / −1.
+#[no_mangle]
+pub extern "C" fn rc_set_league(h: i32, mask: u32) -> i32 {
+    with(h, |c| {
+        rush_core::bots::intent::set_league(&mut c.w, mask as u16);
+        0
+    })
+    .unwrap_or(-1)
+}
+
+/// The current round's longest beat in ticks (`beat_max_ticks`), or 0.
+#[no_mangle]
+pub extern "C" fn rc_beat_max(h: i32) -> u32 {
+    with(h, |c| rush_core::bots::intent::beat_max_ticks(&c.w)).unwrap_or(0)
+}

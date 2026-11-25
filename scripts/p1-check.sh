@@ -23,7 +23,7 @@ echo "== wasm32v1-none (no_std) build of rush-core"
 $N cargo build --offline --release -p rush-core --target wasm32v1-none
 if [[ "${1:-}" == "--sbf" ]]; then
   echo "== sBPF (locked)"
-  bash /Users/samya/Downloads/FallRush/scripts/heavy-lock.sh p1-sbf -- bash -c "
+  bash "$ROOT/scripts/heavy-lock.sh" p1-sbf -- bash -c "
     cd '$ROOT/crates' && cargo build-sbf --manifest-path rush-core-sbf-check/Cargo.toml --sbf-out-dir target/deploy &&
     CARGO_BUILD_JOBS=2 cargo test --offline --release -p rush-core-sbf-check -- --nocapture"
 fi

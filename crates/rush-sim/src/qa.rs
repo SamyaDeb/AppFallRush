@@ -378,6 +378,9 @@ pub fn soak(args: &[String]) -> i32 {
 /// `rush-sim split-check [--runs N] [--parts 2,3,4]` (P2 split tick): full 12-bot matches through the director, one
 /// copy stepped whole and one with `world::step_part` in K parts; the World hash must match after every tick.
 pub fn split_check(args: &[String]) -> i32 {
+    if args.iter().any(|a| a == "--intents") {
+        return split_check_intents(args);
+    }
     use rush_core::collide::Scene;
     let dir = crate::arg(args, "--maps").map(std::path::PathBuf::from).unwrap_or_else(|| crate::repo_root().join("maps"));
     let runs: u64 = crate::arg(args, "--runs").and_then(|v| v.parse().ok()).unwrap_or(3);
@@ -704,4 +707,154 @@ pub fn run_final_drops(maps: &[(u8, Vec<u8>)], lobby: &[u8], seed: u64, alive: u
         r.telegraph_min = drops::TELEGRAPH;
     }
     r
+}
+
+/// `rush-sim split-check --intents [--runs N] [--parts 2,3,4,6] [--slice 2000]` (Arena W1, doc 03 §6.4): full 12-slot
+/// director matches as a Rush League (slots 0..5 agent seats, League targets) with a random intent schedule re-drawn
+/// at every beat boundary; three copies stepped whole, in K parts (`step_part`) and as the chain does (`step_slice`
+/// until the tick completes), the same intents set on all three before each tick. World hashes must match every tick
+/// (until the first work-budget cap, as in the plain split-check).
+pub fn split_check_intents(args: &[String]) -> i32 {
+    use rush_core::bots::intent::{self, BeatMark};
+    use rush_core::collide::Scene;
+    let dir = crate::arg(args, "--maps").map(std::path::PathBuf::from).unwrap_or_else(|| crate::repo_root().join("maps"));
+    let runs: u64 = crate::arg(args, "--runs").and_then(|v| v.parse().ok()).unwrap_or(3);
+    let rate: u32 = 30;
+    let parts: Vec<u8> = crate::arg(args, "--parts").unwrap_or_else(|| "2,3,4,6".into()).split(',').map(|x| x.parse().unwrap()).collect();
+    let budget: u32 = crate::arg(args, "--slice").and_then(|v| v.parse().ok()).unwrap_or(2000);
+    let (maps, lobby) = load_maps(&dir);
+    let mut bad = 0;
+    for &k in &parts {
+        for seed in 1..=runs {
+            let lm = MapView::new(&lobby).unwrap();
+            let mut h = Sha;
+            let mut s32 = [0u8; 32];
+            s32[..8].copy_from_slice(&seed.to_le_bytes());
+            let ids: Vec<String> = (0..12).map(|s| format!("bot:{s}")).collect();
+            let e: Vec<rush_core::transcript::RosterEntry> = (0..12).map(|s| rush_core::transcript::RosterEntry { bot: true, user_id: ids[s].as_bytes(), wallet: None }).collect();
+            let rh = rush_core::transcript::roster_hash(&mut h, &e);
+            let mut a = World::new(&lm, rate);
+            rules::director::start_match(&mut a, &lm, &s32, 12, &rh, &mut h);
+            for s in 0..6 {
+                a.players[s].bot.tier = rush_core::bots::tier::GOOD;
+            }
+            intent::set_league(&mut a, 0x3F);
+            let (mut b, mut c, mut d) = (a, a, a);
+            let params = MovementParams::default();
+            let mut cur: Vec<u8> = lobby.clone();
+            let (mut ea, mut eb, mut ec, mut ed) = (StepEvents::default(), StepEvents::default(), StepEvents::default(), StepEvents::default());
+            let mut rng = rush_core::vectors::Rng(seed ^ 0x5911_7000);
+            let (mut ticks, mut beats, mut set) = (0u64, 0u32, 0u32);
+            let mut ok = true;
+            let mut capped_at: Option<u32> = None;
+            let mut mark: Option<BeatMark> = None;
+            let mut champion = 255u8;
+            let (mut slice_capped, mut slice_ok): (Option<u32>, u64) = (None, 0);
+            for _ in 0..rate as u64 * 1500 {
+                if let Some(id) = rules::director::needs_map(&c) {
+                    cur = maps.iter().find(|(x, _)| *x == id).unwrap().1.clone();
+                    let v = MapView::new(&cur).unwrap();
+                    for w in [&mut a, &mut b, &mut c, &mut d] {
+                        if rules::director::needs_map(w).is_some() {
+                            rules::director::load_round(w, &v, &mut h);
+                        }
+                    }
+                    mark = None;
+                }
+                let v = MapView::new(&cur).unwrap();
+                let rush = c.round.phase == rules::phase::RUSH;
+                if rush && mark.as_ref().is_none_or(|m| intent::beat_boundary(&c, &v, m)) {
+                    for s in 0..6 {
+                        let it = intent::random_intent(&c, s, &mut rng);
+                        if intent::set_intent(&mut c, s, it) && !it.is_auto() {
+                            set += 1;
+                        }
+                    }
+                    a.intents = c.intents;
+                    b.intents = c.intents;
+                    d.intents = c.intents;
+                    mark = Some(BeatMark::at(&c, &v));
+                    beats += 1;
+                } else if !rush && mark.is_some() {
+                    mark = None;
+                }
+                ea.n = 0;
+                eb.n = 0;
+                ec.n = 0;
+                ed.n = 0;
+                ea.capped = 0;
+                eb.capped = 0;
+                ec.capped = 0;
+                if slice_capped.is_none() {
+                    world::step(&mut a, &[None; MAX_PLAYERS], &v, &params, &mut h, &mut ea);
+                }
+                let mut sc = Scene::new(v);
+                if capped_at.is_none() {
+                    for p in 0..k {
+                        world::step_part(&mut b, &[None; MAX_PLAYERS], &v, &params, &mut h, &mut eb, &mut sc, p, k);
+                    }
+                }
+                let mut sc3 = Scene::new(v);
+                let mut from = 0u8;
+                loop {
+                    from = world::step_slice(&mut d, &[None; MAX_PLAYERS], &v, &params, &mut h, &mut ed, &mut sc3, from, 6000);
+                    if from == 0 {
+                        break;
+                    }
+                }
+                let mut sc2 = Scene::new(v);
+                let mut from = 0u8;
+                loop {
+                    from = world::step_slice(&mut c, &[None; MAX_PLAYERS], &v, &params, &mut h, &mut ec, &mut sc2, from, budget);
+                    if from == 0 {
+                        break;
+                    }
+                }
+                ticks += 1;
+                // K parts: equal until the first per-part work cap (as in the plain split-check); then only the
+                // chain's step_slice is compared with the whole step, until a slice cap fires.
+                if capped_at.is_none() && (ea.capped > 0 || eb.capped > 0) {
+                    capped_at = Some(a.tick);
+                }
+                if capped_at.is_none() && slice_capped.is_none() && (a.hash() != b.hash() || ea.n != eb.n) {
+                    eprintln!("split {k} seed {seed}: step_part differs at tick {}", a.tick);
+                    ok = false;
+                    break;
+                }
+                if slice_capped.is_none() && (ea.capped > 0 || ec.capped > 0) {
+                    slice_capped = Some(a.tick);
+                }
+                if slice_capped.is_none() && a.hash() != c.hash() {
+                    eprintln!("slice {budget} seed {seed}: step_slice differs from the whole step at tick {}", a.tick);
+                    ok = false;
+                    break;
+                }
+                // the chain's invariant: the slice budget never changes the result (whole match)
+                if c.hash() != d.hash() {
+                    eprintln!("seed {seed}: step_slice {budget} and 6000 differ at tick {}", c.tick);
+                    ok = false;
+                    break;
+                }
+                slice_ok += 1;
+                if c.dir.phase >= rules::director::phase::DONE {
+                    champion = c.dir.champion;
+                    break;
+                }
+            }
+            println!(
+                "intents League match seed {seed}: {ticks} ticks, {beats} beats, {set} intents set, champion slot {champion}: {} | {k} parts: {}; whole = slice {budget}{}; slice {budget} = slice 6000 for all {slice_ok} ticks",
+                if ok { "OK" } else { "MISMATCH" },
+                capped_at.map_or("identical every tick".to_string(), |t| format!("identical until the first part cap (tick {t})")),
+                slice_capped.map_or(" every tick".to_string(), |t| format!(" until the first work cap (tick {t})"))
+            );
+            if !ok {
+                bad += 1;
+            }
+        }
+    }
+    if bad == 0 {
+        0
+    } else {
+        1
+    }
 }

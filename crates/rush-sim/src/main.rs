@@ -3,10 +3,11 @@
 //! ```text
 //! rush-sim mapblob build <in.mapjson> <out.mapblob> | inspect <blob> | hash <blob> | synth <flat|course> <out>
 //! rush-sim movement gen | table
-//! rush-sim vectors gen [--dir <dir>] | check [--dir <dir>]
+//! rush-sim vectors gen [--dir <dir>] [--intents] | check [--dir <dir>] [--intents]
 //! rush-sim run --map <blob> --seed <hex> --rate <15|20|30> --bots 12 [--rounds all] [--json]
 //! rush-sim trace replay <trace.json> --map <blob> [--rate R]
 //! rush-sim qa <blob> --runs N --rate R [--json]
+//! rush-sim qa --intents [--runs N] [--map <name>] [--json <out>]
 //! ```
 
 mod counters;
@@ -14,6 +15,7 @@ mod hazcmp;
 mod mapjson;
 mod movement;
 mod qa;
+mod qa_intents;
 mod replay;
 mod trace;
 mod vectors_cmd;
@@ -47,6 +49,7 @@ fn main() {
         ["counters", ..] => counters::cmd(&args),
         ["probe", ..] => counters::probe_cmd(&args),
         ["player-counters", ..] => counters::player_cmd(&args),
+        ["qa", "--intents", ..] => qa_intents::qa_intents(&args),
         ["qa", ..] => qa::qa(&args),
         ["run", ..] => qa::run(&args),
         ["soak", ..] => qa::soak(&args),
