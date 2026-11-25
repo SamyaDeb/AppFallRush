@@ -62,9 +62,101 @@ Fixtures `tests/fixtures/{mpl_core,session_keys}.so` copied from the local FallR
 (earlier devnet dumps; sha256 `7e033fd2…`, `bc220991…`, identical across copies); not downloaded again.
 Not run yet: the TS `programs/tests/lifecycle.ts` (needs a local validator / mb-stack).
 
-## 5. CU so far (LiteSVM, 1.4M CU limit per transaction)
+## 5. W3b: commit / reveal / advance
+
+`commit_intent` (seat key; + its session token when set), `reveal_intent` (any payer; the preimage authorises),
+`advance_beat` (permissionless; the World at the gate decoded once). As interface v1 §4, with G-1 (the program ends
+beats), G-3 (validity at advance against the gate World), G-5 (`drop_cut`). Events `IntentCommitted`,
+`IntentRevealed`, `BeatAdvanced`, `GateReached`, `GatedStart`.
+
+### 5.1 Tests (`crates/rush-core-sbf-check/tests/gated.rs`, `docs/proof/a3/sbf-w3b.txt`): 8/8
+
+| Test | Checks |
+|---|---|
+| `commit_reveal_advance_rules` | wrong beat → 6101; another seat's key → refused; non-agent slot → 6102; happy path commit → reveal → advance (applied intents, live / auto masks, `beat + 1`, `gate_reached = 0`, `BeatAdvanced` logged); **double commit → 6104**; **reveal before every eligible seat committed (before the deadline) → 6108**; **advance before the deadline with a missing reveal → 6111** (with no reveal and with one of two); **wrong salt / wrong values / a rival's preimage on another slot → 6107**; double reveal → 6109; advance while the beat runs → 6110; **late reveal: commits without reveals, deadline passed, advance → both seats AUTO, the reveal afterwards → 6101**; commit after the deadline → 6105 |
+| `a_gated_tick_beyond_the_gate_is_a_no_op_and_beats_end_by_the_program` | 6 beats: each ends at a completed tick within `beat_max_ticks`, `gate_tick` = World tick; cranks at the gate (6000, 1000) leave the World bytes unchanged, code 5. (G-1 replaces the brief's "`ticks` above `beat_max_ticks` rejected": there is no `ticks` argument.) |
+| `full_gated_league_match_parity` | below |
+| `session_seat_revoked_plays_auto` | `join_agent` with a `SessionTokenV2` (a token of another signer refused); commit needs the token account (without it → refused); after the token is **revoked** (closed) the seat's commit fails and at the next advance it plays **AUTO** (`auto_mask` bit set) while the other seat's revealed intent applies; an **expired** token is refused the same way (G-4: AUTO while revoked, not sticky) |
+| W3a tests (4) | as §4 |
+| `econ` (5) + `p6` (3) on the W3b builds | feature off 8/8, arena realtime 8/8 (`docs/proof/a3/sbf-w3b-existing.txt`) |
+
+### 5.2 Parity: full gated League matches vs a native replay
+
+6 agent seats + 6 bots, all 4 rounds through the director (lobby → Capsule Run → Goo Tower → Star Fountain → Lid
+Flip). Each RUSH beat: every eligible seat commits a random intent drawn from the gate World
+(`intent::random_intent`, ~20 % AUTO, some invalid on purpose), one seat in eight withholds its reveal (the test then
+passes the deadline: that seat must play AUTO). Non-RUSH beats advance with no decisions. The chain is cranked with the
+keeper's adaptive budget (6000 → 4500 → 2250 → 1000 on a CU failure). The native side starts from `World::new` +
+`director::start_match` + tier GOOD + `set_league`, applies the intents it validates itself (`intent_valid` on its own
+gate World) and steps `step_slice(1000)` until `beat_boundary`. Asserted at **every gate**: chain World bytes ==
+native World bytes, and the chain's applied intents and live / AUTO masks == the native ones.
+
+| Seed | Beats (RUSH) | Ticks | Intents applied | AUTO (missing / invalid) | Champion | Tx | Result |
+|---|---|---|---|---|---|---|---|
+| 7 | 172 (139) | 11,365 | 437 | 8 | slot 2 (agent) | 14,168 | **equal at every gate** |
+| 11 | 138 (105) | 9,861 | 376 | 9 | slot 5 (agent) | 12,339 | **equal at every gate** |
+| 23 | 134 (101) | 9,362 | 337 | 9 | slot 3 (agent) | 11,553 | **equal at every gate** |
+
+The gated `start_sim` World equals the native start (asserted before beat 0).
+
+### 5.3 CU (LiteSVM, 1.4M CU per transaction, worst over the 3 matches)
+
+| Instruction | CU max |
+|---|---|
+| `commit_intent` | 7,530 |
+| `reveal_intent` | 7,054 |
+| `advance_beat` (World decode, 12 intents validated, `BeatMark`) | 35,150 |
+| gated `crank` at the gate (no-op) | 10,764 |
+| gated `crank(6000)`, landed | 1,399,877 |
+| gated `crank(4500)`, landed | 1,390,097 |
+| gated `crank(2250)`, landed | 1,386,444 |
+| gated `crank(1000)`, landed | 1,305,006 |
+
+**The 1.4M bar holds for every landed crank, but not for every attempt at budget 6000:** 18 / 38 / 41 crank
+transactions per match (of ~10–12k) ran out of CU at 6000 (or 4500) and were re-sent at the next budget, as
+`tools/keeper/crank.ts` already does in the live fullchain flow (its note: "6000 → 1.43M (rare)"). The slice size
+does not change the result (parity above uses 1000 natively against the chain's mix). The bridge must keep that
+fallback. Commit / reveal / advance are far under any limit (≈ 19 small transactions per RUSH beat for 6 seats).
+
+### 5.4 Not yet verified
+- The local MagicBlock stack (delegated accounts, ER slot clock, real event logs) and devnet.
+- Chaos Drops in gated mode (`drop_cut`): no Final RUSH drop purchase in the parity runs.
+- `BeatAdvanced` payload decoding (only presence of the log is asserted).
+
+## 6. CU (W3a, kept)
 
 | Instruction | CU |
 |---|---|
-| gated `crank` at the gate (no-op) | 10,626 |
-| realtime `crank(6000)` in the arena build (lobby tick) | 161,427 |
+| realtime `crank(6000)` in the arena build (lobby tick) | 161,565 |
+
+## 7. Devnet plan (proposal; nothing runs without Akash's OK)
+
+**Before devnet (local, no OK needed):**
+1. Arena IDL: `anchor idl build -p fall_rush -o programs/target/idl/fall_rush_arena.json -- --features arena`
+   ([CHECK] that `idl build` passes the feature through; else `cargo test --features arena,idl-build
+   __anchor_private_print_idl`).
+2. `tools/keeper/lib.ts`: program switch by env (`FR_PROGRAM=arena` → id `7KUt…gwv4` + `fall_rush_arena.json`;
+   default = today). Shared with W4; live default unchanged.
+3. A small gated driver `tools/arena-w3/run-gated.ts` (create → delegate → deal → open_lobby → set_gate →
+   join_agent ×6 → start_sim → per beat commit / reveal / advance + adaptive crank → end_sim → finalize), random
+   intents, writes each gate's World bytes for an offline native replay (the §5.2 check, from chain data).
+4. Run it on the **local MagicBlock stack** (`scripts/p2-local.sh` pattern, under heavy-lock): 3 full gated matches,
+   replay equal at every gate; measure the local slot time.
+
+**Devnet (needs OK):**
+
+| Step | Command / action | Cost (devnet SOL) |
+|---|---|---|
+| Deploy | `solana program deploy programs/target/deploy/fall_rush_arena.so --program-id programs/target/deploy/fall_rush_arena-keypair.json --max-len 1500000 -u devnet -k <deployer>` | program data ≈ **10.44** locked (1.5 MB max-len, room for W3c); the buffer (≈ 9.15 for 1,313,896 B) is refunded after the deploy, so ≈ **19.6 needed at the peak** |
+| Config | `initialize_config` (upgrade authority = deployer; game authority = the bridge wallet) | ≈ 0.002 |
+| Arena | `init_arena(id 1)`, 12 × `init_input`, 5 map blobs uploaded + sealed (`tools/keeper/setup.ts` with the switch), `set_arena(slot_ms = measured)` | maps ≈ 0.99, arena / world / event log / inputs ≈ 0.13 |
+| Delegate | `delegate_sim` kinds 0–3 to devnet-as | ≈ 0.05 (delegation records) |
+| Matches | `create_match` + `request_deal` per match, then the gated driver on the ER (rollup transactions are free) | ≈ 0.01 per match |
+| Measure | devnet-as slot time before `set_gate` (P0 measured 10.0 ms; window 10 s = 1,000 slots at that rate) | 0 |
+
+Gate: 3/3 gated League matches settle on devnet-as, chain World = native replay at every gate, crank CU ≤ 1.4M per
+landed transaction, wall time per match recorded. The live program, arenas 2 / 3, keepers and fallrush.fun are not
+touched (different program id and PDAs). Rollback: `solana program close` reclaims the ≈ 10.4 SOL.
+
+**Questions for the OK:** which deployer / upgrade-authority wallet (path, not the key); which wallet is the arena's game
+authority (the W4 bridge's); confirm the ~20 SOL peak is available.

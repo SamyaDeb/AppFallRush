@@ -1,0 +1,30 @@
+# W3 sBPF builds 2026-11-25T09:16:36Z @ b4541a1+dirty
+8e708be3d02abf1d8a007d43bdf84232fd5e5c4e32d3a0843fd13a5dd0bfc36e  target/deploy/fall_rush.so
+86acc403ce3671aa835b0a446ec061a3a40b6e2dd32a13ed5ece1defd674c415  target/deploy/fall_rush_arena.so
+1230408 target/deploy/fall_rush.so
+1313896 target/deploy/fall_rush_arena.so
+.rodata identical: True
+.data.rel.ro: 46 differing words, all Location.line: True
+.text: 134567 lines, 72 differ, all line-number stores: True
+SAME PROGRAM (only panic line numbers differ)
+
+# tests (rerun after the beat-length test fix; same .so)
+test a_gated_tick_beyond_the_gate_is_a_no_op_and_beats_end_by_the_program ... ok
+test account_sizes_and_core_version ... ok
+test commit_reveal_advance_rules ... CU: commit_intent 7530, reveal_intent 7054, advance_beat 34219
+test full_gated_league_match_parity ... parity seed 7: 172 beats (139 RUSH), 11365 ticks, champion slot 2, intents applied 437, AUTO by miss/invalid 8, 14168 tx; crank CU max by budget 6000/4500/2250/1000 = [1399169, 1390097, 1353310, 0], budget fallbacks 18; commit 7530, reveal 7054, advance 35130 CU max
+test gated_start_pauses_the_world_at_beat_0 ... gated no-op crank(1000): 10764 CU
+gated no-op crank(6000): 10764 CU
+test realtime_mode_in_the_arena_build_still_ticks ... realtime crank(6000) in the arena build: 161565 CU
+test seat_rules ... ok
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 97.80s
+parity seed 11: 138 beats (105 RUSH), 9861 ticks, champion slot 5, intents applied 376, AUTO by miss/invalid 9, 12339 tx; crank CU max by budget 6000/4500/2250/1000 = [1397062, 1382206, 1360691, 0], budget fallbacks 38; commit 7530, reveal 7054, advance 35130 CU max
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 6 filtered out; finished in 63.53s
+parity seed 23: 134 beats (101 RUSH), 9362 ticks, champion slot 3, intents applied 337, AUTO by miss/invalid 9, 11553 tx; crank CU max by budget 6000/4500/2250/1000 = [1399877, 1382590, 1386444, 1305006], budget fallbacks 41; commit 7530, reveal 7054, advance 35150 CU max
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 6 filtered out; finished in 43.85s
+
+# added after the run above (same .so): session seats; commit_reveal re-run with the AUTO assertions unconditional
+test commit_reveal_advance_rules ... CU: commit_intent 7530, reveal_intent 7054, advance_beat 34219
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 7 filtered out; finished in 4.21s
+test session_seat_revoked_plays_auto ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 7 filtered out; finished in 6.14s

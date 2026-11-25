@@ -589,3 +589,212 @@ fn ingest_drops_cut(dqi: &AccountInfo, arena_info: &AccountInfo, arena: &Arena, 
         i += 1;
     }
 }
+
+// ------------------------------------------------------------------ W3b: commit / reveal / advance (interface §4)
+
+#[event]
+pub struct IntentCommitted {
+    pub arena: Pubkey,
+    pub beat: u32,
+    pub slot: u8,
+    pub commit: [u8; 32],
+}
+
+#[event]
+pub struct IntentRevealed {
+    pub arena: Pubkey,
+    pub beat: u32,
+    pub slot: u8,
+    pub code: u8,
+    pub arg: i8,
+}
+
+#[event]
+pub struct BeatAdvanced {
+    pub arena: Pubkey,
+    /// The beat that now runs.
+    pub beat: u32,
+    pub start_tick: u32,
+    /// Deadline of the next beat's decisions.
+    pub deadline_slot: u64,
+    pub live_mask: u16,
+    pub auto_mask: u16,
+    pub intents: [[u8; 2]; N],
+    pub drop_cut: u8,
+}
+
+/// The commitment of interface §3.
+pub fn commitment(arena: &Pubkey, match_account: &Pubkey, slot: u8, beat: u32, code: u8, arg: i8, salt: &[u8; 16]) -> [u8; 32] {
+    solana_sha256_hasher::hashv(&[DOMAIN, arena.as_ref(), match_account.as_ref(), &[slot], &beat.to_le_bytes(), &[code], &[arg as u8], salt]).to_bytes()
+}
+
+pub fn ring_of(d: &[u8]) -> Option<&[IntentRec; RING_N]> {
+    d.get(RING_OFF..RING_END).map(bytemuck::from_bytes)
+}
+
+/// Arena checks shared by the three instructions: gated + running, `input` is the slot's InputBuf.
+/// Returns (gate copy, match account).
+fn gated_running(arena: &AccountLoader<Arena>, slot: u8, input: &Pubkey) -> Result<(ArenaGate, Pubkey)> {
+    let g = gate_req(&arena.to_account_info())?;
+    let a = arena.load()?;
+    require!(g.gate_mode == mode::GATED && a.status == arena_status::RUNNING, ArenaError::GateOff);
+    require!((slot as usize) < N, FallRushError::InvalidSlot);
+    keq!(a.inputs[slot as usize], *input, FallRushError::InvalidSlot);
+    Ok((g, a.match_account))
+}
+
+/// `commit_intent(slot, beat, commit)`: the seat key (`InputBuf.owner`, + its session token when set).
+pub fn commit_intent(ctx: Context<crate::CommitIntent>, slot: u8, beat: u32, commit: [u8; 32]) -> Result<()> {
+    let ainfo = ctx.accounts.arena.to_account_info();
+    let (g, _) = gated_running(&ctx.accounts.arena, slot, &ctx.accounts.input.key())?;
+    let s = slot as usize;
+    require!(beat == g.beat, ArenaError::WrongBeat);
+    require!(g.agent_mask >> s & 1 == 1, ArenaError::NotAgentSeat);
+    require!(g.elig_mask >> s & 1 == 1, ArenaError::SlotOut);
+    require!(Clock::get()?.slot < g.beat_deadline_slot, ArenaError::CommitClosed);
+    {
+        let ib = ctx.accounts.input.load()?;
+        require!(ib.slot == slot && ib.arena == ainfo.key(), FallRushError::InvalidSlot);
+        keq!(ib.owner, ctx.accounts.owner.key(), FallRushError::Unauthorized);
+        // a session seat: the token must still be there (not revoked) and not expired, as submit_input (G-4)
+        if ib.token != Pubkey::default() {
+            let t = ctx.accounts.session_token.as_ref().ok_or(error!(FallRushError::SessionInvalid))?;
+            keq!(t.key(), ib.token, FallRushError::SessionInvalid);
+            require!(!t.is_expired()?, FallRushError::SessionInvalid);
+        }
+    }
+    {
+        let iinfo = ctx.accounts.input.to_account_info();
+        let mut d = iinfo.try_borrow_mut_data()?;
+        let r = ring_of_mut(&mut d).ok_or(error!(ArenaError::GateBadArg))?;
+        let e = &mut r[beat as usize % RING_N];
+        require!(!(e.beat == beat && e.state >= rec_state::COMMITTED), ArenaError::AlreadyCommitted);
+        *e = IntentRec { beat, commit, code: 0, arg: 0, state: rec_state::COMMITTED, _pad: 0 };
+    }
+    with_gate_mut(&ainfo, |g| g.commit_mask |= 1 << s)?;
+    emit!(IntentCommitted { arena: ainfo.key(), beat, slot, commit });
+    Ok(())
+}
+
+/// `reveal_intent(slot, beat, code, arg, salt)`: any payer (the preimage authorises).
+pub fn reveal_intent(ctx: Context<crate::RevealIntent>, slot: u8, beat: u32, code: u8, arg: i8, salt: [u8; 16]) -> Result<()> {
+    let ainfo = ctx.accounts.arena.to_account_info();
+    let (g, mkey) = gated_running(&ctx.accounts.arena, slot, &ctx.accounts.input.key())?;
+    let s = slot as usize;
+    require!(beat == g.beat, ArenaError::WrongBeat);
+    let open = g.commit_mask & g.elig_mask == g.elig_mask || Clock::get()?.slot >= g.beat_deadline_slot;
+    require!(open, ArenaError::RevealNotOpen);
+    {
+        let iinfo = ctx.accounts.input.to_account_info();
+        let mut d = iinfo.try_borrow_mut_data()?;
+        let r = ring_of_mut(&mut d).ok_or(error!(ArenaError::GateBadArg))?;
+        let e = &mut r[beat as usize % RING_N];
+        require!(e.beat == beat && e.state >= rec_state::COMMITTED, ArenaError::NoCommit);
+        require!(e.state != rec_state::REVEALED, ArenaError::AlreadyRevealed);
+        require!(commitment(&ainfo.key(), &mkey, slot, beat, code, arg, &salt) == e.commit, ArenaError::BadRevealHash);
+        e.code = code;
+        e.arg = arg;
+        e.state = rec_state::REVEALED;
+    }
+    with_gate_mut(&ainfo, |g| g.reveal_mask |= 1 << s)?;
+    emit!(IntentRevealed { arena: ainfo.key(), beat, slot, code, arg });
+    Ok(())
+}
+
+/// `advance_beat(beat)`: permissionless. remaining_accounts = map_0 … map_3, map_lobby, input_0 … input_11,
+/// (drop_queue).
+pub fn advance_beat<'info>(ctx: Context<'info, crate::AdvanceBeat<'info>>, beat: u32) -> Result<()> {
+    let ainfo = ctx.accounts.arena.to_account_info();
+    let rem = ctx.remaining_accounts;
+    require!(rem.len() >= MAP_SLOTS + N, FallRushError::InvalidSlot);
+    let g = gate_req(&ainfo)?;
+    let (cur, auto, live, mark, elig, cut, tick, wbeat) = {
+        let a = ctx.accounts.arena.load()?;
+        require!(g.gate_mode == mode::GATED && a.status == arena_status::RUNNING, ArenaError::GateOff);
+        require!(beat == g.beat, ArenaError::WrongBeat);
+        let wa = ctx.accounts.world.load()?;
+        keq!(wa.arena, ainfo.key(), FallRushError::BadArenaState);
+        require!(g.gate_reached == 1 && wa.part_pending == 0, ArenaError::GateNotReached);
+        require!(wa.phase < rush_core::rules::director::phase::DONE, ArenaError::MatchOver);
+        let mut w = sim::heap_world();
+        require!(w.load_from(&wa.world[..wa.len as usize]), FallRushError::BadArenaState);
+        // the map of the gate tick (as the gated tick picks it)
+        let id = if w.round_index >= 1 { w.map_key } else { rush_core::deal::LOBBY };
+        let ms = if (id as usize) < 4 { id as usize } else { MAP_LOBBY_SLOT };
+        keq!(rem[ms].key(), a.maps[ms], FallRushError::BadMap);
+        let md = rem[ms].try_borrow_data()?;
+        let mb = sim::map_bytes(&rem[ms], &md).ok_or(error!(FallRushError::BadMap))?;
+        let v = MapView::new(mb).map_err(|_| error!(FallRushError::BadMap))?;
+        // live = agent seats in play at the gate (RUSH only)
+        let mut live = 0u16;
+        if w.round.phase == rush_core::rules::phase::RUSH {
+            let mut s = 0;
+            while s < N {
+                if g.agent_mask >> s & 1 == 1 && w.dir.alive >> s & 1 == 1 && rush_core::rules::simulates(&w, s) {
+                    live |= 1 << s;
+                }
+                s += 1;
+            }
+        }
+        require!(live & !g.reveal_mask == 0 || Clock::get()?.slot >= g.beat_deadline_slot, ArenaError::DecisionOpen);
+        // G-3: validity against the gate World (the state the beat starts from)
+        let mut cur = [AUTO_BYTES; N];
+        let mut auto = 0u16;
+        let mut s = 0;
+        while s < N {
+            if live >> s & 1 == 1 {
+                let info = &rem[MAP_SLOTS + s];
+                keq!(info.key(), a.inputs[s], FallRushError::InvalidSlot);
+                let d = info.try_borrow_data()?;
+                let mut ok = false;
+                if info.owner == &crate::ID {
+                    if let Some(r) = ring_of(&d) {
+                        let e = &r[beat as usize % RING_N];
+                        if e.beat == beat && e.state == rec_state::REVEALED {
+                            let it = Intent::new(e.code, e.arg);
+                            if intent::intent_valid(&w, s, it) {
+                                cur[s] = it.to_bytes();
+                                ok = true;
+                            }
+                        }
+                    }
+                }
+                if !ok {
+                    auto |= 1 << s;
+                }
+            }
+            s += 1;
+        }
+        let mark = BeatMark::at(&w, &v);
+        let elig = g.agent_mask & w.dir.alive;
+        // G-5: the Chaos Drops this beat may take in
+        let mut cut = g.drop_cut;
+        if let Some(dqi) = rem.get(MAP_SLOTS + N) {
+            if let Some(dq) = sim::zero_copy_ref::<crate::econ::DropQueue>(dqi) {
+                if dq.arena == ainfo.key() && dq.match_account == a.match_account {
+                    cut = dq.count;
+                }
+            }
+        }
+        (cur, auto, live, mark, elig, cut, w.tick, beat)
+    };
+    let now = Clock::get()?.slot;
+    let g2 = with_gate_mut(&ainfo, |g| {
+        g.cur_intents = cur;
+        g.auto_mask = auto;
+        g.live_mask = live;
+        g.set_mark(&mark);
+        g.elig_mask = elig;
+        g.drop_cut = cut;
+        g.gate_tick = tick;
+        g.gate_reached = 0;
+        g.beat = wbeat.wrapping_add(1);
+        g.commit_mask = 0;
+        g.reveal_mask = 0;
+        g.beat_open_slot = now;
+        g.beat_deadline_slot = now.saturating_add(g.window_slots as u64);
+        *g
+    })?;
+    emit!(BeatAdvanced { arena: ainfo.key(), beat: wbeat, start_tick: tick, deadline_slot: g2.beat_deadline_slot, live_mask: live, auto_mask: auto, intents: cur, drop_cut: cut });
+    Ok(())
+}

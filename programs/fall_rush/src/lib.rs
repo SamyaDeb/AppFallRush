@@ -639,6 +639,25 @@ pub mod fall_rush {
         gate::join_agent(ctx, slot, wallet)
     }
 
+    /// Arena build (W3). The seat key commits its intent for the open beat (interface §3, §4).
+    #[cfg(feature = "arena")]
+    pub fn commit_intent(ctx: Context<CommitIntent>, slot: u8, beat: u32, commit: [u8; 32]) -> Result<()> {
+        gate::commit_intent(ctx, slot, beat, commit)
+    }
+
+    /// Arena build (W3). Any payer reveals a committed intent once reveals are open.
+    #[cfg(feature = "arena")]
+    pub fn reveal_intent(ctx: Context<RevealIntent>, slot: u8, beat: u32, code: u8, arg: i8, salt: [u8; 16]) -> Result<()> {
+        gate::reveal_intent(ctx, slot, beat, code, arg, salt)
+    }
+
+    /// Arena build (W3). Permissionless: applies the open beat's intents and lets the World run to the next boundary.
+    /// remaining_accounts: map_0 … map_3, map_lobby, input_0 … input_11, (drop_queue).
+    #[cfg(feature = "arena")]
+    pub fn advance_beat<'info>(ctx: Context<'info, AdvanceBeat<'info>>, beat: u32) -> Result<()> {
+        gate::advance_beat(ctx, beat)
+    }
+
     /// ER. The hot tick (see `sim::tick`). Accounts: arena, world, event log, match, 5 maps, 12 InputBufs — all in
     /// remaining_accounts, checked by hand; never fails.
     pub fn tick<'info>(ctx: Context<'info, Tick>) -> Result<()> {
@@ -1236,4 +1255,35 @@ pub struct JoinAgent<'info> {
     pub seat: UncheckedAccount<'info>,
     /// With a session token: `session_signer == seat`, `authority == wallet` (join_lobby checks).
     pub session_token: Option<Box<Account<'info, session_keys::SessionTokenV2>>>,
+}
+
+#[cfg(feature = "arena")]
+#[derive(Accounts)]
+pub struct CommitIntent<'info> {
+    pub owner: Signer<'info>,
+    #[account(mut)]
+    pub arena: AccountLoader<'info, sim::Arena>,
+    #[account(mut)]
+    pub input: AccountLoader<'info, sim::InputBuf>,
+    /// Required when the seat was joined with a session key (`InputBuf::token`).
+    pub session_token: Option<Box<Account<'info, session_keys::SessionTokenV2>>>,
+}
+
+#[cfg(feature = "arena")]
+#[derive(Accounts)]
+pub struct RevealIntent<'info> {
+    pub payer: Signer<'info>,
+    #[account(mut)]
+    pub arena: AccountLoader<'info, sim::Arena>,
+    #[account(mut)]
+    pub input: AccountLoader<'info, sim::InputBuf>,
+}
+
+#[cfg(feature = "arena")]
+#[derive(Accounts)]
+pub struct AdvanceBeat<'info> {
+    pub payer: Signer<'info>,
+    #[account(mut)]
+    pub arena: AccountLoader<'info, sim::Arena>,
+    pub world: AccountLoader<'info, sim::WorldAcc>,
 }

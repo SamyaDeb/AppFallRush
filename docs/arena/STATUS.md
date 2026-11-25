@@ -24,6 +24,12 @@
   builds. Feature-off build = the same program as before W3 (only panic line numbers differ, `scripts/w3-identity.py`).
   Proof: `docs/proof/A3-gated.md`.
 
+- **W3b commit / reveal / advance:** LiteSVM gated 8/8 (rule tests, revoked / expired session → AUTO); **full gated
+  League matches = native `step_slice` replay at every gate** on seeds 7 / 11 / 23 (134–172 beats, 9.4–11.4k ticks,
+  agent champions); commit 7.5k, reveal 7.1k, advance 35k CU; landed cranks ≤ 1.4M CU, with the keeper's adaptive
+  budget fallback (18–41 attempts per match at 6000 ran out of CU and were re-sent smaller). econ + p6 8/8 on both
+  builds.
+
 ## Next
 - **Remaining plan R1–R13** in doc 18 §1b. Now: R1 rebase W2 + W3 onto `arena`; R2 W3 close-out (v1.1 interface);
   start new sessions for W4 bridge (R3), W6 spectator (R7), W5 house agents + caster (R8), W8 skill (R9).
@@ -33,11 +39,13 @@
   Chaos, Ghost Duels; M0 setup + kill tests 27 Nov. Waiting on: the test phone, OK to install the Android toolchain.
 - Tuning candidates (not blocking): ROB steal cooldown (ROB qualifies 80 %), weak `block` / `knock_down` / `hunt` /
   `bait` / `patient`.
-- W3b: `commit_intent` / `reveal_intent` / `advance_beat`, rule tests, full gated League match parity vs a native
-  `step_slice` replay, CU table.
+- Local MagicBlock stack: arena IDL, keeper program switch, a gated driver, 3 local gated matches (A3 §7, no OK needed).
+- Devnet: plan in `docs/proof/A3-gated.md` §7 (≈ 20 SOL peak, ≈ 10.4 locked); **waiting for Akash's OK + wallets**.
 - W3c (Crown → ArenaVault, `claim_crown`): only after W3a/W3b are green and Akash says go.
 
 ## Blocked / waiting
+- W3 devnet deploy: Akash's OK, deployer + game-authority wallet paths (A3 §7).
+- W3c (vault / `claim_crown`): Akash's go.
 - **[ASK DEV3PACK] urgent:** Arena code was written before 27 Nov (W1, W2-0, W3-0); confirm allowed (doc 18 §5)
 - [ASK DEV3PACK] eligibility (doc 15 §3)
 - [ASK BYTE] WebGL in capture, caster role, call limit (doc 15 §3)
