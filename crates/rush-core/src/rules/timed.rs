@@ -5,7 +5,7 @@
 // Fixed slot loops index several parallel arrays (fixed iteration order, P1 §1.2).
 #![allow(clippy::needless_range_loop, clippy::manual_range_contains)]
 
-use super::{emit, reason, sf, sort_slots, RoundResult};
+use super::{counts, emit, league, reason, sf, sort_slots, RoundResult};
 use crate::hazards::defs::HazardType;
 use crate::hazards::{self, STAR_DROP_BASE, STAR_GOLDEN_BASE};
 use crate::mapblob::{mode, MapView};
@@ -19,8 +19,10 @@ pub fn in_play(w: &World, i: usize) -> bool {
     r.has(sf::IN) && !r.has(sf::OUT) && !r.has(sf::DONE)
 }
 
+/// Slots in play that count for qualification (all of them outside the Rush League; AGENT slots in it).
 fn count_in_play(w: &World) -> usize {
-    (0..MAX_PLAYERS).filter(|&i| in_play(w, i)).count()
+    let lg = league(w);
+    (0..MAX_PLAYERS).filter(|&i| in_play(w, i) && counts(w, lg, i)).count()
 }
 
 /// `KnockOut`.
@@ -100,6 +102,7 @@ fn new_result(w: &World, tick: u32) -> RoundResult {
 // ------------------------------------------------------------------ survival
 
 fn survival_tick(w: &mut World, map: &MapView, tick: u32, ev: &mut StepEvents) {
+    let lg = league(w);
     let nc = map.checkpoint_count();
     let summit = if nc > 0 { Some(map.checkpoint(nc - 1)) } else { None };
     for i in 0..MAX_PLAYERS {
@@ -116,10 +119,14 @@ fn survival_tick(w: &mut World, map: &MapView, tick: u32, ev: &mut StepEvents) {
             w.players[i].r.height = s.pos.y;
         }
         if let Some(c) = summit {
-            if w.round.finished_count < w.round.qualify_count && c.contains(s.pos.x, s.pos.y, s.pos.z) {
+            // Rush League: a bot may escape too, but only agents take the places
+            let cnt = counts(w, lg, i);
+            if (!cnt || w.round.finished_count < w.round.qualify_count) && c.contains(s.pos.x, s.pos.y, s.pos.z) {
                 w.players[i].r.set(sf::DONE, true);
                 w.players[i].r.done_tick = tick;
-                w.round.finished_count += 1;
+                if cnt {
+                    w.round.finished_count += 1;
+                }
                 w.players[i].m.vel = IVec3::ZERO;
                 let e = w.round.finished_count;
                 emit(w, ev, super::evt::FINISHED, tick, i as u8, e as i32);
@@ -173,13 +180,17 @@ fn survival_rank(w: &World, tick: u32) -> RoundResult {
         }
     });
     let mut res = new_result(w, tick);
+    let lg = league(w);
     let mut q = 0u8;
     for &s in &esc[..ne] {
-        push(&mut res, s, true, reason::NOT_QUALIFIED, pl[s as usize].r.done_tick.wrapping_sub(w.round.rush_tick) as i32);
-        q += 1;
+        let ok = counts(w, lg, s as usize);
+        push(&mut res, s, ok, reason::NOT_QUALIFIED, pl[s as usize].r.done_tick.wrapping_sub(w.round.rush_tick) as i32);
+        if ok {
+            q += 1;
+        }
     }
     for &s in &alive[..na] {
-        let ok = w.round.timer_expired && q < w.round.qualify_count;
+        let ok = w.round.timer_expired && q < w.round.qualify_count && counts(w, lg, s as usize);
         let why = if ok { reason::NOT_QUALIFIED } else if w.round.timer_expired { reason::TIMEOUT_RANK } else { reason::NOT_QUALIFIED };
         push(&mut res, s, ok, why, pl[s as usize].m.pos.y);
         if ok {
@@ -445,8 +456,13 @@ fn skill_rank(w: &World, tick: u32) -> RoundResult {
         a < b
     });
     let mut res = new_result(w, tick);
-    for (k, &s) in all[..n].iter().enumerate() {
-        let ok = k < w.round.qualify_count as usize;
+    let lg = league(w);
+    let mut q = 0usize;
+    for &s in all[..n].iter() {
+        let ok = q < w.round.qualify_count as usize && counts(w, lg, s as usize);
+        if ok {
+            q += 1;
+        }
         push(&mut res, s, ok, if ok { reason::NOT_QUALIFIED } else { reason::LOWER_SCORE }, pl[s as usize].r.score);
     }
     res
@@ -592,8 +608,13 @@ fn final_rank(w: &World, map: &MapView, tick: u32) -> RoundResult {
         }
     };
     let mut res = new_result(w, tick);
-    for (k, &s) in alive[..na].iter().enumerate() {
-        let ok = k < w.round.qualify_count as usize;
+    let lg = league(w);
+    let mut q = 0usize;
+    for &s in alive[..na].iter() {
+        let ok = q < w.round.qualify_count as usize && counts(w, lg, s as usize);
+        if ok {
+            q += 1;
+        }
         push(&mut res, s, ok, if ok { reason::NOT_QUALIFIED } else { reason::TIMEOUT_RANK }, value(s));
     }
     for &s in &outs[..no] {

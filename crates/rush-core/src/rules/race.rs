@@ -9,7 +9,7 @@
 // Fixed slot loops index several parallel arrays (fixed iteration order, P1 §1.2).
 #![allow(clippy::needless_range_loop, clippy::manual_range_contains)]
 
-use super::{emit, reason, sf, sort_slots, RoundResult};
+use super::{counts, emit, league, reason, sf, sort_slots, RoundResult};
 use crate::fx::{div_round, isqrt_i64};
 use crate::mapblob::MapView;
 use crate::motor::MotorState;
@@ -59,7 +59,7 @@ pub fn try_checkpoint(w: &mut World, map: &MapView, slot: usize, s: &MotorState,
         w.round.finish_order[place as usize - 1] = slot as u8;
     }
     emit(w, ev, super::evt::FINISHED, tick, slot as u8, place as i32);
-    if w.round.qualified_count < w.round.qualify_count {
+    if w.round.qualified_count < w.round.qualify_count && counts(w, league(w), slot) {
         w.players[slot].r.set(sf::QUALIFIED, true);
         w.round.qualified_count += 1;
         let q = w.round.qualified_count;
@@ -185,10 +185,11 @@ pub fn end(w: &mut World, map: &MapView, tick: u32, ev: &mut StepEvents) {
         n += 1;
     }
     let mut res = RoundResult { n: n as u8, target: w.round.qualify_count, start_tick: w.round.rush_tick, end_tick: tick, timer_expired: w.round.timer_expired, ..Default::default() };
+    let lg = league(w);
     for p in 0..n {
         let slot = order[p] as usize;
         res.order[p] = slot as u8;
-        if !w.players[slot].r.has(sf::QUALIFIED) && w.round.qualified_count < w.round.qualify_count {
+        if !w.players[slot].r.has(sf::QUALIFIED) && w.round.qualified_count < w.round.qualify_count && counts(w, lg, slot) {
             w.players[slot].r.set(sf::QUALIFIED, true);
             w.round.qualified_count += 1;
             let q = w.round.qualified_count;

@@ -73,6 +73,7 @@ pub(crate) fn skill(c: &Ctx, b: &mut BotState) -> Plan {
     let mut best: i32 = -1;
     let mut best_score = i64::MIN;
     let (mut bx, mut bz) = (0, 0);
+    let sk = SkillIntent::of(c, &hz);
     let consider = |id: i32, x: i32, z: i32, value: i64, best: &mut i32, best_score: &mut i64, bx: &mut i32, bz: &mut i32| {
         let (dx, dz) = ((x - s.pos.x) as i64, (z - s.pos.z) as i64);
         let d2 = dx * dx + dz * dz;
@@ -80,13 +81,17 @@ pub(crate) fn skill(c: &Ctx, b: &mut BotState) -> Plan {
         if dist > range {
             return;
         }
+        if !sk.auto && !sk.allows(id, x, z, dist) {
+            return;
+        }
+        let value = if sk.auto { value } else { sk.value(id, x, z, value) };
         let mut score = value * 4_000_000 / (dist + 3000) + if id == b.target as i32 { 150 } else { 0 };
         let mut o = 0;
         while o < MAX_PLAYERS {
             if let Some(m) = c.other(o) {
                 let (ox, oz) = ((x - m.pos.x) as i64, (z - m.pos.z) as i64);
                 if ox * ox + oz * oz < d2 {
-                    score -= 250;
+                    score -= if sk.auto { 250 } else { sk.crowd };
                 }
             }
             o += 1;
@@ -142,8 +147,10 @@ pub(crate) fn skill(c: &Ctx, b: &mut BotState) -> Plan {
     b.target = best as i16;
     let rr = isqrt_i64(s.pos.x as i64 * s.pos.x as i64 + s.pos.z as i64 * s.pos.z as i64);
     let mut cmd = if best < 0 {
-        // Nothing worth it: head for the fountain ring (r 5 m on our side), where the bursts land.
-        if rr < 1 {
+        if let (false, Some((tx, tz))) = (sk.auto, sk.home) {
+            steer_to(&s, tx, tz, 600) // TURNTABLE_HOLD: back to the table; HUNT_STAR golden: to the next golden's spots
+        } else if rr < 1 {
+            // Nothing worth it: head for the fountain ring (r 5 m on our side), where the bursts land.
             InputCmd::NEUTRAL
         } else {
             steer_to(&s, div_round(s.pos.x as i64 * 5000, rr) as i32, div_round(s.pos.z as i64 * 5000, rr) as i32, 60)
@@ -164,6 +171,151 @@ pub(crate) fn skill(c: &Ctx, b: &mut BotState) -> Plan {
         cmd.buttons |= JUMP_PRESSED | JUMP_HELD; // a hop now and then (players do)
     }
     Plan::of(cmd)
+}
+
+/// The seat's Skill (Star Fountain) intent, resolved once per tick.
+struct SkillIntent {
+    auto: bool,
+    kind: u8,
+    /// Crowd penalty per Rushling nearer the star than us (AUTO 250).
+    crowd: i64,
+    /// TURNTABLE_HOLD: the table centre and radius.
+    home: Option<(i32, i32)>,
+    home_r: i64,
+    /// HUNT_STAR far side: the others' centroid.
+    others: Option<(i32, i32)>,
+    /// ROB: the star the rival is running for (contested), and the rival's position (its drops are worth more).
+    rob_target: i32,
+    rival: Option<(i32, i32)>,
+}
+
+/// HUNT_STAR golden: in the last this many 30 Hz ticks before a golden star spawns, wait at the golden anchors' centroid.
+pub const GOLDEN_LEAD_T30: i64 = 90;
+
+/// CAMP_FOUNTAIN keeps to stars within this distance of the fountain (the map centre).
+pub const CAMP_RADIUS_MM: i64 = 8_000;
+/// TURNTABLE_HOLD: stars off the table only within this distance of us.
+pub const TABLE_REACH_MM: i64 = 4_000;
+
+mod sk_kind {
+    pub const OTHER: u8 = 0;
+    pub const CAMP: u8 = 1;
+    pub const GOLDEN: u8 = 2;
+    pub const NEAREST: u8 = 3;
+    pub const FAR: u8 = 4;
+    pub const TABLE: u8 = 5;
+    pub const ROB: u8 = 6;
+}
+
+impl SkillIntent {
+    fn of(c: &Ctx, hz: &Hazards) -> SkillIntent {
+        let mut k = SkillIntent { auto: c.intent.is_auto(), kind: sk_kind::OTHER, crowd: 250, home: None, home_r: 0, others: None, rob_target: -1, rival: None };
+        if k.auto {
+            return k;
+        }
+        match (c.intent.code, c.intent.arg) {
+            (ic::CAMP_FOUNTAIN, _) => k.kind = sk_kind::CAMP,
+            (ic::HUNT_STAR, 0) => {
+                k.kind = sk_kind::GOLDEN;
+                // shortly before the next golden spawn: its candidate spots' centroid is "home" while nothing better shows
+                let f = hz.star_field(0);
+                let t30 = hazards::t30(c.t60(0));
+                if f.golden_every_ticks > 0 && f.golden_count > 0 && t30 >= 0 {
+                    let next = (t30 / f.golden_every_ticks as i64 + 1) * f.golden_every_ticks as i64;
+                    if next - t30 <= GOLDEN_LEAD_T30 {
+                        let (mut x, mut z, mut n) = (0i64, 0i64, 0i64);
+                        let mut g = 0;
+                        while g < (f.golden_count as usize).min(crate::hazards::defs::MAX_GOLDEN) {
+                            let a = f.golden[g];
+                            if island_of(&f, a) < 0 {
+                                let p = hazards::star_anchor(&f, hz, a, 2 * next);
+                                x += p.x as i64;
+                                z += p.z as i64;
+                                n += 1;
+                            }
+                            g += 1;
+                        }
+                        if n > 0 {
+                            k.home = Some(((x / n) as i32, (z / n) as i32));
+                        }
+                    }
+                }
+            }
+            (ic::ROB, t) if t >= 0 && (t as usize) < MAX_PLAYERS => {
+                k.kind = sk_kind::ROB;
+                let t = t as usize;
+                if let Some(m) = c.other(t) {
+                    k.rival = Some((m.pos.x, m.pos.z));
+                    if c.w.players[t].is_bot() {
+                        k.rob_target = c.w.players[t].bot.target as i32;
+                    }
+                }
+            }
+            (ic::HUNT_STAR, 1) => {
+                k.kind = sk_kind::NEAREST;
+                k.crowd = 0;
+            }
+            (ic::HUNT_STAR, _) => {
+                k.kind = sk_kind::FAR;
+                k.crowd = 600;
+                let (mut x, mut z, mut n) = (0i64, 0i64, 0i64);
+                let mut o = 0;
+                while o < MAX_PLAYERS {
+                    if let Some(m) = c.other(o) {
+                        x += m.pos.x as i64;
+                        z += m.pos.z as i64;
+                        n += 1;
+                    }
+                    o += 1;
+                }
+                if n > 0 {
+                    k.others = Some(((x / n) as i32, (z / n) as i32));
+                }
+            }
+            (ic::TURNTABLE_HOLD, _) if hz.count(HazardType::TurnTable) > 0 => {
+                k.kind = sk_kind::TABLE;
+                let t = hz.turn_table(0);
+                k.home = Some((t.center_x, t.center_z));
+                k.home_r = t.radius as i64;
+            }
+            _ => {}
+        }
+        k
+    }
+
+    /// Is star `id` at (x, z), `dist` from us, a candidate under this intent?
+    fn allows(&self, id: i32, x: i32, z: i32, dist: i64) -> bool {
+        match self.kind {
+            // HUNT_STAR golden, in the lead window before a golden spawn: only goldens (else wait at their spots)
+            sk_kind::GOLDEN => self.home.is_none() || (STAR_GOLDEN_BASE..STAR_DROP_BASE).contains(&id),
+            sk_kind::CAMP => dist2d(x, z, 0, 0) <= CAMP_RADIUS_MM,
+            sk_kind::TABLE => match self.home {
+                Some((hx, hz)) => dist2d(x, z, hx, hz) <= self.home_r || dist <= TABLE_REACH_MM,
+                None => true,
+            },
+            _ => true,
+        }
+    }
+
+    /// Star value under this intent: golden ×3 (HUNT_STAR golden), 1 for every star (nearest), + 1 per 6 m from the
+    /// others' centroid (far side).
+    fn value(&self, id: i32, x: i32, z: i32, v: i64) -> i64 {
+        match self.kind {
+            sk_kind::GOLDEN if (STAR_GOLDEN_BASE..STAR_DROP_BASE).contains(&id) => v * 3,
+            sk_kind::NEAREST => 1,
+            sk_kind::FAR => match self.others {
+                Some((ox, oz)) => v + dist2d(x, z, ox, oz) / 6000,
+                None => v,
+            },
+            // ROB: the rival's own target ×3; a dropped star near the rival (≤ 4 m: likely its own) ×2
+            sk_kind::ROB if id >= 0 && id == self.rob_target => v * 3,
+            sk_kind::ROB if id >= STAR_DROP_BASE => match self.rival {
+                Some((rx, rz)) if dist2d(x, z, rx, rz) <= 4000 => v * 2,
+                _ => v,
+            },
+            _ => v,
+        }
+    }
 }
 
 /// Re-normalise an accumulated stick (ax, az) to length 127, keeping the camera yaw.

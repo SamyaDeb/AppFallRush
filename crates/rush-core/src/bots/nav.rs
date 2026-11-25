@@ -2,6 +2,7 @@
 //! `PathClearAhead`, `DoorPassable`, `PlatformInReach`, `ReactToBars`, `DodgeBalls`) and `BotBrain`'s Race / Survival
 //! plans. Integers only; 30 Hz tick constants converted with [`Ctx::t`].
 
+use super::intent::code as ic;
 use super::{before, lo, since, steer_dir, steer_to, BotState, Ctx, Plan, bf};
 use crate::fx::{div_round, isqrt_i64};
 use crate::hazards::{self, defs::HazardType};
@@ -167,9 +168,14 @@ fn enter_section(c: &Ctx, b: &mut BotState, section: i32, start_at_first: bool) 
     if count == 0 {
         return;
     }
-    let mut pick = b.rand() % count;
+    // Arena: a route-shaping intent picks by its preference instead of the random pick (AUTO: unchanged).
+    let intent_pick = route_pref(c).map(|p| best_route(c, section, p)).filter(|&r| r != 255);
+    let mut pick = if intent_pick.is_some() { 0 } else { b.rand() % count };
+    if let Some(r) = intent_pick {
+        b.route = r;
+    }
     let mut i = 0;
-    while i < n {
+    while intent_pick.is_none() && i < n {
         if let Some(r) = route(c, i) {
             if r.section == section && usable(c, &r) {
                 if pick == 0 {
@@ -310,6 +316,17 @@ fn waypoint_next(c: &Ctx, b: &mut BotState, section: i32, start_at_first: bool) 
         b.set(bf::NAV_LIVE, true);
         enter_section(c, b, section, start_at_first);
     }
+    if !c.intent.is_auto() && b.wp <= 1 && b.route != 255 && (c.tick + c.slot as u32) % ROUTE_GLANCE_TICKS == 0 {
+        // Arena: an intent set mid-section still applies while the bot is at the start of its route.
+        if let Some(pref) = route_pref(c) {
+            let r = best_route(c, section, pref);
+            if r != 255 && r != b.route {
+                b.route = r;
+                b.wp = 0;
+                reacquire(c, b);
+            }
+        }
+    }
     if b.has(bf::WAS_RESPAWNING) {
         b.set(bf::WAS_RESPAWNING, false);
         reacquire(c, b);
@@ -389,6 +406,7 @@ fn waypoint_next(c: &Ctx, b: &mut BotState, section: i32, start_at_first: bool) 
                 // glance on this bot's staggered tick only (WAIT_GLANCE_TICKS); otherwise keep waiting
                 let glance = (c.tick + c.slot as u32) % super::WAIT_GLANCE_TICKS == 0;
                 let clear = glance && if p.arg > 0 { path_clear_ahead(c, &r, k, p.arg as usize) } else { path_clear(c, &r, k) };
+                // (Arena PATIENT / STEADY_CLIMB / ALL_IN change the margins inside path_clear*, see `wait_margin30`.)
                 if clear {
                     b.aux_tick = 0;
                     advance(c, b);
@@ -436,6 +454,13 @@ fn waypoint_next(c: &Ctx, b: &mut BotState, section: i32, start_at_first: bool) 
     let mut cmd = InputCmd::NEUTRAL;
     if mv {
         cmd = steer_dir(&s, dx, dz, 30);
+    }
+    if mv && !c.intent.is_auto() && !jump && !dive && grounded && s.surface == 0 && s.land == 0 && !s.has(flag::DIVING) {
+        let k = b.wp as usize;
+        let open = point(c, &r, k).action == act::RUN && (k + 1 >= r.n || point(c, &r, k + 1).action == act::RUN);
+        if open {
+            intent_steer(c, &mut cmd, &mut dive, dx, dz);
+        }
     }
     if mv && !jump && !dive && grounded && s.land == 0 && !s.has(flag::DIVING) {
         react_to_bars(c, &mut cmd, &mut jump, &mut dive);
@@ -590,7 +615,7 @@ fn path_clear(c: &Ctx, r: &Route, k: usize) -> bool {
     let (dx, dz) = ((n.x - s.pos.x) as i64, (n.z - s.pos.z) as i64);
     let len = isqrt_i64(dx * dx + dz * dz);
     let run = (220 * 30 / c.cfg.rate as i64).max(20); // C# RunMmPerTick 220 mm at 30 Hz (≈ 6.6 m/s)
-    let ticks = (len / run + c.t(12) as i64).min(120);
+    let ticks = (len / run + c.t(wait_margin30(c, 12)) as i64).min(120);
     let accel = c.t(3) as i64;
     let rr = c.cfg.radius + 120;
     let mut q = 0;
@@ -628,7 +653,7 @@ fn path_clear_ahead(c: &Ctx, r: &Route, k: usize, n: usize) -> bool {
             let sz = (z + dz * j / steps) as i32;
             let kk = kt + j;
             let lo_t = (kk * 8 / 10 - c.t(2) as i64 + c.sk.timing_slop as i64).max(0);
-            let hi_t = (kk + c.t(6) as i64 - 2 * c.sk.timing_slop as i64).max(lo_t).min(lo_t + 16);
+            let hi_t = (kk + c.t(wait_margin30(c, 6)) as i64 - 2 * c.sk.timing_slop as i64).max(lo_t).min(lo_t + 16);
             let mut q = lo_t;
             while q <= hi_t {
                 if hazard_at(c, sx, sy, sz, q, rr, 150) {
@@ -886,4 +911,216 @@ fn dodge_balls(c: &Ctx, cmd: &mut InputCmd, moving: bool) {
     let oz = div_round(bz * 127, ONE_Q15 as i64);
     cmd.move_x = ox.clamp(-127, 127) as i8;
     cmd.move_y = oz.clamp(-127, 127) as i8;
+}
+
+// ------------------------------------------------------------------ Arena intents (Race / Survival)
+
+/// Route preferences ([`ic::TAKE_ROUTE`] args).
+pub mod pref {
+    pub const FAST: u8 = 0;
+    pub const SAFE: u8 = 1;
+    pub const LEFT: u8 = 2;
+    pub const RIGHT: u8 = 3;
+    /// DRAFT / BLOCK: the rival's route when it is in the same section (else no preference).
+    pub const FOLLOW: u8 = 4;
+}
+
+/// A bot on an intent route re-checks the route choice every this many ticks while at its route's start.
+pub const ROUTE_GLANCE_TICKS: u32 = 6;
+
+/// Risk weight of a waypoint action for the "safe" route (hazard crossings and fall risks; RUN / LAND = 0).
+const fn action_risk(a: i32) -> i64 {
+    match a {
+        act::WAIT_CLEAR => 4,
+        act::DOOR | act::JUMP | act::JUMP_TO_PLATFORM | act::DIVE => 2,
+        act::PLATFORM => 1,
+        _ => 0,
+    }
+}
+
+/// The route preference of the seat's intent (`None` = AUTO's random pick).
+fn route_pref(c: &Ctx) -> Option<u8> {
+    match c.intent.code {
+        ic::TAKE_ROUTE => Some((c.intent.arg.clamp(0, 3)) as u8),
+        ic::PATIENT | ic::STEADY_CLIMB => Some(pref::SAFE),
+        ic::ALL_IN | ic::RUSH_CHECKPOINT => Some(pref::FAST),
+        ic::SPIRAL => Some(if c.intent.arg == 0 { pref::LEFT } else { pref::RIGHT }),
+        ic::DRAFT | ic::BLOCK => Some(pref::FOLLOW),
+        _ => None,
+    }
+}
+
+/// The usable route of `section` that best matches `p` (255 = none). Bounded: ≤ 64 routes × ≤ 64 points, run only at
+/// section entry and on the [`ROUTE_GLANCE_TICKS`] glance at a route's start. Ties go to the lower route index.
+/// - fast: our distance to the first point + the route's polyline length (X/Z);
+/// - safe: the summed [`action_risk`] (length breaks ties);
+/// - left / right: the route centroid's side of the section's mean travel direction (left = +cross, N = +Z, E = +X);
+/// - follow: the rival's current route (DRAFT / BLOCK), 255 when it is elsewhere.
+pub fn best_route(c: &Ctx, section: i32, p: u8) -> u8 {
+    let n = route_count(c);
+    if p == pref::FOLLOW {
+        // the rival's route (a player sees which line a rival runs), if it is a usable route of this section
+        let t = c.intent.arg.max(0) as usize;
+        if c.other(t).is_none() || !c.w.players[t].is_bot() {
+            return 255;
+        }
+        let rb = c.w.players[t].bot;
+        return match route(c, rb.route as usize) {
+            Some(r) if rb.route != 255 && r.section == section && usable(c, &r) => rb.route,
+            _ => 255,
+        };
+    }
+    // mean start, mean end and mean centroid of the section's usable routes (for left / right)
+    let (mut sx, mut sz, mut ex, mut ez, mut mx, mut mz, mut m) = (0i64, 0i64, 0i64, 0i64, 0i64, 0i64, 0i64);
+    if p == pref::LEFT || p == pref::RIGHT {
+        let mut i = 0;
+        while i < n {
+            if let Some(r) = route(c, i) {
+                if r.section == section && usable(c, &r) {
+                    let (a, z) = (point(c, &r, 0), point(c, &r, r.n - 1));
+                    let (cx, cz) = centroid(c, &r);
+                    sx += a.x as i64;
+                    sz += a.z as i64;
+                    ex += z.x as i64;
+                    ez += z.z as i64;
+                    mx += cx;
+                    mz += cz;
+                    m += 1;
+                }
+            }
+            i += 1;
+        }
+        if m == 0 {
+            return 255;
+        }
+    }
+    let m = m.max(1);
+    let (dx, dz) = ((ex - sx) / m, (ez - sz) / m);
+    let (ox, oz) = (mx / m, mz / m);
+    let mut best = 255u8;
+    let mut best_key = (i64::MAX, i64::MAX);
+    let mut i = 0;
+    while i < n {
+        if let Some(r) = route(c, i) {
+            if r.section == section && usable(c, &r) {
+                let key = match p {
+                    pref::SAFE => (route_risk(c, &r), route_len(c, &r)),
+                    pref::LEFT | pref::RIGHT => {
+                        let (cx, cz) = centroid(c, &r);
+                        // cross(travel, centroid − mean centroid), in metres² to stay well inside i64
+                        let cross = (dx / 1000) * ((cz - oz) / 1000) - (dz / 1000) * ((cx - ox) / 1000);
+                        (if p == pref::LEFT { -cross } else { cross }, 0)
+                    }
+                    _ => {
+                        let a = point(c, &r, 0);
+                        let (ax, az) = ((a.x - c.s.pos.x) as i64, (a.z - c.s.pos.z) as i64);
+                        (isqrt_i64(ax * ax + az * az) + route_len(c, &r), 0)
+                    }
+                };
+                if key < best_key {
+                    best_key = key;
+                    best = i as u8;
+                }
+            }
+        }
+        i += 1;
+    }
+    best
+}
+
+fn route_len(c: &Ctx, r: &Route) -> i64 {
+    let mut l = 0i64;
+    let mut k = 1;
+    while k < r.n {
+        let (a, b) = (point(c, r, k - 1), point(c, r, k));
+        let (dx, dz) = ((b.x - a.x) as i64, (b.z - a.z) as i64);
+        l += isqrt_i64(dx * dx + dz * dz);
+        k += 1;
+    }
+    l
+}
+
+fn route_risk(c: &Ctx, r: &Route) -> i64 {
+    let mut s = 0i64;
+    let mut k = 0;
+    while k < r.n {
+        s += action_risk(point(c, r, k).action);
+        k += 1;
+    }
+    s
+}
+
+fn centroid(c: &Ctx, r: &Route) -> (i64, i64) {
+    let (mut x, mut z) = (0i64, 0i64);
+    let mut k = 0;
+    while k < r.n {
+        let p = point(c, r, k);
+        x += p.x as i64;
+        z += p.z as i64;
+        k += 1;
+    }
+    (x / r.n.max(1) as i64, z / r.n.max(1) as i64)
+}
+
+/// WaitClear look-ahead margin (30 Hz ticks): PATIENT / STEADY_CLIMB +50 %, ALL_IN a third (AUTO: `base`).
+#[inline]
+fn wait_margin30(c: &Ctx, base: i32) -> i32 {
+    match c.intent.code {
+        ic::PATIENT | ic::STEADY_CLIMB => base + base / 2,
+        ic::ALL_IN => base / 3,
+        _ => base,
+    }
+}
+
+/// Arena steering on an open stretch (current and next waypoint are Run points, grounded, not on a platform):
+/// - DRAFT: a rival ahead within 8 m → slot in 1 m behind it (its line, its timing through the hazards);
+/// - BLOCK: a rival behind within 6 m → step onto its line toward our waypoint, 1.5 m ahead of it;
+/// - KNOCK_DOWN: a rival within 3 m, level or below → steer to contact; within 1.5 m → dive.
+///
+/// (ALL_IN is full stick in `noise` + the fast route + short WaitClear margins; a straight-line dive was measured
+/// slower and riskier in QA and is not used.)
+///
+/// `(dx, dz)` = the way to our current target. Only the steering and the dive change; the waypoint logic is untouched.
+fn intent_steer(c: &Ctx, cmd: &mut InputCmd, dive: &mut bool, dx: i64, dz: i64) {
+    let s = c.s;
+    let ready = s.dive_cooldown == 0;
+    match c.intent.code {
+        ic::DRAFT | ic::BLOCK | ic::KNOCK_DOWN => {
+            let t = c.intent.arg.max(0) as usize;
+            let m = match c.other(t) {
+                Some(m) => m,
+                None => return,
+            };
+            let (rx, rz) = ((m.pos.x - s.pos.x) as i64, (m.pos.z - s.pos.z) as i64);
+            let dist = isqrt_i64(rx * rx + rz * rz);
+            let dy = (m.pos.y - s.pos.y) as i64;
+            let ahead = rx * dx + rz * dz > 0;
+            match c.intent.code {
+                ic::DRAFT if ahead && dist < 8000 && dy.abs() < 1000 => {
+                    if dist > 1000 {
+                        let k = dist - 1000;
+                        *cmd = steer_dir(&s, div_round(rx * k, dist), div_round(rz * k, dist), 30);
+                    }
+                }
+                ic::BLOCK if !ahead && dist < 6000 && dy.abs() < 1000 => {
+                    // the rival's line to our target (≈ theirs): the point 1.5 m ahead of them on it
+                    let (lx, lz) = (dx + (s.pos.x - m.pos.x) as i64, dz + (s.pos.z - m.pos.z) as i64);
+                    let ll = isqrt_i64(lx * lx + lz * lz);
+                    if ll > 1500 {
+                        let px = m.pos.x as i64 + div_round(lx * 1500, ll);
+                        let pz = m.pos.z as i64 + div_round(lz * 1500, ll);
+                        *cmd = steer_dir(&s, px - s.pos.x as i64, pz - s.pos.z as i64, 30);
+                    }
+                }
+                ic::KNOCK_DOWN if dist < 3000 && dy <= 300 && dy > -2500 => {
+                    *cmd = steer_to(&s, m.pos.x, m.pos.z, 0);
+                    if dist <= 1500 && ready {
+                        *dive = true;
+                    }
+                }
+                _ => {}
+            }
+        }
+        _ => {}
+    }
 }

@@ -330,3 +330,206 @@ fn intent_play_is_deterministic() {
     };
     assert_eq!(run(), run());
 }
+
+// ------------------------------------------------------------------ Arena W1: Race / Survival / Skill intents, League, beats
+
+fn real_map(name: &str) -> Vec<u8> {
+    let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../maps").join(name);
+    std::fs::read(&p).unwrap_or_else(|e| panic!("{}: {e}", p.display()))
+}
+
+/// A League round on a real map: 6 agent seats (0..5) + 6 bots, begun with `target`, intro / countdown skipped.
+fn league_world(m: &MapView, seed: u64, target: u8) -> World {
+    let mut w = World::new(m, 30);
+    w.hazard_seed = seed;
+    for s in 0..12 {
+        if s < 6 {
+            super::intent::make_agent_seat(&mut w, m, s);
+        } else {
+            w.add_player(m, s, true);
+        }
+    }
+    let mut ev = StepEvents::default();
+    crate::rules::begin_round(&mut w, m, 0, target, 0xFFF, 0, 0, &mut ev);
+    w
+}
+
+fn run_round(w: &mut World, m: &MapView, cap: u32) {
+    let mut ev = StepEvents::default();
+    let mut t = 0;
+    while !crate::rules::is_over(w) && t < cap {
+        ev.n = 0;
+        step(w, &[None; 12], m, &MovementParams::default(), &mut NoHasher, &mut ev);
+        t += 1;
+    }
+}
+
+#[test]
+fn league_only_agents_take_places_and_agent_flag_survives_rounds() {
+    use crate::rules::sf;
+    for (file, target) in [("BlockPartyDash.mapblob", 5u8), ("GooTower.mapblob", 4), ("StarScramble.mapblob", 3)] {
+        let b = real_map(file);
+        let m = MapView::new(&b).unwrap();
+        for seed in 1..=3u64 {
+            let mut w = league_world(&m, seed, target);
+            assert!(crate::rules::league(&w));
+            assert!(w.round.qualify_count <= 6, "{file}: League places are capped at the agents");
+            run_round(&mut w, &m, 30 * 400);
+            assert!(crate::rules::is_over(&w), "{file} seed {seed}: the round ends");
+            let res = w.round.result;
+            for k in 0..res.n as usize {
+                let s = res.order[k] as usize;
+                if res.qualified_at(k) {
+                    assert!(w.players[s].r.has(sf::AGENT), "{file} seed {seed}: bot slot {s} took a League place");
+                }
+            }
+            assert!(res.qualified_count() >= 1 && res.qualified_count() <= target, "{file} seed {seed}: {} qualified", res.qualified_count());
+            // the seat kind outlives the round
+            let mut ev = StepEvents::default();
+            let now = w.tick;
+            crate::rules::begin_round(&mut w, &m, now, target, 0xFFF, 0, 0, &mut ev);
+            assert!((0..6).all(|s| w.players[s].r.has(sf::AGENT)) && (6..12).all(|s| !w.players[s].r.has(sf::AGENT)));
+        }
+    }
+}
+
+#[test]
+fn no_agent_flag_means_classic_rules() {
+    let b = real_map("BlockPartyDash.mapblob");
+    let m = MapView::new(&b).unwrap();
+    let mut w = World::new(&m, 30);
+    for s in 0..12 {
+        w.add_player(&m, s, true);
+    }
+    let mut ev = StepEvents::default();
+    crate::rules::begin_round(&mut w, &m, 0, 8, 0xFFF, 0, 0, &mut ev);
+    assert!(!crate::rules::league(&w));
+    assert_eq!(w.round.qualify_count, 8);
+    assert!((0..12).all(|s| crate::rules::counts(&w, false, s)));
+}
+
+#[test]
+fn league_targets_ladder() {
+    assert_eq!(super::intent::league_targets(6), [5, 4, 3, 1]);
+    assert_eq!(super::intent::league_targets(4), [3, 2, 1, 1]);
+    assert_eq!(super::intent::league_targets(12), [11, 10, 3, 1]);
+}
+
+#[test]
+fn take_route_picks_the_lane_it_names() {
+    // BlockPartyDash section 0: four lanes at x −1440, −720, 720, 1440 running +Z (left = −X)
+    let b = real_map("BlockPartyDash.mapblob");
+    let m = MapView::new(&b).unwrap();
+    let mut w = league_world(&m, 7, 5);
+    for (s, arg) in [(0usize, 2i8), (1, 3), (2, 2), (3, 3)] {
+        assert!(set_intent(&mut w, s, Intent::new(ic::TAKE_ROUTE, arg)));
+    }
+    let mut ev = StepEvents::default();
+    while w.round.phase != crate::rules::phase::RUSH {
+        ev.n = 0;
+        step(&mut w, &[None; 12], &m, &MovementParams::default(), &mut NoHasher, &mut ev);
+    }
+    for _ in 0..3 {
+        ev.n = 0;
+        step(&mut w, &[None; 12], &m, &MovementParams::default(), &mut NoHasher, &mut ev);
+    }
+    assert_eq!(w.players[0].bot.route, 0, "left = the −X lane");
+    assert_eq!(w.players[2].bot.route, 0);
+    assert_eq!(w.players[1].bot.route, 3, "right = the +X lane");
+    assert_eq!(w.players[3].bot.route, 3);
+}
+
+#[test]
+fn beat_boundaries_by_mode() {
+    use super::intent::{beat_boundary, beat_max_ticks, BeatMark};
+    // Final: exactly 2 s
+    let lb = build(&lid_spec());
+    let lm = MapView::new(&lb).unwrap();
+    let w = lid_world(&lm, 30, 3, 5);
+    assert_eq!(beat_max_ticks(&w), 60);
+    let mark = BeatMark::at(&w, &lm);
+    let mut n = 0;
+    let mut w2 = w;
+    let mut ev = StepEvents::default();
+    loop {
+        ev.n = 0;
+        step(&mut w2, &[None; 12], &lm, &MovementParams::default(), &mut NoHasher, &mut ev);
+        n += 1;
+        if beat_boundary(&w2, &lm, &mark) {
+            break;
+        }
+    }
+    assert_eq!(n, 60);
+    // Race: never longer than 4 s, and a checkpoint by an agent cuts the beat
+    let b = real_map("BlockPartyDash.mapblob");
+    let m = MapView::new(&b).unwrap();
+    let mut w = league_world(&m, 3, 5);
+    while w.round.phase != crate::rules::phase::RUSH {
+        ev.n = 0;
+        step(&mut w, &[None; 12], &m, &MovementParams::default(), &mut NoHasher, &mut ev);
+    }
+    assert_eq!(beat_max_ticks(&w), 120);
+    let (mut beats, mut short) = (0, 0);
+    while !crate::rules::is_over(&w) && beats < 200 {
+        let mark = BeatMark::at(&w, &m);
+        let mut len = 0;
+        loop {
+            ev.n = 0;
+            step(&mut w, &[None; 12], &m, &MovementParams::default(), &mut NoHasher, &mut ev);
+            len += 1;
+            if beat_boundary(&w, &m, &mark) {
+                break;
+            }
+        }
+        assert!(len <= 120);
+        if len < 120 && !crate::rules::is_over(&w) {
+            short += 1;
+            assert!((0..6).any(|s| w.players[s].r.checkpoint_tick > mark.tick), "a short race beat ends at an agent checkpoint");
+        }
+        beats += 1;
+    }
+    assert!(short > 0, "checkpoints cut some race beats");
+}
+
+#[test]
+fn race_and_skill_intents_are_deterministic() {
+    for (file, list) in [
+        ("BlockPartyDash.mapblob", [(ic::TAKE_ROUTE, 1i8), (ic::DRAFT, 4), (ic::BLOCK, 5), (ic::ALL_IN, -1)]),
+        ("StarScramble.mapblob", [(ic::ROB, 4), (ic::HUNT_STAR, 2), (ic::TURNTABLE_HOLD, -1), (ic::CAMP_FOUNTAIN, -1)]),
+        ("GooTower.mapblob", [(ic::SPIRAL, 0), (ic::KNOCK_DOWN, 4), (ic::STEADY_CLIMB, -1), (ic::RUSH_CHECKPOINT, -1)]),
+    ] {
+        let b = real_map(file);
+        let m = MapView::new(&b).unwrap();
+        let run = || {
+            let mut w = league_world(&m, 21, 3);
+            for (s, (c, a)) in list.iter().enumerate() {
+                assert!(set_intent(&mut w, s, Intent::new(*c, *a)), "{file}: {c}:{a}");
+            }
+            let mut hs = Vec::new();
+            step_n(&mut w, &m, 30 * 12, |w| hs.push(w.hash()));
+            hs
+        };
+        assert_eq!(run(), run(), "{file}");
+    }
+}
+
+#[test]
+fn intent_vector_cases_exercise_the_intents() {
+    for file in ["BlockPartyDash.mapblob", "GooTower.mapblob", "StarScramble.mapblob", "CrumbleShelf.mapblob"] {
+        let b = real_map(file);
+        let m = MapView::new(&b).unwrap();
+        let mut w = World::new(&m, 30);
+        let mut sc = crate::collide::Scene::new(m);
+        let (mut differ, mut buf, mut buf2) = (0, [0u8; 192], [0u8; 192]);
+        for i in 0..8 {
+            let n = super::intent::intents_case_impl(&mut w, &mut sc, &m, crate::vectors::SEED, i, &mut buf, false);
+            let n2 = super::intent::intents_case_impl(&mut w, &mut sc, &m, crate::vectors::SEED, i, &mut buf2, true);
+            // the World hash is the last 8 bytes
+            if buf[n - 8..n] != buf2[n2 - 8..n2] {
+                differ += 1;
+            }
+        }
+        std::println!("{file}: {differ}/8 intent cases differ from AUTO");
+        assert!(differ >= 4, "{file}: only {differ}/8 vector cases are changed by their intents");
+    }
+}

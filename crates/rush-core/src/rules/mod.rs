@@ -60,6 +60,28 @@ pub mod sf {
     pub const DONE: u8 = 1 << 2;
     pub const QUALIFIED: u8 = 1 << 3;
     pub const ELIMINATED: u8 = 1 << 4;
+    /// Arena agent seat (Rush League, doc `docs/arena/17` §2). Canonical, kept across rounds by [`begin_round`]; 0 in
+    /// every pre-Arena world. When any taking-part slot has it, only AGENT slots take qualifying places ([`counts`]).
+    pub const AGENT: u8 = 1 << 5;
+}
+
+/// Rush League: some slot taking part in the round is an agent seat.
+pub fn league(w: &World) -> bool {
+    let mut i = 0;
+    while i < MAX_PLAYERS {
+        let r = &w.players[i].r;
+        if r.has(sf::AGENT) && r.has(sf::IN) {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+/// Does `slot` count for qualification (`league` = [`league`]`(w)`): everyone outside the League, AGENT slots in it.
+#[inline]
+pub fn counts(w: &World, league: bool, slot: usize) -> bool {
+    !league || w.players[slot].r.has(sf::AGENT)
 }
 
 /// Per-player round state: the union of `RaceRules.Racer` and `TimedRoundRules.Player`.
@@ -354,11 +376,16 @@ pub fn begin_round(w: &mut World, map: &MapView, tick: u32, target: u8, particip
         return tick;
     }
     let mut players = 0i32;
+    let mut agents = 0i32;
     for i in 0..MAX_PLAYERS {
-        w.players[i].r = SlotRules::default();
+        let agent = w.players[i].r.flags & sf::AGENT; // the seat kind outlives the round
+        w.players[i].r = SlotRules { flags: agent, ..SlotRules::default() };
         if w.players[i].active() && (participants >> i) & 1 == 1 {
             w.players[i].r.set(sf::IN, true);
             players += 1;
+            if agent != 0 {
+                agents += 1;
+            }
         }
     }
     w.round.qualify_count = if mode == crate::mapblob::mode::RACE {
@@ -366,6 +393,10 @@ pub fn begin_round(w: &mut World, map: &MapView, tick: u32, target: u8, particip
     } else {
         players.min(if target > 0 { target as i32 } else { players }).max(1)
     } as u8;
+    if agents > 0 {
+        // Rush League: places are for agents only
+        w.round.qualify_count = w.round.qualify_count.min(agents as u8).max(1);
+    }
     w.round.target = target;
     let intro = t30_to_ticks(intro30, w.rate) as u32;
     let countdown = t30_to_ticks(countdown30, w.rate) as u32;
