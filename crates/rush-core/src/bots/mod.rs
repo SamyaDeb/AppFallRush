@@ -25,6 +25,7 @@
 //! - WaitClear with `Arg ≥ 1` samples the next `Arg` points at run speed (no per-point dwell / jump arc); the G4.2 run-up
 //!   before jumps is dropped; the 7-heading rolling-ball dodge becomes "side-step or stop".
 
+pub mod intent;
 mod nav;
 mod plans;
 
@@ -222,6 +223,8 @@ pub(crate) struct Ctx<'a, 'm> {
     pub reference: bool,
     /// Hazard samples left for this tick's path checks (P2 0.2 deterministic work budget, [`BOT_PROBES`]).
     pub probes: core::cell::Cell<u16>,
+    /// The seat's Arena intent (AUTO = pre-Arena behaviour).
+    pub intent: intent::Intent,
 }
 
 /// Most hazard samples (`nav::hazard_at`) one bot's path checks may take in a tick. When a check runs out, the part
@@ -349,6 +352,7 @@ pub fn bot_input(slot: usize, w: &mut World, map: &MapView, sc: &Scene) -> Input
             sk: skill(b.tier),
             reference: b.tier == tier::REFERENCE,
             probes: core::cell::Cell::new(BOT_PROBES),
+            intent: w.intents[slot],
         };
         let m = if free { mode::RACE } else { w.round.mode };
         let mut plan = match m {

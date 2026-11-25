@@ -39,5 +39,5 @@ pub mod world;
 
 /// rush-core version (goes into the ruleset with the movement_v4 hash, doc 19 §3). Bumped on every behaviour change
 /// (P4 0.1); the program writes it into `WorldAcc` and clients refuse an arena with another one.
-/// 1 = P1/P2 (TOI 6); 2 = P4 Chaos Drops.
-pub const VERSION: u32 = 2;
+/// 1 = P1/P2 (TOI 6); 2 = P4 Chaos Drops; 3 = Arena intents (AUTO identical to 2).
+pub const VERSION: u32 = 3;

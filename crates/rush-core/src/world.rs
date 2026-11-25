@@ -265,6 +265,10 @@ pub struct World {
     pub dir: crate::rules::director::DirectorState,
     /// Step event sequence (every emitted event).
     pub event_seq: u32,
+    /// Arena agent intents for the current beat (`bots::intent`). **Inputs, not canonical state**: not encoded by
+    /// `to_bytes`, untouched by `load_from`, so vectors, `hash()` and the 2 KB budget are unchanged. All AUTO =
+    /// the pre-Arena behaviour.
+    pub intents: [crate::bots::intent::Intent; MAX_PLAYERS],
 }
 
 impl World {
@@ -286,6 +290,7 @@ impl World {
             round: crate::rules::RoundState::default(),
             dir: crate::rules::director::DirectorState::default(),
             event_seq: 0,
+            intents: [crate::bots::intent::Intent::AUTO; MAX_PLAYERS],
         };
         w.round.mode = crate::mapblob::mode::SANDBOX;
         w.round.phase = crate::rules::phase::SANDBOX;
@@ -316,6 +321,7 @@ impl World {
         self.round = crate::rules::RoundState::default();
         self.dir = crate::rules::director::DirectorState::default();
         self.event_seq = 0;
+        self.intents = [crate::bots::intent::Intent::AUTO; MAX_PLAYERS];
         self.round.mode = crate::mapblob::mode::SANDBOX;
         self.round.phase = crate::rules::phase::SANDBOX;
     }
@@ -453,6 +459,7 @@ impl Codec for World {
             round: crate::rules::RoundState::default(),
             dir: crate::rules::director::DirectorState::default(),
             event_seq: 0,
+            intents: [crate::bots::intent::Intent::AUTO; MAX_PLAYERS],
         };
         for p in w.players.iter_mut() {
             *p = Player::dec(d);

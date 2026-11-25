@@ -2,6 +2,7 @@
 //! (crumble shelves) and `LidPlan` / `PickLid` (G4.5 Lid Flip). Integers only.
 
 use super::nav::react_to_bars;
+use super::intent::{code as ic, REGION_DIRS};
 use super::{before, bf, lo, steer_to, BotState, Ctx, Plan};
 use crate::fx::{div_round, isqrt_i64, normalize_q15, ONE_Q15};
 use crate::hazards::defs::{HazardType, StarFieldDef};
@@ -432,7 +433,14 @@ fn lid_plan(c: &Ctx, b: &mut BotState, hz: &Hazards) -> InputCmd {
         bars(c, &mut hold);
         return hold;
     }
-    let (tx, _, tz) = d.lid_center(b.target as i32);
+    let (mut tx, _, mut tz) = d.lid_center(b.target as i32);
+    // Arena TAKE_SHELF lower: on an upper grid, walk into the nearest open lid to drop to the shelf below.
+    if c.intent.code == ic::TAKE_SHELF && c.intent.arg == 1 && grounded && has_grid_below(hz, gi as usize) {
+        if let Some((ox, oz)) = nearest_open_lid(c, &d, &seen) {
+            tx = ox;
+            tz = oz;
+        }
+    }
     let mut cmd = steer_to(&s, tx, tz, 60);
     let (dx, dz) = ((tx - s.pos.x) as i64, (tz - s.pos.z) as i64);
     let dist = isqrt_i64(dx * dx + dz * dz);
@@ -442,6 +450,9 @@ fn lid_plan(c: &Ctx, b: &mut BotState, hz: &Hazards) -> InputCmd {
             cmd.move_y = 0;
         }
         cmd.buttons |= JUMP_PRESSED | JUMP_HELD;
+    } else if let Some(hit) = hunt_dive(c, &d, &seen) {
+        // Arena HUNT / BAIT: the quarry is within reach on a lit / warned lid (or next to one): dive into it.
+        cmd = hit;
     } else if dist < 220 && grounded {
         cmd.move_x = 0;
         cmd.move_y = 0;
@@ -493,7 +504,12 @@ fn pick_lid(c: &Ctx, b: &mut BotState, d: &crate::hazards::defs::LidGridDef, see
             score -= 400;
         }
         let mut o = 0;
+        let quarry = rival_slot(c);
         while o < MAX_PLAYERS {
+            if Some(o) == quarry {
+                o += 1;
+                continue; // Arena HUNT / BAIT: the quarry's lid is where we want to be, not a crowd to avoid
+            }
             if let Some(m) = c.other(o) {
                 if (m.pos.y - d.top).abs() <= 1500 {
                     let (ox, oz) = ((x - m.pos.x) as i64, (z - m.pos.z) as i64);
@@ -507,6 +523,9 @@ fn pick_lid(c: &Ctx, b: &mut BotState, d: &crate::hazards::defs::LidGridDef, see
                 }
             }
             o += 1;
+        }
+        if !c.intent.is_auto() {
+            score += intent_lid_bias(c, d, seen, ii, x, z, current, under);
         }
         if !c.reference {
             score += (b.rand() % 500) as i64;
@@ -566,4 +585,143 @@ fn pick_lid(c: &Ctx, b: &mut BotState, d: &crate::hazards::defs::LidGridDef, see
         }
     }
     best
+}
+
+// ------------------------------------------------------------------ Arena intents (Lid Flip)
+
+/// The rival slot a HUNT / BAIT intent points at, if it is visible.
+fn rival_slot(c: &Ctx) -> Option<usize> {
+    if (c.intent.code == ic::HUNT || c.intent.code == ic::BAIT) && c.intent.arg >= 0 {
+        let t = c.intent.arg as usize;
+        if c.other(t).is_some() {
+            return Some(t);
+        }
+    }
+    None
+}
+
+#[inline]
+fn dist2d(ax: i32, az: i32, bx: i32, bz: i32) -> i64 {
+    let (dx, dz) = ((ax - bx) as i64, (az - bz) as i64);
+    isqrt_i64(dx * dx + dz * dz)
+}
+
+/// Any of lid `i`'s 4 neighbours lit, warned or open (a trap next to it).
+fn trap_next_to(d: &crate::hazards::defs::LidGridDef, seen: &[LidState; MAX_LIDS_PER_GRID], i: i32) -> bool {
+    let (r, col) = (i / d.n, i % d.n);
+    let nb = [(r - 1, col), (r + 1, col), (r, col - 1), (r, col + 1)];
+    let mut k = 0;
+    while k < 4 {
+        let (rr, cc) = nb[k];
+        if rr >= 0 && cc >= 0 && rr < d.n && cc < d.n {
+            let j = (rr * d.n + cc) as usize;
+            if j < MAX_LIDS_PER_GRID && seen[j] != LidState::Idle {
+                return true;
+            }
+        }
+        k += 1;
+    }
+    false
+}
+
+/// Extra lid score (lower = better) from the seat's Arena intent. Bounded, integer, no allocation.
+#[allow(clippy::too_many_arguments)]
+fn intent_lid_bias(c: &Ctx, d: &crate::hazards::defs::LidGridDef, seen: &[LidState; MAX_LIDS_PER_GRID], ii: i32, x: i32, z: i32, current: i32, under: i32) -> i64 {
+    match c.intent.code {
+        ic::GO_REGION => {
+            let r = (c.intent.arg.max(0) as usize).min(8);
+            let (ux, uz) = REGION_DIRS[r];
+            let reach = (d.mid() * d.pitch()) as i64 * 2 / 3;
+            let gx = d.origin_x + div_round(ux as i64 * reach, 1000) as i32;
+            let gz = d.origin_z + div_round(uz as i64 * reach, 1000) as i32;
+            dist2d(x, z, gx, gz)
+        }
+        ic::HOLD_GROUND => {
+            let mut b = dist2d(x, z, c.s.pos.x, c.s.pos.z) / 2;
+            if ii == under {
+                b -= 1500;
+            }
+            if ii == current {
+                b -= 800;
+            }
+            b
+        }
+        ic::HUNT => match rival_slot(c) {
+            Some(t) => {
+                let m = c.w.players[t].m;
+                dist2d(x, z, m.pos.x, m.pos.z)
+            }
+            None => 0,
+        },
+        ic::BAIT => match rival_slot(c) {
+            Some(t) => {
+                let m = c.w.players[t].m;
+                let mut b = dist2d(x, z, m.pos.x, m.pos.z) / 2;
+                if trap_next_to(d, seen, ii) {
+                    b -= 900;
+                }
+                b
+            }
+            None => 0,
+        },
+        ic::TAKE_SHELF if c.intent.arg == 0 && ii == under => -1200,
+        _ => 0,
+    }
+}
+
+/// Is there a lid grid whose top is below grid `gi`'s (a lower shelf to drop to)?
+fn has_grid_below(hz: &Hazards, gi: usize) -> bool {
+    let n = hz.count(HazardType::LidFlip).min(4);
+    let top = hz.lid_grid(gi).top;
+    let mut g = 0;
+    while g < n {
+        if hz.lid_grid(g).top < top - 500 {
+            return true;
+        }
+        g += 1;
+    }
+    false
+}
+
+/// The nearest open (not solid) lid on this grid, if any.
+fn nearest_open_lid(c: &Ctx, d: &crate::hazards::defs::LidGridDef, seen: &[LidState; MAX_LIDS_PER_GRID]) -> Option<(i32, i32)> {
+    let count = (d.count() as usize).min(MAX_LIDS_PER_GRID);
+    let mut best: Option<(i32, i32)> = None;
+    let mut best_d = i64::MAX;
+    let mut i = 0;
+    while i < count {
+        if !lid::lid_solid(seen[i]) {
+            let (x, _, z) = d.lid_center(i as i32);
+            let dd = dist2d(x, z, c.s.pos.x, c.s.pos.z);
+            if dd < best_d {
+                best_d = dd;
+                best = Some((x, z));
+            }
+        }
+        i += 1;
+    }
+    best
+}
+
+/// HUNT / BAIT finisher: grounded, quarry within 1.4 m and standing on (or next to) a lit / warned / open lid → dive
+/// at it. Returns the command, or `None` to keep the normal plan.
+fn hunt_dive(c: &Ctx, d: &crate::hazards::defs::LidGridDef, seen: &[LidState; MAX_LIDS_PER_GRID]) -> Option<InputCmd> {
+    let t = rival_slot(c)?;
+    if !c.s.has(flag::GROUNDED) {
+        return None;
+    }
+    let m = c.w.players[t].m;
+    if (m.pos.y - c.s.pos.y).abs() > 400 || dist2d(m.pos.x, m.pos.z, c.s.pos.x, c.s.pos.z) > 1400 {
+        return None;
+    }
+    let their = d.lid_under(m.pos.x, m.pos.y, m.pos.z);
+    if their < 0 || (their as usize) >= MAX_LIDS_PER_GRID {
+        return None;
+    }
+    if seen[their as usize] == LidState::Idle && !trap_next_to(d, seen, their) {
+        return None;
+    }
+    let mut cmd = steer_to(&c.s, m.pos.x, m.pos.z, 0);
+    cmd.buttons |= DIVE_PRESSED | DIVE_HELD;
+    Some(cmd)
 }
