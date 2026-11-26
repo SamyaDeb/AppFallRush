@@ -107,44 +107,40 @@ Byte registration / publication (Akash's OK), first private Byte run, the caster
 (T2–T4), outside agents via the skill, real League matches with spectators; metrics captured.
 **Gate:** quality bars (doc 13 §2); Byte run completes within the call budget.
 
-### Mobile track (Solana Mobile entry) — parallel from Phase 1, M0 → M4
+### Mobile track (Solana Mobile entry) — native Unity Android, parallel from Phase 1, M0 → M5
 
-The phone app is a **planned part of the Dev3pack entry** (Solana Mobile track, and the Best Overall video is filmed on
-a phone), not a stretch. It runs beside Phases 1–6 in its own session (W11) and reuses the backend as each phase lands.
-The app: **Watch, Bet, Chaos, and play the game on the phone (Ghost Duels)**, plus push and share links (doc 10).
+**Decision D-M1 (Akash, 2026-11-26): native Unity Android** — the real Fall Rush game, on-chain, native on Android
+(not a web game in a shell). The phone app is a planned part of the Dev3pack entry (Solana Mobile track; the Best
+Overall video is filmed on a phone). It runs beside Phases 1–6 in its own session (W11).
 
-**Starting point (checked 26 Nov):** nothing for Android exists yet: the Unity install has WebGL + Linux modules only
-(no Android Build Support), no Android SDK / NDK / `adb` / `cargo-ndk` / Rust Android target, no touch controls in the
-client, no `mobile/` folder. The Seeker / MWA wallet path has official SDKs for Kotlin, React Native / Expo and web.
-
-**Stack decision (D-M1, Akash).** Recommended **(a)**; the track's M0 kill tests confirm it in the first hours.
-- **(a) Expo / React Native shell + WebView game (recommended).** Official Solana Mobile stack (Mobile Wallet Adapter +
-  Seed Vault via `@solana-mobile/mobile-wallet-adapter-protocol`), native screens for Watch list / Bet / Chaos / push /
-  haptics, the 3D view and the Duel in a WebView running a mobile-tuned Unity WebGL build (2D live-board fallback).
-  Builds with EAS in the cloud (no Android SDK needed locally for the APK; `adb` only to install on the phone). Lowest
-  risk in the time; one codebase with the web.
-- **(b) Native Unity Android (doc 10 / AR-12).** Reuses scenes natively, best Duel frame rate; needs Unity Android Build
-  Support + SDK / NDK (several GB on the 8 GB machine), IL2CPP builds, `cargo-ndk` for the rush-core FFI, and a Kotlin MWA
-  plugin bridged to C#. Highest risk.
-- **(c) Phone web app / TWA only** (doc 14 §4 fallback): the web `/live` + Duel page installed to the home screen;
-  wallet via MWA for web. Kept as the fallback whatever is chosen.
+**Why it is feasible (checked 26 Nov):** the Unity client already has a non-browser runtime: rush-core through the
+native FFI (`OnChain/Core/RushCoreNativeCore.cs`) and the chain over a WebSocket (`OnChain/Transport/WsChainTransport.cs`)
+to a relay (`tools/p3/chain-relay.mjs`, the chain bundle in Node in front of the rollup). An Android build is that path
+on ARM64, plus a wallet, touch controls and mobile performance work.
+**Starting point:** no Android tooling installed (Unity 6000.3.28f1 has WebGL + Linux modules only; no SDK / NDK /
+`adb` / `cargo-ndk` / Rust Android target), no touch controls, no `mobile/` code. The machine is being freed for it.
 
 | Step | Work | Depends on | Gate | When (IST) |
 |---|---|---|---|---|
-| **M0 kill tests** | install the toolchain (needs Akash's OK: downloads); hello-world APK on Akash's phone; MWA connect + sign a devnet message on the device; the Unity WebGL Lid Flip scene in a phone WebView (fps); for (b): the rush-core FFI for `aarch64-linux-android` = WASM on the intent vectors | nothing | APK boots; MWA signs; Lid Flip ≥ 30 fps in the WebView (≥ 50 native) | 27 Nov |
-| **M1 Watch** | match list + live 3D / 2D view from the gateway frames (W2a) and the chain ticker | Phase 1 (W2a), Phase 4 | a live local match watched on the phone | 28 Nov AM |
-| **M2 Bet + Chaos** | markets and chaos from the phone: MWA once, then a session key (`packages/chain/src/session.ts` semantics), haptics on drop | Phase 5 (devnet markets) | a devnet bet settles; a chaos drop lands from the phone | 28 Nov PM |
-| **M3 Play: Ghost Duels** | touch controls (left stick, dive / jump right, portrait camera, haptic lid warnings); the champion's Final as kinematic ghosts; the local run replayable byte-exact (rush-core WASM in the WebView); `open_duel` / `submit_run` / settle with optimistic verification (doc 10 §3) | rush-core ghost support (core session, below), Phase 2 (program) | a Duel played on the phone, replay = chain, settles | 29 Nov AM |
-| **M4 Ship** | signed release APK, push (FCM), share link "Beat my ghost", Seeker badge if SGT check is simple, demo filmed on the real phone; dApp Store only if Dev3pack requires it | M1–M3 | Solana Mobile checklist (doc 16) | 29 Nov PM |
+| **M0 setup + kill tests** | install Unity Android Build Support (SDK, NDK, OpenJDK), `rustup target add aarch64-linux-android`, `cargo-ndk` (Akash's OK: large downloads); rush-core FFI `.so` for `arm64-v8a` (`scripts/m0-build-android-ffi.sh`, new); a development APK of the current game; `RcSelfTest` on the phone against the vector files; wallet connect + sign a devnet message (Mobile Wallet Adapter via Solana.Unity-SDK; verify who maintains it; fallback a small Kotlin plugin); one full on-chain match through a hosted relay | nothing | APK boots on the phone; ARM64 FFI = native = WASM = sBPF on all 10 vector files; MWA signs; a match plays at ≥ 30 fps (target ≥ 50 after M1) | 27 Nov |
+| **M1 the game on the phone** | touch controls (left virtual stick, jump / dive buttons, camera drag), mobile UI scale and safe areas, Low quality preset (auto on weak GPUs), battery / thermal check; the relay hosted on our server (`wss://`), reconnect on network change; session key created **on the phone** and approved once by the wallet (the relay never holds user keys) | M0 | a full 4-round on-chain match (human vs bots) played on the phone, ≥ 50 fps mid-range, replay byte-exact | 28 Nov AM |
+| **M2 Arena Watch** | the Arena Spectate scene (W6) in the app: live League matches from the gateway frames, director camera, intents and "✓ on Solana" overlays, agent cards; 2D live board fallback | M1, Phase 1 (W2a), Phase 4 (W6) | a live local Arena match watched on the phone | 28 Nov PM |
+| **M3 Bet + Chaos** | markets and chaos from the phone with the session key (MWA once), haptics when a drop lands, odds update live | M1, Phase 5 (devnet markets) | a devnet bet settles; a chaos drop lands from the phone | 28 Nov night |
+| **M4 Ghost Duels** | portrait Duel camera, haptic lid warnings; the champion's Final as kinematic ghosts (rush-core ghost support, core session); the run replayable byte-exact; `open_duel` / `submit_run` / settle with optimistic verification (doc 10 §3) | M1, rush-core ghosts, Phase 2 (program) | a Duel played on the phone, replay = chain, settles | 29 Nov AM |
+| **M5 ship** | signed release APK, push (FCM: "League match in 10 min", "Your pick won", "A new ghost is waiting"), share link "Beat my ghost", Seeker badge if the SGT check is simple, demo filmed on the real phone; dApp Store only if Dev3pack requires it | M1–M4 | Solana Mobile checklist (doc 16) | 29 Nov PM |
 
-**Core work this needs (core session, in `crates/rush-core`):** a kinematic ghost body (`KinematicGhost`: replays a
-recorded position track, pushes the player, cannot be pushed), only active when a Duel loads ghosts, so AUTO and every
-vector stay identical; ghost-track vectors native = WASM = sBPF; the Duel verification step budget. Schedule: right
-after Phase 1's gate, before M3.
+**Core work for M4 (core session, `crates/rush-core`):** a kinematic ghost body (replays a recorded position track,
+pushes the player, cannot be pushed), active only when a Duel loads ghosts, so AUTO and every vector stay identical;
+ghost-track vectors native = WASM = sBPF = ARM64; the Duel verification step budget. Starts right after Phase 1's gate.
 
-**Kill switches (mobile):** M0 fails for (a) → (c) the phone web app; the Duel under 30 fps → Low preset, then the 2D
-duel on the live board; MWA fails → web MWA, then a guest session key with MWA only for claims; ghosts misbehave →
-non-colliding ghosts. Whatever happens, the entry ships **an app on a real phone that watches, bets and plays**.
+**Later option (not planned):** humans and AI agents live in one match needs a real-time League mode (gated Arena
+matches pause at every beat, which does not suit live human play). Decide after the submission.
+
+**Kill switches (mobile):** the toolchain or the APK fails on 27 Nov → the phone web app (`/live` + Duel page installed
+to the home screen, web MWA) for the Watch / Bet / Chaos parts, and keep pushing the native build; under 30 fps → Low
+preset, then fewer effects; MWA through Solana.Unity-SDK fails → the Kotlin plugin, then a guest session key with MWA
+only for claims; ghosts misbehave → non-colliding ghosts. Whatever happens, the entry ships **an app on a real phone
+that plays, watches and bets**.
 
 ### Phase 7 — QA, tuning, submission (Slice G)
 - **W9 QA:** load (N matches × 12 agents + spectators), chaos (keeper / gateway / RPC kills), tuning (ROB steal
@@ -152,23 +148,23 @@ non-colliding ghosts. Whatever happens, the entry ships **an app on a real phone
 - **W10 show:** videos, README (link the `hackathon-start…main` diff), PROOF, submission checklists (doc 16, with doc
   17's claim: "All four rounds are computed by our Solana program on a MagicBlock Ephemeral Rollup, beat by beat;
   agents' strategies are committed and revealed on-chain before each beat runs.").
-- **Mobile:** the release APK and the phone-filmed video come from the Mobile track (M4); QA includes the Duel on a
-  mid-range Android and the wallet flow on the real phone.
+- **Mobile:** the release APK and the phone-filmed video come from the Mobile track (M5); QA includes a full match and
+  the Duel on a mid-range Android and the wallet flow on the real phone.
 
 ## 3. Timeline (IST)
 
 | When | Phase / gate |
 |---|---|
-| 26 Nov (now) | Phase 0 ✅; Phase 1 starts (W3a/b, W2 fixes + W2a); W6 can start on recorded frames; Mobile D-M1 decided |
-| 27 Nov | Mobile M0 kill tests (APK on the phone, MWA sign, Lid Flip in a WebView) |
+| 26 Nov (now) | Phase 0 ✅; Phase 1 starts (W3a/b, W2 fixes + W2a); W6 can start on recorded frames; Mobile D-M1 = native Unity Android |
+| 27 Nov | Mobile M0: Android toolchain, ARM64 FFI parity, dev APK, MWA sign, a match through the relay |
 | 27 Nov 19:30 | hackathon kickoff: tag `hackathon-start` (doc 00 §1); Phase 1 gate due |
 | 28 Nov 06:00 | **gated-mode kill-switch check** (Phase 1); core: rush-core ghost support starts |
-| 28 Nov AM / PM | Mobile M1 Watch / M2 Bet + Chaos |
+| 28 Nov AM / PM / night | Mobile M1 the game on the phone / M2 Arena Watch / M3 Bet + Chaos |
 | 28 Nov 12:00 | Phase 2 gate (local end-to-end) |
 | 28 Nov 18:00 | Phase 3 gate + Phase 5 devnet deploy (with OK) |
 | 29 Nov 02:00 | 5/5 devnet matches; spectator kill-switch check |
-| 29 Nov AM | Mobile M3 Ghost Duels playable on the phone |
-| 29 Nov 14:00 | Phase 6 (Byte live, League runs); Mobile M4 release APK + phone video |
+| 29 Nov AM | Mobile M4 Ghost Duels playable on the phone |
+| 29 Nov 14:00 | Phase 6 (Byte live, League runs); Mobile M5 release APK + phone video |
 | 29 Nov evening | Phase 7 submit (Byte + Mobile + Best Overall) |
 
 ## 4. Parallel sessions and ownership
@@ -182,14 +178,15 @@ non-colliding ghosts. Whatever happens, the entry ships **an app on a real phone
 | W5 agents | `services/house-agents/**` | 3 |
 | W6 spectator | `client-unity/.../Arena/**`, `web/app/src/pages/arena*` | 4 |
 | W8 skill | `skills/fall-rush-agent/**` | 3 |
-| W11 mobile | `mobile/**` (+ a mobile WebGL build profile requested from W6) | Mobile track M0–M4, from Phase 1 |
+| W11 mobile | Android build settings, `client-unity/.../Mobile/**` (touch, UI, wallet), `tools/mobile-relay/**`, `scripts/m*-android*.sh` | Mobile track M0–M5, from Phase 1 |
 
 Each session works in its own worktree and branch from `arena`; changes outside its folders are requested, not made.
 Before a phase starts, the core session syncs `arena` (Fall Rush + merged branches) and the others rebase.
 
 ## 5. Open questions (outside the team)
-- **D-M1 (Akash):** mobile stack, (a) Expo + WebView game recommended (Mobile track). Also: which Android phone for
-  testing (a Seeker, or any Android 12+), and OK to install the Android toolchain (downloads, several GB for (b)).
+- **Mobile (Akash):** which Android phone for testing (a Seeker, or any Android 12+ with USB debugging), and OK to
+  install the Android toolchain (Unity Android Build Support + SDK / NDK / JDK, Rust target, `cargo-ndk`: several GB).
+  D-M1 is decided: native Unity Android.
 - **[ASK DEV3PACK]** Solana Mobile track rules: APK only, or a dApp Store submission too; must it run on a Seeker.
 - **[ASK DEV3PACK]** (doc 15 §3), now urgent: Arena **code was written before 27 Nov** (W1, W2-0, W3-0). Doc 00 asked
   to confirm this is allowed; if not, the provenance story (tag + diff) must say so honestly, or the work is redone

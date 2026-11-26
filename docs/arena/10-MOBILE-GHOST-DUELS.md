@@ -2,8 +2,9 @@
 
 **Workstream W11.** ~~Lower priority; start once Slices A–C are green.~~ **Updated 2026-11-26 (doc 18, Mobile track):
 the phone app (Watch, Bet, Chaos, and playing Ghost Duels) is a planned part of the Dev3pack entry; it runs in parallel
-from Phase 1, kill tests first. Stack: see doc 18 decision D-M1 ((a) Expo / React Native shell + WebView game
-recommended; §2's native Unity + Kotlin plugin is option (b)).**
+from Phase 1, kill tests first. Stack decided (D-M1): native Unity Android, the full game on the phone (doc 18 Mobile
+track M0–M5). The client's native path (FFI rush-core + `WsChainTransport` to a hosted relay) is the base; wallet via
+Mobile Wallet Adapter (Solana.Unity-SDK, fallback the Kotlin plugin of §2).**
 
 ## 1. Product
 An Android app, **"Fall Rush Arena"**, with four screens:

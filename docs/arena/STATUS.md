@@ -22,8 +22,8 @@
 - **Phase 1** (doc 18): W3a/W3b gated program core (session `arena-w3`, rebase onto `arena`); W2 rebase + all-agent
   rosters + 150 ms polling + W2a (session `arena-w2`). W6 may start on recorded frames.
 - Kill-switch check for gated mode: 28 Nov 06:00 IST.
-- **Mobile track** (doc 18): the phone app (Watch, Bet, Chaos, Ghost Duels) is in the entry; M0 kill tests 27 Nov.
-  Waiting on D-M1 (stack; (a) Expo + WebView recommended), the test phone, and OK to install the Android toolchain.
+- **Mobile track** (doc 18): native Unity Android (D-M1 decided 26 Nov): the full game on the phone + Watch, Bet,
+  Chaos, Ghost Duels; M0 setup + kill tests 27 Nov. Waiting on: the test phone, OK to install the Android toolchain.
 - Tuning candidates (not blocking): ROB steal cooldown (ROB qualifies 80 %), weak `block` / `knock_down` / `hunt` /
   `bait` / `patient`.
 
