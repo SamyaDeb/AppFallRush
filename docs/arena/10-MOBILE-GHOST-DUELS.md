@@ -1,6 +1,9 @@
 # 10: Mobile app and Ghost Duels (Solana Mobile track)
 
-**Workstream W11.** This is lower priority than the Byte core. Start it once Slices A–C are green (doc 14).
+**Workstream W11.** ~~Lower priority; start once Slices A–C are green.~~ **Updated 2026-11-26 (doc 18, Mobile track):
+the phone app (Watch, Bet, Chaos, and playing Ghost Duels) is a planned part of the Dev3pack entry; it runs in parallel
+from Phase 1, kill tests first. Stack: see doc 18 decision D-M1 ((a) Expo / React Native shell + WebView game
+recommended; §2's native Unity + Kotlin plugin is option (b)).**
 
 ## 1. Product
 An Android app, **"Fall Rush Arena"**, with four screens:
