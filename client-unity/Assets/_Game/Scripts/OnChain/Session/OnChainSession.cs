@@ -67,8 +67,11 @@ namespace FallRush.OnChain
 
         // stats
         public long Updates, Batches, BatchesRejected, BatchesUnconfirmed, Resyncs, Lagged;
-        /// <summary>P3-J: the arena rejected our session key (revoked or expired SessionTokenV2).</summary>
-        public bool SessionExpired;
+        /// <summary>P3-J: the arena rejected our session key (revoked or expired SessionTokenV2). harden #13: only on
+        /// SessionInvalid (confirm status 5 / 6027), cleared once an input lands again (<see cref="SessionHealth"/>).</summary>
+        public bool SessionExpired => _health.Expired;
+        private readonly SessionHealth _health = new SessionHealth();
+        private readonly JoinSupervisor _joinSup = new JoinSupervisor();
         private long _acceptedBatches;
         private long _updatesMark, _batchesMark;
         public float UpdatesPerSec, BatchesPerSec, ConfirmP50, ConfirmP95;
@@ -90,6 +93,8 @@ namespace FallRush.OnChain
         private static void Install()
         {
             OnChainEntry.Play = () => Begin(ChainConfig.FromArgs());
+            // harden #13: the Deal screen hides the server's local-seed deal while a whole on-chain match is pre-joined
+            MatchHud.OnChainDealPending = () => Instance != null && Instance.DealPendingOnChain;
             SceneManager.sceneLoaded -= OnSceneLoaded;
             SceneManager.sceneLoaded += OnSceneLoaded;
             OnSceneLoaded(SceneManager.GetActiveScene(), LoadSceneMode.Single);
@@ -137,7 +142,10 @@ namespace FallRush.OnChain
         private void Start()
         {
             Cfg ??= ChainConfig.FromArgs();
-            _clock = new OnChainClock(Cfg.rate) { LagMs = Cfg.lagMs };
+            Cfg.ApplyRollupDefaults(); // input run: window 13 / T+5 on the rollup (?window=8 = the old behaviour)
+            _clockNominal = Cfg.target == "devnet";
+            _createdAt = ClientSim.Now;
+            _clock = new OnChainClock(Cfg.rate) { LagMs = Cfg.lagMs, NominalRateOnly = _clockNominal };
             _prevFrameRate = Application.targetFrameRate;
             Application.targetFrameRate = 60; // on-chain play: leave CPU to the chain link (a relay may share the machine)
             _core = RushCoreAbi.Create();
@@ -183,6 +191,7 @@ namespace FallRush.OnChain
                 {
                     cs.Feed = null;
                     cs.FeedReset();
+                    cs.Remote.Tuning = FallRush.Net.Interpolation.Profile.Classic;
                 }
             }
 
@@ -208,7 +217,20 @@ namespace FallRush.OnChain
         public bool ServerConfirmed;
         private bool _handedBack;
 
-        public double PresentTick => _pred != null && _pred.HasState && OwnPlaying ? _pred.Present + _frac : double.NaN;
+        /// <summary>harden #13: a whole on-chain match whose feed does not drive the screens yet: the game server's Deal
+        /// screen shows its own local-seed deal, while the arena deals from <c>Match.vrf_seed</c>.</summary>
+        public bool DealPendingOnChain
+        {
+            get
+            {
+                if (!FullMatch || _handedBack || !isActiveAndEnabled)
+                    return false;
+                var cs = ClientSim.Instance;
+                return cs == null || !ReferenceEquals(cs.Feed, this);
+            }
+        }
+
+        public double PresentTick => _pred != null && _pred.HasState && (OwnPlaying || _pred.Slot < 0) ? _pred.Present + _frac : double.NaN;
 
         private bool OwnPlaying
         {
@@ -230,6 +252,30 @@ namespace FallRush.OnChain
             return true;
         }
 
+        /// <summary>
+        /// Smooth run: bots are drawn from the own prediction at the predicted present (their brain runs inside rush-core
+        /// step, so they are exact up to the other humans' unknown inputs; any rebase jump is blended per slot). Other
+        /// humans stay on the interpolation buffer (<see cref="FallRush.Net.Interpolation.Profile.OnChain"/>) unless
+        /// <c>predictHumans</c> is set (live but corrected when they change input). Not while spectating (no prediction).
+        /// </summary>
+        public bool TrySampleRemote(int slot, out Vector3 feet, out Vector3 vel, out byte flags, out byte yaw, out byte stun)
+        {
+            feet = vel = Vector3.zero;
+            flags = yaw = stun = 0;
+            if (_pred == null || !_pred.HasState || slot < 0 || slot >= 12 || slot == _pred.Slot || slot == _ownSlot && _pred.Slot >= 0)
+                return false;
+            if (_pred.IsBot(slot) ? !Cfg.predictBots : !Cfg.predictHumans)
+                return false;
+            if (!_pred.RenderSlot(slot, (float)_frac, out feet))
+                return false;
+            _pred.NewestSlot(slot, out vel, out flags, out yaw, out stun, out _);
+            RemotePredicted++;
+            return true;
+        }
+
+        /// <summary>Remote samples served from the prediction (F3).</summary>
+        public long RemotePredicted;
+
         // ------------------------------------------------------------------ frame
 
         private void Update()
@@ -246,12 +292,50 @@ namespace FallRush.OnChain
             if (!_core.Ready)
             {
                 _status = _core.Error ?? "loading rush-core …";
+                // harden #13 review: rush_core.wasm failed for good (state −1) in a game-server session: end it (else a
+                // confirmed whole match froze on the hold, and an unconfirmed pre-join lingered and kept the Deal screen
+                // on "Dealing on-chain" for the following Classic matches)
+                if (_core.Error != null && BaseMatch != null)
+                {
+                    Debug.LogWarning("[onchain] " + _core.Error + "; leaving the arena");
+                    if (FullMatch && WholeMatchConfirmed)
+                        OnChainNotice.Show("Could not start on-chain play: watch this match on /live");
+                    End();
+                }
                 return;
             }
 
             var j = _tx.Joined;
+            // harden #13: a confirmed whole match whose join failed / hangs: re-join once as a spectator, then give up
+            // (before, this returned here for good: a frozen hold for the whole match, no timeout ran). Review: a
+            // (re)connect during a whole match (final_onchain, no pre-join: MatchHex null) is confirmed by that message
+            switch (_joinSup.Step(now, FullMatch, WholeMatchConfirmed, j != null, _tx.Error))
+            {
+                case JoinSupervisor.Action.RejoinSpectate:
+                    Debug.LogWarning($"[onchain] whole match: no on-chain join {(_tx.Error != null ? "(" + _tx.Error + ")" : $"in {JoinSupervisor.RejoinSeconds:F0} s")} after the server's confirmation; re-joining as a spectator");
+                    Spectate = true;
+                    WantSlot = -1;
+                    _tx.Join(NetBootstrap.ClientName(), -1, true, MatchHex, FullMatch);
+                    return;
+                case JoinSupervisor.Action.GiveUp:
+                    Debug.LogWarning($"[onchain] whole match: the spectator join failed too ({_tx.Error ?? "timeout"}); leaving the arena");
+                    OnChainNotice.Show("Could not join on-chain: watch this match on /live");
+                    End();
+                    return;
+            }
+
             if (j == null)
+            {
+                // harden #13 review: a pre-join that never joined must still notice the server's fallback (it plays the
+                // match / Final itself): before, this returned first, the session lingered for good, and its
+                // DealPendingOnChain hid the deal of every following Classic match ("Dealing on-chain")
+                if (MatchHex != null && !ServerConfirmed && PrejoinAbandoned(ClientSim.Instance, now))
+                {
+                    Debug.Log("[onchain] pre-join never joined and the server moved on without the arena: leaving the arena");
+                    End();
+                }
                 return;
+            }
             if ((!_sceneRequested || j.slot != _ownSlot && j.slot < 255) && (MatchHex == null || ServerConfirmed))
                 OnJoined(j);
             else if (_joinedAt < 0)
@@ -266,6 +350,9 @@ namespace FallRush.OnChain
                 // hazard clock (no prediction → Remote.RenderTick) ran on the Classic clock: every lid ring had "retired"
                 // (only the inner 3×3 drew) and the other players froze in mid-air. Alive finalists' opponents too.
                 cs.Remote.Reset();
+                // smooth run: rollup Worlds arrive late and in bursts; the Classic 100–150 ms buffer froze then jumped them
+                if (Cfg.smoothRemotes)
+                    cs.Remote.Tuning = FallRush.Net.Interpolation.Profile.OnChain;
             }
             if (MatchHex != null && !ServerConfirmed)
             {
@@ -303,15 +390,14 @@ namespace FallRush.OnChain
             _tx.DrainConfirms(_confirms);
             foreach (var c in _confirms)
             {
-                if (c.Status == 5 || c.Status == 3 && Batches > 10 && SessionExpired == false && _acceptedBatches > 0)
-                {
-                    // the program refused our session key (revoked / expired token): inputs no longer count
-                    SessionExpired = true;
+                // the program refused our session key (SessionInvalid 6027: revoked / expired token): inputs no longer
+                // count. harden #13: only status 5 raises the banner; an accepted batch clears it
+                if (_health.OnConfirm(c.Status))
                     Debug.LogWarning("[onchain] session expired / revoked: inputs rejected (status " + c.Status + ")");
-                }
 
                 if (c.Status == 0)
                     _acceptedBatches++;
+                OnBatchConfirm(in c, now);
                 if (c.Status == 1 || c.Status == 2 || c.Status == 3 || c.Status == 5)
                     BatchesRejected++; // late / out of window / bad slot
                 else if (c.Status != 0)
@@ -320,8 +406,11 @@ namespace FallRush.OnChain
             }
 
             AdaptLead(now);
+            ResendHeld();
             AdvanceAndSend(cs, now);
+            InputHealthLog(now);
             _pred?.UpdateSmoothing(Time.deltaTime);
+            _pred?.UpdateSlotSmoothing(Time.deltaTime);
 
             var lag = _clock.Lagging(now);
             if (lag && _hasNewest && _lastLagAt < 0)
@@ -338,7 +427,19 @@ namespace FallRush.OnChain
                 SuperviseSwitch(cs, now);
         }
 
-        private double _startedAt = -1, _joinedAt = -1;
+        private double _startedAt = -1, _joinedAt = -1, _createdAt = -1;
+
+        /// <summary>harden #13 review: the game server's confirmation of a whole on-chain match: its
+        /// <c>final_onchain</c> after our pre-join, or a (re)connect's <c>final_onchain</c> (no pre-join, no match id).</summary>
+        private bool WholeMatchConfirmed => ServerConfirmed || MatchHex == null && BaseMatch != null;
+
+        /// <summary>harden #13 review: an unconfirmed pre-join whose join never resolved, while the server runs the
+        /// match itself (whole match: a Classic round is running) or is done with it (champion / lobby, after 20 s).</summary>
+        private bool PrejoinAbandoned(ClientSim cs, double now)
+        {
+            var sm = cs != null ? cs.ServerMatch : null;
+            return sm != null && PrejoinRules.Abandoned(sm.Phase, FullMatch, _createdAt >= 0 ? now - _createdAt : 0);
+        }
 
         /// <summary>
         /// P3-F: in the Classic → on-chain switch, hand the screens back to the game server once it has the arena's
@@ -645,23 +746,27 @@ namespace FallRush.OnChain
             var playing = _ownSlot < 12 && view.InRound(_ownSlot) && !view.Out(_ownSlot) && (view.RulesFlags(_ownSlot) & WorldView.SlotDone) == 0;
             if (!playing)
                 _lateStreak = 0;
+            if (_ownSlot < 12 && timed && playing && view.Phase == WorldView.PhaseRush && _sentTicks.Count > 0)
+            {
+                _inTicks++;
+                if (_applied < view.Tick)
+                    _inMissing++;
+            }
             if (_ownSlot < 12 && timed && playing && _sentTicks.Contains(view.Tick))
             {
                 if (_applied < view.Tick)
                 {
                     _lateWindow++;
-                    // P3-J: 2 s of our ticks never applied at the maximum lead = the arena refuses our key (a revoked /
-                    // expired SessionTokenV2 is not always reported back as a clean confirm status)
-                    if (++_lateStreak >= 60 && _extraLead >= MaxExtraLead && !SessionExpired)
-                    {
-                        SessionExpired = true;
-                        Debug.LogWarning($"[onchain] session expired / revoked: no input applied for {_lateStreak} ticks (applied_tick {_applied}, tick {view.Tick})");
-                    }
+                    // harden #13: 2 s of our ticks never applied at the maximum lead is lateness (a player far from the
+                    // ER validator), not proof of an expired key: log it, no "Session expired" banner (status 5 only)
+                    if (++_lateStreak == 60 && _extraLead >= MaxExtraLead)
+                        Debug.LogWarning($"[onchain] no input applied for {_lateStreak} ticks at the maximum lead +{_extraLead} (applied_tick {_applied}, tick {view.Tick})");
                 }
                 else
                 {
                     _onTimeWindow++;
                     _lateStreak = 0;
+                    _health.OnSentTick(_applied, view.Tick); // an input landed again: the key works
                 }
             }
             if (key != _arenaKey && view.Phase != WorldView.PhaseSandbox)
@@ -669,35 +774,51 @@ namespace FallRush.OnChain
         }
 
         private uint _applied;
+        private bool _clockNominal;
+        private readonly OnChainReactiveFeed _rxFeed = new OnChainReactiveFeed();
         private bool _resultLogged;
         // P3-K: adaptive extra input lead (client-side delay tuning): +1 tick when our inputs arrive late (the arena's
-        // applied_tick for that slot is behind a tick we sent), −1 after 10 s without any late input; ≤ MaxExtraLead.
+        // applied_tick for that slot is behind a tick we sent), −1 after LeadHoldSeconds without any late input (floor +1 once late); ≤ MaxExtraLead.
         private readonly HashSet<uint> _sentTicks = new HashSet<uint>();
-        private int _lateWindow, _onTimeWindow, _extraLead, _lateStreak;
+        private int _lateWindow, _onTimeWindow, _extraLead, _lateStreak, _aheadWindow;
         private double _leadAt, _lastLateAt = -1;
         public int ExtraLead => _extraLead;
+        /// <summary>dizzy2: seconds without a late input before the extra lead steps down (was 10).</summary>
+        public const double LeadHoldSeconds = 45.0;
         /// <summary>The program accepts stamps ≤ World.tick + 8; a batch ends 2 ticks after its first stamp (T+3+x+2 ≤ +8).</summary>
         /// <summary>The extra lead's cap: the batch's first tick (T + lead + extra) must stay inside the arena's window
         /// with 2 ticks of margin (window 8 → 3, as P3; window 12 → 7).</summary>
-        public int MaxExtraLead => Math.Max(0, Cfg.inputWindow - Cfg.inputLead - 2);
+        public int MaxExtraLead => Math.Max(0, Cfg.inputWindow - Cfg.inputLead - LeadMargin); // window 13, T+5 → +4
+        /// <summary>Input run 2: ticks kept free below the window edge for clock error (was 2: stamps reached the edge).</summary>
+        public const int LeadMargin = 4;
 
         private void AdaptLead(double now)
         {
             if (now - _leadAt < 1.0)
                 return;
             _leadAt = now;
-            if (_lateWindow > 0)
+            if (_aheadWindow > 0)
+            {
+                // input run 2: batches refused as too far ahead = our clock runs early: step the lead down, never up
+                _extraLead = Math.Max(0, _extraLead - 1);
+                _lastLateAt = now;
+            }
+            else if (_lateWindow > 0)
             {
                 _lastLateAt = now;
                 _extraLead = Math.Min(MaxExtraLead, _extraLead + 1);
             }
-            else if (_extraLead > 0 && _lastLateAt >= 0 && now - _lastLateAt > 10.0)
+            // dizzy2 (2026-11-25, user: "sometimes jump not working"): a late batch is a tick the arena never sees —
+            // the predicted jump is undone by the next World. Backing off after 10 s brought the lates (and the lost
+            // jumps) straight back every 10 s. Hold the lead 45 s, and once lates were seen never go below +1. The
+            // lead costs no input feel (own movement is predicted locally), only a slightly longer replay.
+            else if (_extraLead > (_lastLateAt >= 0 ? 1 : 0) && _lastLateAt >= 0 && now - _lastLateAt > LeadHoldSeconds)
             {
                 _extraLead--;
                 _lastLateAt = now;
             }
 
-            _lateWindow = _onTimeWindow = 0;
+            _lateWindow = _onTimeWindow = _aheadWindow = 0;
             if (_sentTicks.Count > 600)
                 _sentTicks.Clear();
         }
@@ -719,6 +840,9 @@ namespace FallRush.OnChain
 
         private void AfterWorlds(ClientSim cs, double now)
         {
+            // star run: the arena's reactive state (stars taken / dropped, crumble tiles, falling blocks) → the views
+            if (_hasNewest)
+                _rxFeed.Apply(_newest, 0, _newestTick, cs.Hazards?.Reactive);
             cs.FeedRaceState(in _feed.Race);
             if (_feed.HasRound && (!cs.Round.HasValue || !SameRound(cs.Round.Value, _feed.Round)))
                 cs.FeedRound(in _feed.Round);
@@ -743,18 +867,29 @@ namespace FallRush.OnChain
 
             // own prediction: rebase on the newest World
             var view = new WorldView(_newest, 0, _newestLen);
-            if (_ownSlot >= 12 || !view.Active(_ownSlot) || _map == null)
+            if (_map == null)
                 return;
-            if (FullMatch)
+            // floor run (2026-11-25): a spectator (or a player out of an earlier round) runs a prediction world too, with
+            // no own slot, so every Rushling is drawn from rush-core at the present — on the floors (lids, goo platforms,
+            // star pads) as they are drawn — instead of a straight line between sparse Worlds 0.2–0.6 s back, which cut
+            // through raised floors (user report: bodies sunk into Lid Flip lids, Goo Tower, Star Fountain).
+            var predSlot = _ownSlot < 12 && view.Active(_ownSlot) ? _ownSlot : -1;
+            if (predSlot >= 0 && FullMatch)
             {
                 var d = view.Director;
                 if (d.Valid && d.Running && d.Round >= 1 && d.InRoster(_ownSlot) && !d.Alive(_ownSlot))
-                {
-                    // fullchain: eliminated in an earlier round (still active in the World): spectate, no prediction
-                    _pred?.Dispose();
-                    _pred = null;
-                    return;
-                }
+                    predSlot = -1; // fullchain: eliminated in an earlier round (still active in the World): spectate
+            }
+            if (predSlot < 0 && !Cfg.predictBots)
+            {
+                _pred?.Dispose();
+                _pred = null;
+                return;
+            }
+            if (_pred != null && _pred.Slot != predSlot)
+            {
+                _pred.Dispose();
+                _pred = null;
             }
             if (_pred == null)
             {
@@ -762,7 +897,7 @@ namespace FallRush.OnChain
                 for (var s = 0; s < 12; s++)
                     if (view.IsBot(s))
                         bots |= 1u << s;
-                _pred = new OnChainPrediction(_core, _map, view.Rate, view.ActiveMask, bots, _ownSlot, Cfg.smoothingMs, Cfg.snapMeters);
+                _pred = new OnChainPrediction(_core, _map, view.Rate, view.ActiveMask, bots, predSlot, Cfg.smoothingMs, Cfg.snapMeters);
             }
 
             var present = _pred.HasState ? _pred.Present : (uint)Math.Max(_newestTick, Math.Floor(Target(now)));
@@ -773,7 +908,16 @@ namespace FallRush.OnChain
             a.MapId == b.MapId && a.HazardSeed == b.HazardSeed && a.RoundStartTick == b.RoundStartTick && a.Variant == b.Variant && a.Modifier == b.Modifier;
 
         /// <summary>The predicted present: chain now + lead + batch − 1 (fractional).</summary>
-        private double Target(double now) => _clock.ChainNow(now) + Cfg.inputLead + _extraLead + Cfg.batchTicks - 1;
+        private double Target(double now) => _pred != null && _pred.Slot < 0
+            ? _clock.ChainNow(now) + 1 // spectator world: no inputs to lead, stay just ahead of the chain
+            : _clock.ChainNow(now) + Cfg.inputLead + _extraLead + Cfg.batchTicks - 1;
+
+        /// <summary>
+        /// Input run 4 (2026-11-25): ticks stepped (and sent) per frame. Was 8: a tab the browser throttles to ~1 fps
+        /// (not in front, a slow phone) covered 8 of every 30 ticks, so the player sent a steady 3 batches/s and the arena
+        /// had their input for 30 % of ticks (production match 5QRdHb…, measured from the account). 45 = 1.5 s at 30 Hz.
+        /// </summary>
+        public const int MaxCatchUpTicks = 45;
 
         private void AdvanceAndSend(ClientSim cs, double now)
         {
@@ -781,11 +925,34 @@ namespace FallRush.OnChain
                 return;
             var target = Target(now);
             var whole = (uint)Math.Max(0, Math.Floor(target));
-            if (whole > _pred.Present + 8 || whole + 8 < _pred.Present)
+            if (whole > _pred.Present + MaxCatchUpTicks || whole + 8 < _pred.Present)
             {
                 // Far off (a stall, a tab in the background): jump; the next World rebases exactly.
                 Resyncs++;
                 FlushBatch();
+                // input run: a browser stall used to skip these ticks with no input at all (the arena then repeated our
+                // last command for 1–3 s). Ticks still ahead of the chain get the current command now.
+                if (whole > _pred.Present && OwnPlaying)
+                {
+                    var chainNow = (uint)Math.Max(0, Math.Floor(_clock.ChainNow(now)));
+                    var first = Math.Max(_pred.Present + 1, chainNow + 2);
+                    if (whole >= first && whole - first < MaxCatchUpTicks)
+                    {
+                        var fill = new InputCmd();
+                        cs?.InputSource?.Sample(ref fill);
+                        fill.CamYaw &= 0xFF00;
+                        _pred.StepTo(first - 1);
+                        for (var t = first; t <= whole; t++)
+                        {
+                            fill.Tick = t;
+                            _pred.SetInput(t, in fill);
+                            Queue(t, in fill);
+                            _sentTicks.Add(t);
+                            ResyncFilled++;
+                        }
+                        FlushBatch();
+                    }
+                }
                 _pred.StepTo(Math.Max(_pred.Present, whole));
                 _frac = 0;
                 return;
@@ -793,7 +960,7 @@ namespace FallRush.OnChain
 
             var playing = OwnPlaying;
             var steps = 0;
-            while (_pred.Present < whole && steps++ < 8)
+            while (_pred.Present < whole && steps++ < MaxCatchUpTicks)
             {
                 var tick = _pred.Present + 1;
                 var cmd = new InputCmd { Tick = tick };
@@ -842,9 +1009,109 @@ namespace FallRush.OnChain
             _batch[0] = (byte)_ownSlot;
             BitConverter.GetBytes(_pendingFirst).CopyTo(_batch, 1);
             _batch[5] = (byte)_pending;
-            _tx.SendInputs(_batch, 6 + _pending * 5);
+            var len = 6 + _pending * 5;
+            Track(_tx.SendInputs(_batch, len), _pendingFirst, _batch, len);
             Batches++;
             _pending = 0;
+        }
+
+        // ------------------------------------------------------------------ input run: delivery
+
+        /// <summary>A sent batch, kept until its confirmation (resent if the arena refused it as out of window).</summary>
+        private struct SentBatch
+        {
+            public uint Start;
+            public byte[] Bytes;
+            public int Len;
+            public double HeldAt;
+        }
+
+        private readonly Dictionary<uint, SentBatch> _inflight = new Dictionary<uint, SentBatch>();
+        private readonly List<SentBatch> _held = new List<SentBatch>();
+        public long BatchesResent, BatchesDroppedLate, ResyncFilled, RejectedAhead, RejectedBehind;
+
+        private void Track(uint txid, uint start, byte[] batch, int len)
+        {
+            if (_inflight.Count > 256)
+                _inflight.Clear(); // confirmations stopped coming (transport trouble): do not grow forever
+            var copy = new byte[len];
+            Buffer.BlockCopy(batch, 0, copy, 0, len);
+            _inflight[txid] = new SentBatch { Start = start, Bytes = copy, Len = len };
+        }
+
+        /// <summary>
+        /// Status 2 = out of window: the batch started beyond the arena's tick + window when it landed (a chain
+        /// micro-stall while our clock ran on). Its ticks are usually still ahead of the chain: hold it and resend it
+        /// once it fits (<see cref="ResendHeld"/>). Repeated refusals at a stamp the client thought fit mean the
+        /// arena's window is narrower than ours (not widened): fall back to window 8 / T+3.
+        /// </summary>
+        private void OnBatchConfirm(in InputConfirm c, double now)
+        {
+            if (!_inflight.TryGetValue(c.TxId, out var b))
+                return;
+            _inflight.Remove(c.TxId);
+            if (c.Status != 2)
+                return;
+            // input run 2: judge ahead / behind against our chain clock (the newest World we saw lags the arena by its
+            // delivery delay, so holding against it resent batches that were already too old: refused twice)
+            var chainNow = _clock.ChainNow(now);
+            if (b.Start > chainNow + 2)
+            {
+                RejectedAhead++;
+                _aheadWindow++;
+                b.HeldAt = now;
+                _held.Add(b);
+            }
+            else
+            {
+                RejectedBehind++;
+                BatchesDroppedLate++;
+            }
+        }
+
+        /// <summary>Resends held batches that fit the window now; drops those the chain has passed or older than 3 s.</summary>
+        private void ResendHeld()
+        {
+            if (_held.Count == 0 || !_hasNewest)
+                return;
+            var now = ClientSim.Now;
+            var chainNow = _clock.ChainNow(now);
+            for (var i = _held.Count - 1; i >= 0; i--)
+            {
+                var b = _held[i];
+                if (b.Start < chainNow + 2 || now - b.HeldAt > 2.0)
+                {
+                    BatchesDroppedLate++; // would land after its tick: the arena already repeated our last command
+                    _held.RemoveAt(i);
+                    continue;
+                }
+                if (b.Start > chainNow + Math.Max(1, Cfg.inputWindow - LeadMargin))
+                    continue; // still beyond the window: the chain has not caught up yet
+                _held.RemoveAt(i);
+                Track(_tx.SendInputs(b.Bytes, b.Len), b.Start, b.Bytes, b.Len);
+                BatchesResent++;
+            }
+        }
+
+        // input health: did our input reach the arena for the ticks of the Worlds we see (playing, intro → RUSH)?
+        private long _inTicks, _inMissing, _inTicksMark, _inMissingMark;
+        private double _inLogAt;
+
+        /// <summary>Share of our sampled ticks whose input the arena applied (%), whole session.</summary>
+        public float InputsAppliedPct => _inTicks > 0 ? 100f * (_inTicks - _inMissing) / _inTicks : 100f;
+
+        private void InputHealthLog(double now)
+        {
+            if (now - _inLogAt < 10.0)
+                return;
+            _inLogAt = now;
+            var n = _inTicks - _inTicksMark;
+            var miss = _inMissing - _inMissingMark;
+            _inTicksMark = _inTicks;
+            _inMissingMark = _inMissing;
+            if (n <= 0)
+                return;
+            Debug.Log($"[onchain] inputs applied {100f * (n - miss) / n:F0}% last 10 s ({miss}/{n} missing; session {InputsAppliedPct:F0}%) lead T+{Cfg.inputLead}+{_extraLead} window {Cfg.inputWindow} rejected {BatchesRejected} (ahead {RejectedAhead} behind {RejectedBehind}) resent {BatchesResent} droppedLate {BatchesDroppedLate} resyncs {Resyncs} filled {ResyncFilled} upd/s {UpdatesPerSec:F1}");
         }
 
         private void Stats(double now)
@@ -872,7 +1139,17 @@ namespace FallRush.OnChain
         public string StatsLine(double now)
         {
             var p = _pred;
-            return $"[onchain] tick {_newestTick} upd/s {UpdatesPerSec:F1} batches/s {BatchesPerSec:F1} corr/5s {(p != null ? p.CorrectionsSince(now, 5) : 0)} corr {(p?.Corrections ?? 0)} match {(p?.Matches ?? 0)} late {(p?.LateInputs ?? 0)} replay {(p?.LastReplay ?? 0)}/{(p?.MaxReplay ?? 0)} rtt {_tx.RttMs:F0} confirm p50 {ConfirmP50:F0} p95 {ConfirmP95:F0} gaps {_tx.Gaps} polls {_tx.Polls} resync {Resyncs} lag {Lagged} rejected {BatchesRejected} unconfirmed {BatchesUnconfirmed} lead +{_extraLead}";
+            return $"[onchain] tick {_newestTick} upd/s {UpdatesPerSec:F1} batches/s {BatchesPerSec:F1} corr/5s {(p != null ? p.CorrectionsSince(now, 5) : 0)} corr {(p?.Corrections ?? 0)} match {(p?.Matches ?? 0)} late {(p?.LateInputs ?? 0)} replay {(p?.LastReplay ?? 0)}/{(p?.MaxReplay ?? 0)} rtt {_tx.RttMs:F0} confirm p50 {ConfirmP50:F0} p95 {ConfirmP95:F0} gaps {_tx.Gaps} polls {_tx.Polls} resync {Resyncs} lag {Lagged} rejected {BatchesRejected} unconfirmed {BatchesUnconfirmed} lead +{_extraLead} applied {InputsAppliedPct:F0}% window {Cfg.inputWindow} resent {BatchesResent} filled {ResyncFilled} {RemoteStats()}";
+        }
+
+        /// <summary>Smooth run: how the other players are drawn (playtest measurement).</summary>
+        public string RemoteStats()
+        {
+            var r = ClientSim.Instance != null ? ClientSim.Instance.Remote : null;
+            var p = _pred;
+            if (r == null)
+                return "remote -";
+            return $"remote {r.Tuning.Name} delay {r.Delay * 1000f:F0} late95 {r.LatenessP95Ms:F0} extrap {r.ExtrapolatedFrames} frozen {r.FrozenFrames} lagEv {r.LagEvents} blends {r.Blends} bsnaps {r.BlendSnaps} predicted {RemotePredicted} slotCorr {(p?.SlotCorrections ?? 0)} slotSnaps {(p?.SlotSnaps ?? 0)}";
         }
 
         private readonly StringBuilder _sb = new StringBuilder(512);
@@ -920,8 +1197,11 @@ namespace FallRush.OnChain
             var w = new WorldView(_newest, 0, _newestLen);
             _sb.Append("core 0x").Append(_core.Version.ToString("x")).Append("  World hash ").Append(_hasNewest ? Fnv(_newest, _newestLen).ToString("x16") : "-")
                 .Append("  phase ").Append(_hasNewest ? w.Phase.ToString() : "-").Append("  lead T+").Append(Cfg.inputLead).Append(" +").Append(_extraLead).Append(" × ").Append(Cfg.batchTicks).Append('\n');
-            GUI.Box(new Rect(Screen.width - 620, 120, 610, 150), GUIContent.none);
-            GUI.Label(new Rect(Screen.width - 612, 124, 600, 145), _sb.ToString());
+            _sb.Append("inputs applied ").Append(InputsAppliedPct.ToString("F0")).Append("%  window ").Append(Cfg.inputWindow).Append("  resent ").Append(BatchesResent)
+                .Append("  dropped late ").Append(BatchesDroppedLate).Append("  resync filled ").Append(ResyncFilled).Append('\n');
+            _sb.Append(RemoteStats()).Append('\n');
+            GUI.Box(new Rect(Screen.width - 620, 120, 610, 188), GUIContent.none);
+            GUI.Label(new Rect(Screen.width - 612, 124, 600, 183), _sb.ToString());
         }
 
         /// <summary>FNV-1a 64 over the canonical World bytes (= <c>rc_hash</c>).</summary>
