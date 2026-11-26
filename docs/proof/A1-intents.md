@@ -226,3 +226,12 @@ seed. 40 s of RUSH per arm.
 - `crates/rush-sim/src/{main,vectors_cmd,qa,qa_intents}.rs`
 - `scripts/a1-sbf.sh` (new), `scripts/p1-check.sh` (lock path)
 - Reports: `docs/proof/a1/{sbf-parity.txt,sbf-intents-cu.md,qa-intents-50.txt,qa-intents-50.json}`
+
+## 8. After Fall Rush sync 1 (2026-11-26, merge `a003f3b` of FallRush `main` `d0a7bfe`)
+- `scripts/p1-check.sh`: OK (86 tests + 2 ignored, clippy, float scan, 10/10 vector files native and WASM, no_std build).
+- Program (`cd programs && cargo test --release -p fall_rush`): 17 + 5 tests pass (incl. the harden #12 tests).
+- `cargo build-sbf` of `fall_rush` (live feature set, from this repo): builds, **1,255,376 B**. The live devnet program
+  (`03e85a05`) is 1,205,080 B: the Arena copy is larger because its rush-core carries W1 (intents). So an Arena-repo
+  build is never byte-identical to the live program; W3's "feature-off .so unchanged" check compares before / after W3
+  within this repo.
+- FallRush untouched: HEAD `d0a7bfe` and its working-tree status identical before and after.

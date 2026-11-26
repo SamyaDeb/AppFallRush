@@ -10,6 +10,9 @@ The docs are written against the Fall Rush codebase as of 25 Nov 2026 (commit `3
 
 ## 1. Repository strategy (do this first)
 
+> **Current rule (doc 18 §0):** `~/Downloads/FallRush` is the MagicBlock Blitz game and stays untouched. The Arena is a
+> copy (`fall-rush-arena`); Fall Rush updates arrive by fetching FallRush `main` read-only and merging into `arena`.
+
 **Decision: create a new repository `fall-rush-arena` from the Blitz submission tag, keeping full git history.** Reasons:
 
 - **Judging integrity.** MagicBlock Blitz judges review `fall-rush` after 27 Nov. Arena commits must never land there.
@@ -59,9 +62,10 @@ The docs are written against the Fall Rush codebase as of 25 Nov 2026 (commit `3
 | 14 | [Implementation plan](14-IMPLEMENTATION-PLAN.md) | Workstreams, milestones, kill switches, Claude session prompts |
 | 15 | [Risks and decisions](15-RISKS-DECISIONS.md) | Decision log (AR-xx), risk register |
 | 16 | [Submission](16-SUBMISSION.md) | Videos, README layout, claims, metrics, checklists for each track |
-| 17 | [**Fullchain update (OC-60)**](17-FULLCHAIN-UPDATE.md) | **All 4 rounds on-chain; revised intent design; W1 progress. Read this right after 00.** |
+| 17 | [**Fullchain update (OC-60)**](17-FULLCHAIN-UPDATE.md) | **All 4 rounds on-chain; revised intent design; W1 progress; Fall Rush syncs (§8). Read this right after 00.** |
+| 18 | [**Phase plan**](18-PHASE-PLAN.md) | **Current phase-wise order, gates, timeline, session ownership, the Fall Rush sync rule** |
 
-**Reading order for a new Claude session:** 00, then **17**, then 01, 02, then your workstream doc, then 14 (your prompt), then 15.
+**Reading order for a new Claude session:** 00, then **17**, then **18**, then 01, 02, then your workstream doc, then 14 (your prompt), then 15.
 
 ## 3. Conventions
 

@@ -1,6 +1,6 @@
 # Arena status (update every 4 h)
 
-**Updated:** 2026-11-25 · **Slice:** pre-A (W1) · **Health:** green (W1 done locally, not committed to a remote)
+**Updated:** 2026-11-26 · **Phase:** 0 done → 1 (doc 18) · **Health:** green (local only, nothing pushed or deployed)
 
 ## Done
 - **W1 build confirmed on this machine** (M2 Air 8 GB): `cargo test -p rush-core --release` 76 + 2 ignored → now
@@ -14,14 +14,19 @@
 - **Intent vectors** `intents_{race,survival,skill,final}_v1.bin`: native = WASM (Node) = sBPF (LiteSVM), all OK.
 - `rush-sim qa --intents` (29 arms × 50 seeds, 4 maps), `rush-sim split-check --intents`, LiteSVM CU table.
 - Proof: `docs/proof/A1-intents.md`.
+- **Fall Rush sync 1:** FallRush `main` `d0a7bfe` merged into `arena` (`a003f3b`), read-only from FallRush (untouched).
+  p1-check OK after the merge (86 tests, 10/10 vectors native + WASM). Consequences in doc 17 §8.
+- **Phase plan:** `docs/arena/18-PHASE-PLAN.md` (phases, gates, timeline, ownership, sync rule).
 
 ## Next
-- W3 (program gated mode) and W2 (gateway) in new sessions from the prompts given 2026-11-25 (branch from the W1
-  decisions commit on `arena`).
+- **Phase 1** (doc 18): W3a/W3b gated program core (session `arena-w3`, rebase onto `arena`); W2 rebase + all-agent
+  rosters + 150 ms polling + W2a (session `arena-w2`). W6 may start on recorded frames.
+- Kill-switch check for gated mode: 28 Nov 06:00 IST.
 - Tuning candidates (not blocking): ROB steal cooldown (ROB qualifies 80 %), weak `block` / `knock_down` / `hunt` /
   `bait` / `patient`.
 
 ## Blocked / waiting
+- **[ASK DEV3PACK] urgent:** Arena code was written before 27 Nov (W1, W2-0, W3-0); confirm allowed (doc 18 §5)
 - [ASK DEV3PACK] eligibility (doc 15 §3)
 - [ASK BYTE] WebGL in capture, caster role, call limit (doc 15 §3)
 
@@ -36,6 +41,9 @@
 - D-A1-3: League-only dive steal in Star Fountain (a diving agent knocks one star loose, ≤ 1/s per victim); ROB uses it.
 - D-A1-4 (a): spring-pad island trips ported for `hunt_star golden` (AUTO unchanged); golden hunters +23 % score.
 - ALL_IN's straight-line dive and ROB's chase-and-dive were removed after QA showed them harmful.
+- 2026-11-26: FallRush stays untouched; the Arena takes Fall Rush updates as read-only fetch + merge (doc 18 §0, §6).
+- 2026-11-26: fee-vault commits for long-lived Arena accounts; W6 2D fallback = Fall Rush's live board; W2 polls the
+  World every 150 ms (doc 17 §8).
 
 ## Fallbacks triggered (doc 14 §4)
 - none

@@ -78,3 +78,19 @@ Agent seats are **bot seats** (`pf::BOT`, tier GOOD, `sf::AGENT`), so the progra
 
 ## 7. Repo note
 The fullchain work lives in `FallRush` `main` (`6a27a18`, never pushed per the run record). Create `fall-rush-arena` from that commit (or the `blitz-v10-submission` tag once Blitz is submitted). See doc 00 §1.
+
+## 8. Fall Rush sync 1 (2026-11-26): FallRush `main` `d0a7bfe` merged into `arena` (`a003f3b`)
+FallRush itself is untouched (fetched read-only; never push back). 64 upstream commits: the harden audit (#12),
+input / smoothness / reactive-state client fixes, the 2D live board, Seasons past MagicBlock's commit limit, the
+submission README. **`crates/rush-core/src` did not change upstream**, so W1 stands.
+
+| Upstream change | Consequence for the Arena |
+|---|---|
+| MagicBlock core 2.0: a delegated account without a fee payer commits at most **10 times**; Fall Rush now commits markets / drop queue through the validator's `magic_fee_vault`, paid by the delegated DropQueue PDA (`commit_econ a=1`, `magic::commit_with_fee_vault`, keeper `topup.ts`, `policy.COMMIT_CAP`) | The Arena's long-lived committed accounts (markets, drop queue, ArenaVault) **must** use the fee-vault path + top-up (W4, W3c, W9). `commit_round` (per-match `Match`, ≤ 5 commits) is safe. W3's gated mode commits nothing per beat ✅ |
+| Program harden #12: aborted matches never tick; Completed sticky; `submit_input` skips consumed ticks; `round_phase` refreshed at `start_sim` / `start_final`; Qualify refunds when a match ends early | Inherited by the merge; W3 builds gated mode on top. `Arena` / `InputBuf` layouts unchanged, so `program-gated.md` v1 stays valid |
+| WASM `rc_hazards` + the live board (`web/app/src/lib/board.ts`, `/live`, `/replay`) | W6's 2D fallback reuses it (doc 18 Phase 4) |
+| `packages/chain` `rollup.ts`: 150 ms World polling (the subscription delivered ~1.2 complete ticks/s, gaps to 2.7 s) | W2 reads the chain World by polling / `rollup.ts`, not the subscription |
+| Keeper: `policy.ts`, RPC timeouts, `ensureFinal`, `CRANK_GATE` (default off), `FULL_MIN_HUMANS` (default 0) | W4 reuses them; all-agent matches (0 humans) are allowed; `CRANK_GATE` stays off for gated arenas (G-6 skips the real-time gate) |
+
+Verification after the merge: `scripts/p1-check.sh` OK (86 tests, 10/10 vector files native and WASM); program tests
+and the sBPF build: see `docs/proof/A1-intents.md` §8. Plan: `docs/arena/18-PHASE-PLAN.md`.

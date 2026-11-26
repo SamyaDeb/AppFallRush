@@ -1,6 +1,8 @@
 # 14: Implementation plan
 
 > **⚠ Updated by [17-FULLCHAIN-UPDATE](17-FULLCHAIN-UPDATE.md) (OC-60, 25 Nov): all 4 rounds are now computed on-chain, and intents are inputs beside the World (not in `BotState`). Where this doc disagrees with doc 17, doc 17 wins.**
+>
+> **⚠ Order and gates: see [18-PHASE-PLAN](18-PHASE-PLAN.md) (2026-11-26), which replaces the milestone table in §3. The workstreams (§2), kill switches (§4) and prompts (§5) still apply.**
 
 
 ## 0. Time reality
