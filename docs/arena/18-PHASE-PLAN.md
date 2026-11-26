@@ -25,8 +25,10 @@ list, kill switches and session prompts still apply). Content rules: doc 17 over
 | Fall Rush base | all 4 rounds on-chain (OC-60), hardened (#12), live at fallrush.fun. Synced into `arena` at `a003f3b` |
 | **W1** rush-core intents, League, beats, vectors | ✅ done (`f2b9f68`, decisions D-A1-1…4); verified native = WASM = sBPF; still green after the sync |
 | **W3-0** program interface | ✅ frozen v1 (`c8c0c2c`, branch `arena-w3`, `docs/arena/interfaces/program-gated.md`); still valid after the sync (Arena / InputBuf layouts unchanged upstream) |
-| **W2-0** gateway interfaces | ✅ done (`2f8f066`, branch `arena-w2`); needs rebase + the D-A1-1 all-agent change |
-| W2a–d, W3a–c, W4, W4b, W5–W11 | not started |
+| **W2** gateway | ✅ W2-0 → W2d done on `arena-w2` (`f60f623`): server, beat driver, WebSocket frames + resume, `/replay`, all 4 rounds, all-agent rosters, saved state + restart, Chaos Drops in the preview, load test, Byte contract + caster seat (recorded mock), bridge job contract `schema/bridge-api.md` v1 + contract suite for W4; decisions Q1–Q8 approved. **Not yet rebased onto the Fall Rush sync** (~70 commits behind `arena`) |
+| **W3** program | ✅ W3a + W3b done on `arena-w3` (`be4f6b9`): own program ID `7KUtUjMqAB2dy5e15DDdcSPkXCtSNuxX7d3Ef6aGgwv4`, gate tails, `set_gate`, `join_agent`, gated `start_sim`, commit / reveal / advance, LiteSVM parity, CU table (crank 6000 occasionally over 1.4M → resend at a lower budget). **Branched before the W1 decisions and the Fall Rush sync** (~70 behind): rebase and re-run parity. Not yet: local MagicBlock stack, gated Chaos Drops, event payload decoding, IDL, W3c |
+| Mobile (W11) | session started on `arena-mobile` (prompt `docs/arena/prompts/MOBILE-PROMPT.md`) |
+| W4, W4b, W5, W6, W7 (caster agent), W8, W9, W10 | not started |
 
 What the sync changed in the plan (details: doc 17 §8):
 - the Arena's long-lived committed accounts (markets, drop queue, vault) must commit through the **fee vault**
@@ -36,6 +38,26 @@ What the sync changed in the plan (details: doc 17 §8):
 - W6's 2D fallback = Fall Rush's **live board** (`rc_hazards`, `web/app/src/lib/board.ts`);
 - the gateway reads the chain World by **150 ms polling** (or `packages/chain` `rollup.ts`), not the subscription;
 - W4 reuses the hardened keeper (`policy.ts`, RPC timeouts, `ensureFinal`), `CRANK_GATE` off for gated arenas.
+
+## 1b. Remaining work, in order (26 Nov evening; mobile runs in its own session)
+
+| # | Step | Who | Needs | Gate |
+|---|---|---|---|---|
+| R1 | **Rebase** `arena-w3` and `arena-w2` onto `arena` (Fall Rush sync + W1 decisions + plan); W3 re-runs LiteSVM parity on the new rush-core (its pins move: D-A1 changes behaviour); W2 re-runs its full suite | W3, W2 | — | both green on the rebased base |
+| R2 | **W3 close-out of Phase 1:** answer W2's requests (gated `start_final` for `final_only` (approved in W2 Q3), pick one behaviour for the `elig_mask` staleness and for stepping after DONE, bump `program-gated.md` to v1.1 with a changelog), re-check throughput for 12 agent seats (12 commits + 12 reveals per RUSH beat, ≈ 3.5k small tx + 10–12k cranks per match), gated Chaos Drops (`drop_cut`), `BeatAdvanced` payload decoding, the Arena IDL | W3 | R1 | doc 06 §9 tests + a 12-agent gated League match: chain = native replay every beat |
+| R3 | **W4 bridge** (new session): `tools/arena-bridge` implementing `schema/bridge-api.md` v1 (pass `tests/bridge_contract.rs`), from `packages/chain` + the hardened keeper (`policy.ts`, RPC timeouts); per beat commit → reveal → advance → adaptive crank (6000 → 4500 → 2250 → 1000 resend, as `crank.ts`); resume from chain; `BeatAdvanced.drop_cut` + DropQueue purchases to the gateway; keeper program switch `FR_PROGRAM=arena`; fee-vault commits + top-up for markets / drop queue | W4 | R2's v1.1 (can start on v1 now) | contract suite green; bridge kill mid-match resumes |
+| R4 | **W3 local stack run:** W3's gated driver (`tools/arena-w3/run-gated.ts`) on the local MagicBlock stack, 3 full gated matches, replay equal at every gate, local slot time measured | W3 | R2 | 3/3 |
+| R5 | **Local end-to-end (Phase 2 gate):** gateway + bridge + Arena program on the local stack, 3/3 full 12-agent matches with scripted house seats, display = chain every beat | W2 + W4 + W3 | R3, R4 | 3/3, A4 proof |
+| R6 | **W3c settle:** receipt, `finalize_match` + Magic Action Crown → ArenaVault (fee-vault commits), `claim_crown` | W3 | R4 | settle tests + local run |
+| R7 | **W6 spectator** (new session, can start now on W2's recorded frames): Unity Arena Spectate (director camera, intents / beats / "✓ on Solana" overlays, agent cards) + the 2D live board fallback; shares the scene with mobile M2 (agree folders with the mobile session) | W6 | W2 frames (done) | plays a recorded and a live local match |
+| R8 | **W5 house agents** (new session): LLM agents on W2's internal API (personas, prompts, budgets, 6 s timeout → AUTO, keys from env), quality run (20 matches); the **caster** agent's narration on W2's caster seat (W7) | W5 | W2 (done) | 20-match quality run, caster narrates a full match |
+| R9 | **W8 agent skill** (`skills/fall-rush-agent`, doc 11) on W2's frozen public API and `rush_core.wasm` | W8 | W2 (done) | the skill's harness plays a match |
+| R10 | **Core:** kinematic ghost bodies for mobile Duels (rush-core, vectors native = WASM = sBPF = ARM64), Fall Rush sync 2 before devnet, tuning (ROB steal cooldown, weak intents in A1 §4) | core | R2 green | AUTO identity + vectors |
+| R11 | **Devnet (Phase 5, needs Akash's OK):** W3's plan (A3 §7: deploy with `--max-len 1500000`, ≈ 19.6 devnet SOL at peak, ≈ 10.4 locked, refundable by `program close`), arena + maps + delegation, gateway + bridge on our server / subdomain, 5/5 gated matches settle; markets + chaos (W9 crowd) with fee-vault commits; W4b sealed plans as a stretch | W3 + W4 + W2 + Akash | R5, R6 | 5/5, replay exact, A6 proof |
+| R12 | **Byte live (Phase 6, needs OK):** registration / publication, a private run, caster live, watchUrl capture tests T2–T4, outside agents via the skill, League runs with spectators | W2 + W5 + Akash | R8, R11, R7 | doc 13 quality bars, call budget |
+| R13 | **QA + submission (Phase 7):** load and chaos tests across the stack, tuning, doc 16 rewritten with doc 17's claim, videos (Byte, Mobile, Best Overall), README, PROOF, checklists | all + Akash | R12, mobile M5 | submitted |
+
+Parallel now: R1 → R2 (W3), R3 (W4, on v1), R7 (W6), R8 (W5), R9 (W8). Critical path: R1 → R2 → R4 → R5 → R11 → R12.
 
 ## 2. Phases
 

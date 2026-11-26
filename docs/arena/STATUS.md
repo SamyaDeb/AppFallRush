@@ -19,8 +19,9 @@
 - **Phase plan:** `docs/arena/18-PHASE-PLAN.md` (phases, gates, timeline, ownership, sync rule).
 
 ## Next
-- **Phase 1** (doc 18): W3a/W3b gated program core (session `arena-w3`, rebase onto `arena`); W2 rebase + all-agent
-  rosters + 150 ms polling + W2a (session `arena-w2`). W6 may start on recorded frames.
+- **Remaining plan R1–R13** in doc 18 §1b. Now: R1 rebase W2 + W3 onto `arena`; R2 W3 close-out (v1.1 interface);
+  start new sessions for W4 bridge (R3), W6 spectator (R7), W5 house agents + caster (R8), W8 skill (R9).
+- W2 done through W2d (`arena-w2`); W3a + W3b done (`arena-w3`, program ID `7KUt…gwv4`); mobile in its own session.
 - Kill-switch check for gated mode: 28 Nov 06:00 IST.
 - **Mobile track** (doc 18): native Unity Android (D-M1 decided 26 Nov): the full game on the phone + Watch, Bet,
   Chaos, Ghost Duels; M0 setup + kill tests 27 Nov. Waiting on: the test phone, OK to install the Android toolchain.
