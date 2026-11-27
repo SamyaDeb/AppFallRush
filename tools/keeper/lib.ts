@@ -28,13 +28,16 @@ const loadKp = (p: string) => Keypair.fromSecretKey(Uint8Array.from(JSON.parse(r
 export const wallet = NET === "devnet"
   ? loadKp(process.env.GAME_AUTHORITY_KEYPAIR || join(homedir(), ".config/fall-rush/devnet-game-authority.json"))
   : loadKp(join(homedir(), ".config/solana/id.json"));
-export const PROGRAM_ID = new PublicKey("4yehffTS5zxw9vqHpmiAgxoqqUDBVgrCTyH5eyL4Dsk4");
+/** Program switch (A3 §7 step 2, shared with W4): FR_PROGRAM=arena → the Arena program (gated mode, its own id and IDL,
+ * keys in tools/keeper/.keys prefixed "arena-"); unset = the live program, unchanged. */
+export const FR_PROGRAM = process.env.FR_PROGRAM === "arena" ? "arena" : "live";
+export const PROGRAM_ID = new PublicKey(FR_PROGRAM === "arena" ? "7KUtUjMqAB2dy5e15DDdcSPkXCtSNuxX7d3Ef6aGgwv4" : "4yehffTS5zxw9vqHpmiAgxoqqUDBVgrCTyH5eyL4Dsk4");
 export const MAGIC_PROGRAM = new PublicKey("Magic11111111111111111111111111111111111111");
 export const MAGIC_CONTEXT = new PublicKey("MagicContext1111111111111111111111111111111");
 export const N = 12;
 export const MAP_STEMS = ["BlockPartyDash", "GooTower", "StarScramble", "CrumbleShelf", "Lobby"]; // Arena::maps order (deal ids 0..3, lobby)
 
-const idl = JSON.parse(readFileSync(join(ROOT, "programs/target/idl/fall_rush.json"), "utf8"));
+const idl = JSON.parse(readFileSync(join(ROOT, FR_PROGRAM === "arena" ? "docs/arena/interfaces/fall_rush_arena.json" : "programs/target/idl/fall_rush.json"), "utf8"));
 const mk = (c: Connection) => new Program(idl, new AnchorProvider(c, new Wallet(wallet), { commitment: "confirmed", skipPreflight: true } as any));
 export const pb = mk(base);
 export const pe = mk(er);
@@ -43,7 +46,7 @@ export const KEYS = join(ROOT, "tools/keeper/.keys");
 mkdirSync(KEYS, { recursive: true });
 /** Persistent keypair in tools/keeper/.keys (gitignored). Secret keys are never printed. */
 export function key(name: string): Keypair {
-  const p = join(KEYS, `${NET}-${name}.json`);
+  const p = join(KEYS, `${FR_PROGRAM === "arena" ? "arena-" : ""}${NET}-${name}.json`);
   if (existsSync(p)) return Keypair.fromSecretKey(Uint8Array.from(JSON.parse(readFileSync(p, "utf8"))));
   const k = Keypair.generate();
   writeFileSync(p, JSON.stringify(Array.from(k.secretKey)), { mode: 0o600 });
