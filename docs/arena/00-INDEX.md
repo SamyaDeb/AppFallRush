@@ -63,7 +63,8 @@ The docs are written against the Fall Rush codebase as of 25 Nov 2026 (commit `3
 | 15 | [Risks and decisions](15-RISKS-DECISIONS.md) | Decision log (AR-xx), risk register |
 | 16 | [Submission](16-SUBMISSION.md) | Videos, README layout, claims, metrics, checklists for each track |
 | 17 | [**Fullchain update (OC-60)**](17-FULLCHAIN-UPDATE.md) | **All 4 rounds on-chain; revised intent design; W1 progress; Fall Rush syncs (§8). Read this right after 00.** |
-| 18 | [**Phase plan**](18-PHASE-PLAN.md) | **Current phase-wise order, gates, timeline, session ownership, the Fall Rush sync rule** |
+| 18 | [**Phase plan**](18-PHASE-PLAN.md) | Ground rules, ownership, the Fall Rush sync rule (its order and timeline are replaced by doc 19) |
+| 19 | [**Remaining plan**](19-REMAINING-PLAN.md) | **Current: remaining work phase by phase (A–I) from the merged base, gates, Akash's list** |
 
 **Reading order for a new Claude session:** 00, then **17**, then **18**, then 01, 02, then your workstream doc, then 14 (your prompt), then 15.
 

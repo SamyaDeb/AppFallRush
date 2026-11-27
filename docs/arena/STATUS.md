@@ -1,6 +1,11 @@
 # Arena status (update every 4 h)
 
-**Updated:** 2026-11-26 · **Phase:** 0 done → 1 (doc 18) · **Health:** green (local only, nothing pushed or deployed)
+**Updated:** 2026-11-28 · **Phase:** all branches merged into `arena`; next = doc 19 Phase A · **Health:** local only, nothing pushed or deployed
+
+> **2026-11-28 merge:** `cp/r5` (with `arena-cp`), `cp/d2-bridge`, `cp/e-settle`, `w5/gateway-requests`, `arena-w5`,
+> `arena-w6`, `arena-mobile` merged into `arena` (pre-merge tip: `backup/arena-pre-merge-20261128`). The sections below
+> are each branch's own status, kept side by side by the merge; doc 19 Phase A step 4 rewrites them into one.
+> **Remaining work, phase by phase: [`19-REMAINING-PLAN.md`](19-REMAINING-PLAN.md).**
 
 ## Done
 - **W1 build confirmed on this machine** (M2 Air 8 GB): `cargo test -p rush-core --release` 76 + 2 ignored → now
