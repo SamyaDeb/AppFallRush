@@ -117,9 +117,9 @@ test("settlement from chain results over the mirrored Match: real windows (Quali
     assert.equal(market(emu, 5, 4).status, MSTATUS.PAID, "empty Qualify(3) closed");
     assert.ok(emu.get(cr.body.match)!.data[295] & 1, "receipt WRITTEN");
     // order: every settle, then the receipt, then finalize_match (the Match leaves the rollup only with markets paid)
-    const seq = emu.landedIx.filter((x) => !x.err).flatMap((x) => x.names).filter((n) => ["econ:8", "econ:10", "finalize_match", "p6:16", "topup"].includes(n));
-    assert.equal(seq.indexOf("finalize_match"), seq.lastIndexOf("econ:8") + 2, JSON.stringify(seq));
-    assert.equal(seq[seq.indexOf("finalize_match") - 1], "econ:10");
+    const seq = emu.landedIx.filter((x) => !x.err).flatMap((x) => x.names).filter((n) => ["econ:8", "econ:10", "finalize_match_action", "p6:16", "topup"].includes(n));
+    assert.equal(seq.indexOf("finalize_match_action"), seq.lastIndexOf("econ:8") + 2, JSON.stringify(seq));
+    assert.equal(seq[seq.indexOf("finalize_match_action") - 1], "econ:10");
     const ev = st.pusher.sent.find((e) => e.kind === "EconCommitted")!;
     assert.equal((ev.txs as string[]).length, 6, "5 Markets + DropQueue, one per transaction");
     assert.ok(String(ev.topup).length > 40, "topped up first");
@@ -154,7 +154,7 @@ test("abort: every stake refunded in full before finalize (label aborted), no Cr
     assert.deepEqual([emu.econ.balance(alice.publicKey), emu.econ.balance(bob.publicKey)], [R(100), R(100)], "every stake back");
     for (const k of [0, 2]) assert.deepEqual([market(emu, 5, k).label, market(emu, 5, k).refund, market(emu, 5, k).status], [LABEL.ABORTED, 1, MSTATUS.PAID]);
     const seq = emu.landedIx.filter((x) => !x.err).flatMap((x) => x.names);
-    assert.ok(seq.lastIndexOf("econ:8") < seq.indexOf("finalize_match"), "settled before finalize");
+    assert.ok(seq.lastIndexOf("econ:8") < seq.indexOf("finalize_match_action"), "settled before finalize");
     assert.ok(!kinds(st).includes("Settled") && kinds(st).includes("Aborted") && kinds(st).includes("MarketsSettled"));
     await until(() => kinds(st).includes("EconCommitted"), 10_000, "EconCommitted");
     assert.equal((await c.create({ agent_mask: 1 })).status, 200, "the arena is leased again (its markets reopen for the next match)");
@@ -188,7 +188,7 @@ test("early end (harden #12): champion crowned in round 1 → Qualify(2) / Quali
   } finally { await st.stop(); }
 });
 
-test("Chaos Drop (final_only, the Final RUSH, on_sale) bought while beat b runs: DropBought pushed, cut at advance(b+1), in the World at beat b+1's first tick", async () => {
+test("Chaos Drop (final_only, the Final RUSH, on_sale) bought while beat b runs: DropBought pushed, announced at advance(b+1), cut at advance(b+2) (CP-07 one-beat lag), in the World at beat b+2's first tick", async () => {
   const st = await startEmulated({ dataDir: tmp(), token: TOKEN, emu: fast, arenaIds: [5], version: "1.2", walSync: false });
   try {
     const emu = st.emu!, c = new Client(st.url), f = loadFixture();
@@ -217,9 +217,12 @@ test("Chaos Drop (final_only, the Final RUSH, on_sale) bought while beat b runs:
     assert.deepEqual([db.index, db.kind_id, db.by], [0, 2, fan.publicKey.toBase58()]);
     assert.equal(emu.econ.dropLog.length, 0, "not in the World during beat 5");
     await playBeat(c, arena, m, 6, 0b111);
+    assert.equal(emu.econ.dropLog.length, 0, "announced at advance(6) (drop_next), not yet in the World");
+    assert.equal((await c.world(m)).body.drop_next, 1);
+    await playBeat(c, arena, m, 7, 0b111);
     const adv = st.pusher.sent.filter((e) => e.kind === "BeatAdvanced");
-    assert.deepEqual([adv.find((e) => e.beat === 5)!.drop_cut, adv.find((e) => e.beat === 6)!.drop_cut], [0, 1]);
-    assert.deepEqual(emu.econ.dropLog.map((d) => [d.index, d.kind, d.beat, d.tick, d.trigger]), [[0, 2, 6, f.startTicks[6], f.startTicks[6] + 24]], "beat 6's first tick, 23-tick telegraph");
+    assert.deepEqual([5, 6, 7].map((b) => adv.find((e) => e.beat === b)!.drop_cut), [0, 0, 1]);
+    assert.deepEqual(emu.econ.dropLog.map((d) => [d.index, d.kind, d.beat, d.tick, d.trigger]), [[0, 2, 7, f.startTicks[7], f.startTicks[7] + 24]], "beat 7's first tick, 23-tick telegraph");
     assert.equal((await c.world(m)).body.drops, "02");
     assert.equal(st.pusher.sent.filter((e) => e.kind === "DropBought").length, 1, "reported once");
   } finally { await st.stop(); }
@@ -242,7 +245,7 @@ async function manualArena(o: { version?: "1.1" | "1.2" } = {}) {
   await ok([x.requestDeal(auth.publicKey, m, Keypair.generate().publicKey)]);
   await until(() => { emu.transport()("getSlot", []); return emu.get(m)!.data[MATCH.STATUS] === 2; }, 5_000, "dealt");
   await ok([x.setGate(auth.publicKey, keys, 1, 1)]); // a 1-slot decision window: the deadline passes at once
-  await ok([x.joinAgent(auth.publicKey, keys, 0, Keypair.generate().publicKey, Keypair.generate().publicKey, m)]);
+  await ok([x.joinAgent(auth.publicKey, keys, 0, Keypair.generate().publicKey, Keypair.generate().publicKey, m, Buffer.from("seat-0"))]); // W3c: a claim key needs a callsign
   await ok([cuLimit(1_400_000), x.startFinal(auth.publicKey, keys, m, [0, 1, 3])]); // final_only: finalists 0, 1, 3
   let nonce = 0;
   /** advance + crank beats until the World is in the Final's RUSH (the script: after beat 2); returns the next beat */
@@ -266,7 +269,12 @@ test("a drop that made the cut cannot be skipped: a crank without the DropQueue 
   await ok([e.buyDrop(fan.publicKey, fan.publicKey, keys, 1)], [fan]);
   await new Promise((r) => setTimeout(r, 60));
   await ok([x.advanceBeat(auth.publicKey, keys, beat)]);
-  assert.equal(emu.get(keys.arena)!.data[ARENA.DROP_CUT], 1, "cut at advance");
+  assert.deepEqual([emu.get(keys.arena)!.data[ARENA.DROP_CUT], emu.get(keys.arena)!.data[ARENA.DROP_NEXT]], [0, 1], "CP-07: announced at this advance");
+  let n2 = 0;
+  while (emu.get(keys.arena)!.data[ARENA.GATE_REACHED] !== 1) await ok([cuLimit(1_400_000), x.crank(keys, m, 5000 - (n2++ % 500))]);
+  await new Promise((r) => setTimeout(r, 60));
+  await ok([x.advanceBeat(auth.publicKey, keys, beat + 1)]);
+  assert.equal(emu.get(keys.arena)!.data[ARENA.DROP_CUT], 1, "cut at the next advance");
   const w = () => emu.get(keys.world)!.data;
   const tick0 = w().readUInt32LE(WORLD.TICK);
   const without = x.crank(keys, m, 6000); without.keys.pop();
@@ -276,7 +284,7 @@ test("a drop that made the cut cannot be skipped: a crank without the DropQueue 
   await ok([cuLimit(1_400_000), other]);
   assert.deepEqual([w()[WORLD.LAST_CODE], w().readUInt32LE(WORLD.TICK), emu.econ.dropLog.length], [3, tick0, 0], "a Market in its place: same");
   await ok([cuLimit(1_400_000), x.crank(keys, m, 6000)]);
-  assert.deepEqual(emu.econ.dropLog.map((d) => [d.index, d.kind, d.beat, d.tick]), [[0, 1, beat, tick0]]);
+  assert.deepEqual(emu.econ.dropLog.map((d) => [d.index, d.kind, d.beat, d.tick]), [[0, 1, beat + 1, tick0]]);
   assert.ok(w().readUInt32LE(WORLD.TICK) > tick0);
   assert.equal(decodeDropQueue(emu.get(keys.drops)!.data).count, 1);
 });
@@ -340,7 +348,7 @@ test("emulator write_receipt: map keys (BadMap), the World's arena (BadArenaStat
   emu.econ.fundChips(fan.publicKey, R(100));
   await toRush();
   await ok([e.buyDrop(fan.publicKey, fan.publicKey, keys, 1)], [fan]);
-  emu.get(m)!.data[MATCH.STATUS] = 5; emu.get(m)!.data[MATCH.CHAMPION] = 0; // Completed (the director's result)
+  emu.get(m)!.data[MATCH.STATUS] = 5; emu.get(m)!.data[MATCH.CHAMPION] = 2; // Completed; champion slot 2 = a bot seat (slot 0 is the agent)
   for (let k = 0; k < 5; k++) await ok([e.settle(auth.publicKey, keys, k, m, [])]);
   const bad = e.writeReceipt(auth.publicKey, keys, m); bad.keys[1 + 4 + 5] = { pubkey: Keypair.generate().publicKey, isSigner: false, isWritable: false };
   assert.equal((await send(emu, [bad], [auth])).code, 6021);

@@ -1,0 +1,17 @@
+# bridge_contract.rs at cp/c-gateway 442c147 against cp/d2-bridge (--emulator, v1.2 + W3c), bash tools/arena-bridge/scripts/contract.sh
+test a_wrong_token_fails_loudly ... ok
+test beats_over_http_with_a_lost_advance_response_stay_verified ... FAILED
+test contract_program_rules_and_error_mapping ... ok
+test contract_v1_2_concurrent_seat_jobs_and_commit_mismatch ... ok
+test contract_v1_2_world_fields_final_alive_and_abort ... ok
+test error_mapping_round_trip ... ok
+test full_match_through_the_http_bridge_with_pushed_events ... FAILED
+test full_match_verified_from_the_rollup_rpc ... ok
+test no_account_subscription_in_the_gateway ... ok
+test retries_after_a_lost_response_are_idempotent ... ok
+test rpc_layout_round_trip ... ok
+test the_world_is_polled_every_150_ms ... ok
+thread 'beats_over_http_with_a_lost_advance_response_stay_verified' (9605863) panicked at tests/bridge_contract.rs:345:9:
+{"detail":{"beat":0,"chain":"e6c8e52f80418100","intents_differ":false,"preview":"a36392eb03dcca4e","tick":120},"level":"alert","what":"P0_chain_mismatch","world":"w-03af24d5a23f8ed0"}
+thread 'full_match_through_the_http_bridge_with_pushed_events' (9606460) panicked at tests/bridge_contract.rs:291:13:
+test result: FAILED. 10 passed; 2 failed; 0 ignored; 0 measured; 0 filtered out; finished in 30.51s

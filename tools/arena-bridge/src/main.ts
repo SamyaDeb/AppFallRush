@@ -14,8 +14,9 @@ const stack = emulated
   ? await startEmulated({
       token: process.env.ARENA_BRIDGE_TOKEN ?? "", port: Number(process.env.ARENA_BRIDGE_PORT ?? 8791),
       dataDir: process.env.ARENA_BRIDGE_DATA ?? mkdtempSync(join(tmpdir(), "arena-bridge-")), gateway: process.env.ARENA_GATEWAY_URL ?? null,
-      version: (process.env.ARENA_PROGRAM_VERSION as "1.1" | "1.2") ?? "1.1", quiet: process.env.QUIET === "1",
+      version: (process.env.ARENA_PROGRAM_VERSION as "1.1" | "1.2") ?? "1.2", quiet: process.env.QUIET === "1",
       // a larger pool than the local stack's 2: the contract suite runs its tests back to back
+      cfg: { w3c: process.env.ARENA_JOIN_LEGACY !== "1" },
       arenaIds: Array.from({ length: Number(process.env.EMU_ARENAS ?? 8) }, (_, i) => 5 + i),
     })
   : await startFromEnv();

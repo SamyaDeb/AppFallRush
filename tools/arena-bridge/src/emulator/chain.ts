@@ -10,7 +10,7 @@
 import { PublicKey, Transaction } from "@solana/web3.js";
 import bs58 from "bs58";
 import { createHash } from "node:crypto";
-import { ARENA, ARENA_STATUS, DIRECTOR, INPUT, MATCH, N, WORLD } from "../layout.ts";
+import { ARENA, ARENA_STATUS, DIRECTOR, INPUT, MATCH, N, WORLD, XFLAG } from "../layout.ts";
 import { ARENA_PROGRAM_ID, COMPUTE_BUDGET, DELEGATION_PROGRAM, IX_BY_DISC, Pdas, commitment, disc, type IxName, type ProgramVersion } from "../ix.ts";
 import { EPHEMERAL_SPL_TOKEN } from "../markets.ts";
 import { EconEmu, SLOT, SLOTS_OFF } from "./econ.ts";
@@ -39,6 +39,10 @@ export interface EmuFaults {
   heavy: Map<number, number>;
   /** cranks that land fine but make no progress (a validator that stalls) */
   stall: boolean;
+  /** finalize_match_action's Magic Action does not mint the vault Crown (the mint_rewards retry must) */
+  actionMintFails: boolean;
+  /** the Magic Action's mint lands this long after the Match is back on Solana (a slow action) */
+  actionMintDelayMs: number;
   /** the next N landed transactions' statuses stay invisible for `statusLagMs` (an RPC node lagging behind) */
   lagNext: number;
   statusLagMs: number;
@@ -68,14 +72,14 @@ export interface EmuOpts {
 
 interface Acc { owner: string; data: Buffer }
 interface TxRec { slot: number; err: unknown; cu: number; logs: string[]; visibleAt: number }
-interface MatchEmu { vrfAt: number; seed: Buffer; beat: number; undelegateAt: number }
+interface MatchEmu { vrfAt: number; seed: Buffer; beat: number; undelegateAt: number; actionMint?: boolean }
 
 export class Emulator {
   readonly o: EmuOpts;
   readonly pdas = new Pdas(ARENA_PROGRAM_ID);
   readonly accounts = new Map<string, Acc>();
   readonly txs = new Map<string, TxRec>();
-  readonly faults: EmuFaults = { rate429: 0, timeouts: 0, dropSends: 0, heavy: new Map(), stall: false, lagNext: 0, statusLagMs: 0, failIx: new Map(), failMethods: new Map() };
+  readonly faults: EmuFaults = { rate429: 0, timeouts: 0, dropSends: 0, heavy: new Map(), stall: false, actionMintFails: false, actionMintDelayMs: 0, lagNext: 0, statusLagMs: 0, failIx: new Map(), failMethods: new Map() };
   readonly counts = new Map<string, number>();
   /** instruction name → landed ok count */
   readonly applied = new Map<string, number>();
@@ -91,7 +95,8 @@ export class Emulator {
   readonly econ: EconEmu;
 
   constructor(o: Partial<EmuOpts> & { authority: PublicKey }) {
-    this.o = { slotMs: 50, vrfMs: 300, ticksPerCrank: 8, rushFrom: 2, version: "1.1", fixture: o.fixture ?? loadFixture(), champion: 3, undelegateMs: 200, w3c: false, econ: true, ...o };
+    this.o = { slotMs: 50, vrfMs: 300, ticksPerCrank: 8, rushFrom: 2, version: "1.2", fixture: o.fixture ?? loadFixture(), champion: 3, undelegateMs: 200, w3c: true, econ: true, ...o };
+    this.lamports.set(this.pdas.treasury().toBase58(), 1_000_000_000); // the treasury pays Crown assets (≥ 10M lamports)
     this.econ = new EconEmu({ pdas: this.pdas, get: (k) => this.get(k), put: (k, d, owner) => this.put(k, d, owner), lamports: this.lamports });
     this.econ.beats = this.o.fixture.worlds.length - 1;
     this.econ.champion = this.o.champion;
@@ -178,7 +183,16 @@ export class Emulator {
       const acc = this.get(mk);
       if (!acc) continue;
       if (me.vrfAt && now >= me.vrfAt && acc.data[MATCH.STATUS] === 1) { acc.data[MATCH.STATUS] = 2; me.seed.copy(acc.data, MATCH.VRF_SEED); me.vrfAt = 0; }
-      if (me.undelegateAt && now >= me.undelegateAt) { acc.owner = ARENA_PROGRAM_ID.toBase58(); me.undelegateAt = 0; }
+      if (me.undelegateAt && now >= me.undelegateAt) {
+        acc.owner = ARENA_PROGRAM_ID.toBase58(); me.undelegateAt = 0;
+        // finalize_match_action's Magic Action (after the commit): item 13 when the receipt owes a vault Crown
+        // still_owed: the treasury must pay the asset (else the action skips the item)
+        if (me.actionMint) {
+          me.actionMint = false;
+          const mint = () => { if (this.econ.treasuryOk()) this.econ.mintCrown(acc.data, this.pdas.crown(new PublicKey(mk)), "action"); };
+          if (this.faults.actionMintDelayMs) setTimeout(mint, this.faults.actionMintDelayMs).unref?.(); else mint();
+        }
+      }
     }
   }
 
@@ -263,7 +277,7 @@ export class Emulator {
         const id = d.subarray(0, 16), m = this.pdas.match(id);
         if (!k[0].s) return E(6000);
         if (k[2].key !== m.toBase58() || this.get(m)) return { err: "AccountAlreadyInUse", cu: 10_000 };
-        const data = Buffer.alloc(1_200);
+        const data = Buffer.alloc(MATCH.LEN);
         Buffer.from(id).copy(data, MATCH.MATCH_ID);
         data[MATCH.PLAYER_COUNT] = d[48]; data[MATCH.CHAMPION] = 255;
         for (let i = 0; i < d[48] && i < 20; i++) data[SLOTS_OFF + 4 * i] = SLOT.ALIVE; // create_match: every slot ALIVE
@@ -330,7 +344,11 @@ export class Emulator {
           const okChars = [...cs.subarray(0, len)].every((x) => /[A-Za-z0-9_-]/.test(String.fromCharCode(x)));
           const padded = cs.subarray(len).every((x) => x === 0);
           if (!okChars || !padded || (len === 0 && wallet.some((x) => x !== 0))) return E(6113);
-          if (k[5].key !== new PublicKey(a.data.subarray(ARENA.MATCH_ACCOUNT, ARENA.MATCH_ACCOUNT + 32)).toBase58()) return E(6113);
+          // as the program: a read-only Match fails Anchor's `mut` constraint (ConstraintMut 2000), another Match
+          // BadArenaState, a Match past Dealt InvalidStatus
+          if (!k[5].w) return E(2000);
+          if (k[5].key !== new PublicKey(a.data.subarray(ARENA.MATCH_ACCOUNT, ARENA.MATCH_ACCOUNT + 32)).toBase58()) return E(6025);
+          const mm = acc(5); if (!mm || mm.data[MATCH.STATUS] > 2) return E(6002); // Created / Dealing / Dealt
         }
         const taken = (a.data.readUInt16LE(ARENA.AGENT_MASK) | a.data.readUInt16LE(ARENA.HUMAN_MASK)) >> slot & 1;
         if (taken) return E(6102);
@@ -340,6 +358,13 @@ export class Emulator {
         a.data.writeUInt16LE(a.data.readUInt16LE(ARENA.AGENT_MASK) | (1 << slot), ARENA.AGENT_MASK);
         const inp = acc(2)!; seat.copy(inp.data, INPUT.OWNER);
         if (this.o.version !== "1.1") inp.data.fill(0, INPUT.RING); // v1.2 P5
+        if (v12) {
+          // W3c: wallets[slot] = the claim key; id16 = sha256("fallrush-arena-agent-v1" ‖ callsign)[..16] into the receipt extension
+          Buffer.from(d.subarray(1, 33)).copy(a.data, ARENA.WALLETS + 32 * slot);
+          const cs = d.subarray(33, 65), mm = acc(5)!;
+          const id16 = cs.every((x) => x === 0) ? Buffer.alloc(16) : sha("fallrush-arena-agent-v1", Buffer.from(cs.subarray(0, cs.indexOf(0) < 0 ? 32 : cs.indexOf(0)))).subarray(0, 16);
+          id16.copy(mm.data, MATCH.EXT + 36 + 16 * slot);
+        }
         return ok(8_000);
       }
       case "start_sim":
@@ -348,6 +373,13 @@ export class Emulator {
         if (!authOk(a.data)) return E(6000);
         if (a.data[ARENA.STATUS] !== ARENA_STATUS.LOBBY || a.data[ARENA.GATE_MODE] !== 1) return E(6025);
         if (m.data[MATCH.STATUS] !== 2) return E(6002);
+        if (this.o.w3c) {
+          // review M2 (require_econ, before the agent check as the program): remaining drop_queue, market_0 … market_4:
+          // this arena's PDAs, existing, program-owned, their `arena` field this arena; else BadDropQueue 6114
+          const arenaKey = new PublicKey(k[1].key), id = a.data[ARENA.ID];
+          const want = [this.pdas.drops(arenaKey), ...Array.from({ length: 5 }, (_, j) => this.pdas.market(id, j))].map((x) => x.toBase58());
+          if (k.length < 5 + 6 || want.some((x, j) => k[5 + j].key !== x || !this.get(x) || this.get(x)!.owner !== ARENA_PROGRAM_ID.toBase58() || !this.get(x)!.data.subarray(8 + (j === 0 ? 0 : 32), 8 + (j === 0 ? 0 : 32) + 32).equals(arenaKey.toBuffer()))) return E(6114);
+        }
         const agent = a.data.readUInt16LE(ARENA.AGENT_MASK);
         if (!agent) return E(6113);
         if (name === "start_final") {
@@ -365,6 +397,8 @@ export class Emulator {
         for (let s = 0; s < N; s++) { a.data[ARENA.CUR_INTENTS + 2 * s] = AUTO[0]; a.data[ARENA.CUR_INTENTS + 2 * s + 1] = AUTO[1]; }
         a.data.writeBigUInt64LE(BigInt(this.slot() + a.data.readUInt32LE(ARENA.WINDOW_SLOTS)), ARENA.DEADLINE_SLOT);
         m.data[MATCH.STATUS] = 3;
+        a.data[ARENA.DROP_NEXT] = 0; a.data[ARENA.DROP_CUT] = 0; // open_first_beat (CP-07)
+        if (this.o.w3c) m.data[MATCH.EXT + 2] |= XFLAG.GATED; // agent_mask / arena are written by on_receipt
         this.econ.onStart(k[1].key, a.data, w.data, m.data, name === "start_final" ? [...d.subarray(0, 3)] : null);
         return ok(300_000);
       }
@@ -435,6 +469,8 @@ export class Emulator {
       case "crank": {
         const a = acc(0), w = acc(1), m = acc(3); if (!a || !w || !m) return ok(10_833);
         if (a.data[ARENA.GATE_MODE] === 1 && (!k[0].w || (this.o.version === "1.2" && (!k[1].w || !k[2].w || !k[3].w)))) { w.data[WORLD.LAST_CODE] = 3; return ok(10_833); }
+        // review M1 (final program): the EventLog must be this arena's (["ev", arena]), else a BAD_ACCOUNTS no-op
+        if (this.o.version === "1.2" && k[2].key !== this.pdas.evlog(new PublicKey(k[0].key)).toBase58()) { w.data[WORLD.LAST_CODE] = 3; return ok(10_833); }
         // the program's order (gate.rs tick_inner_gated): arena not RUNNING → NOT_RUNNING (nothing written); then an
         // Aborted Match → NOT_RUNNING and (v1.2 P6) over = 2
         if (a.data[ARENA.STATUS] !== ARENA_STATUS.RUNNING) { w.data[WORLD.LAST_CODE] = 2; return ok(10_833); }
@@ -486,6 +522,7 @@ export class Emulator {
         const a = acc(1); if (!a) return E(6025);
         if (!authOk(a.data)) return E(6000);
         a.data[ARENA.STATUS] = ARENA_STATUS.ABORTED;
+        if (this.o.version === "1.2" && a.data[ARENA.GATE_MODE] === 1) a.data[ARENA.OVER] = 2; // final program: abort_arena sets over itself
         return ok(10_000);
       }
       case "finalize_match": {
@@ -493,9 +530,21 @@ export class Emulator {
         if (m.data[MATCH.STATUS] < 5) return E(6002);
         if (m.owner !== DELEGATION_PROGRAM.toBase58()) return E(6016);
         // P5 0.5 (MATCH_ECON) and W3c (a Completed GATED match): the receipt must be written first
-        const re = this.econ.finalizeErr(m.data, this.o.w3c && (m.data[MATCH.FLAGS] & 0x20) !== 0); if (re) return E(re);
+        const re = this.econ.finalizeErr(m.data, this.o.w3c && (m.data[MATCH.EXT + 2] & XFLAG.GATED) !== 0); if (re) return E(re);
         this.mx.get(k[2].key)!.undelegateAt = Date.now() + this.o.undelegateMs;
         return ok(60_000);
+      }
+      case "finalize_match_action": {
+        const m = acc(2); if (!m || !k[0].s) return E(6000);
+        if (m.data[MATCH.STATUS] < 5) return E(6002);
+        if (m.owner !== DELEGATION_PROGRAM.toBase58()) return E(6016);
+        if (k[3]?.key !== this.pdas.escrowAuth().toBase58()) return E(6000);
+        const re = this.econ.finalizeErr(m.data, this.o.w3c && (m.data[MATCH.EXT + 2] & XFLAG.GATED) !== 0); if (re) return E(re);
+        // the Magic Action mints item 13 (the vault Crown) as it undelegates; `actionMintFails` = it did not (retry path)
+        const me = this.mx.get(k[2].key)!;
+        me.undelegateAt = Date.now() + this.o.undelegateMs;
+        me.actionMint = !this.faults.actionMintFails;
+        return ok(140_000);
       }
       case "tick": return ok(10_000);
     }

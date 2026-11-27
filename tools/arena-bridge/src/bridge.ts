@@ -11,12 +11,12 @@ import { JobError, badRequest, named, parseTxErr, programError, transport, unkno
 import type { EventSink } from "./events.ts";
 import { ARENA_PROGRAM_ID, DELEGATION_PROGRAM, Pdas, ProgramIx, arenaKeys, commitment, cuLimit, type ArenaKeys, type ProgramVersion } from "./ix.ts";
 import { BUDGETS, CRANK_CU, Ladder } from "./ladder.ts";
-import { ARENA_STATUS, DIRECTOR, N, decodeArena, decodeMatch, dropKinds, maskBits, progressKey, ringRec, type ArenaView } from "./layout.ts";
+import { ARENA_STATUS, DIRECTOR, MATCH, N, RFLAG, XFLAG, decodeArena, decodeMatch, dropKinds, maskBits, progressKey, ringRec, type ArenaView } from "./layout.ts";
 import { Poller, type Snap } from "./poller.ts";
 import { Rpc, RpcError, withRetry } from "./rpc.ts";
 import type { SeatKeys } from "./seats.ts";
 import { Lane, Lanes, type Outcome } from "./sender.ts";
-import { b58, hexN, key32, sleep, type Logger } from "./util.ts";
+import { b58, hexN, key32, sleep, unb58, type Logger } from "./util.ts";
 import { InFlight, type Wal } from "./wal.ts";
 
 export interface BridgeConfig {
@@ -38,6 +38,13 @@ export interface BridgeConfig {
   vrfTimeoutMs: number;
   /** a create that failed and was not retried successfully within this long is aborted (lobby TTL, CP-05) */
   createTtlMs: number;
+  /** review M3: finalize_match_action attempts before the plain finalize_match fallback */
+  actionAttempts: number;
+  /** review M4: wait after the Match is back on Solana before the vault Crown retry (the action may still mint) */
+  crownWaitMs: number;
+  crownBackoffMaxMs: number;
+  /** review H2: alert when the treasury (it pays the Crown asset) holds less (lamports) */
+  treasuryMin: number;
   /** the W3c build (cp/e-settle): join_agent(slot, wallet, callsign) + the Match account. Off for v1.1 / v1.2-P. */
   w3c: boolean;
   /** `seed` in create is honoured (emulator / local only) */
@@ -53,8 +60,8 @@ export interface BridgeConfig {
 }
 
 export const CONFIG_DEFAULTS: Omit<BridgeConfig, "program" | "validator" | "vrfQueue"> = {
-  version: "1.1", arenaIds: [5], createHoldMs: 25_000, revealHoldMs: 1_500, lingerMs: 30, commitsPerTx: 5, revealsPerTx: 12,
-  crankGapMs: 12, pollMs: 150, stuckConfirm1000: 2, vrfTimeoutMs: 90_000, createTtlMs: 300_000, w3c: false, allowSeed: false,
+  version: "1.2", arenaIds: [5], createHoldMs: 25_000, revealHoldMs: 1_500, lingerMs: 30, commitsPerTx: 5, revealsPerTx: 12,
+  crankGapMs: 12, pollMs: 150, stuckConfirm1000: 2, vrfTimeoutMs: 90_000, createTtlMs: 300_000, actionAttempts: 3, crownWaitMs: 2_000, crownBackoffMaxMs: 30_000, treasuryMin: 10_000_000, w3c: true, allowSeed: false,
   markets: true, betHoldMs: 0, econCommit: true, topup: true,
 };
 
@@ -97,6 +104,8 @@ export interface MatchCtx {
   abortReason: string | null;
   abortedEmitted: boolean;
   abortTx: string | null;
+  actionFails: number;
+  crown: Promise<void> | null;
   seats: Map<number, { claimKey: Buffer | null; callsign: Buffer | null }>;
   /** Track F: DropQueue purchases already reported (DropBought), MarketsSettled pushed */
   dropsSeen: number;
@@ -222,7 +231,7 @@ export class Bridge {
     const c: MatchCtx = {
       m, mb: m.toBase58(), matchId, keys, agentMask: spec.agentMask, windowMs: spec.windowMs, finalAlive: spec.finalAlive, state, createKey, seed: null,
       poller: new Poller(this.d.er, this.d.lanes.crank.clock, { arena: keys.arena, world: keys.world, match: m, drops: keys.drops, inputs: keys.inputs }, this.cfg.pollMs),
-      coalescers: new Map(), info: new Map(), inflightCommits: new Map(), crank: null, gateEmitted: -1, settle: null, ttl: null, abortReason: null, abortedEmitted: false, abortTx: null, seats: new Map(), dropsSeen: 0, marketsSettledEmitted: false,
+      coalescers: new Map(), info: new Map(), inflightCommits: new Map(), crank: null, gateEmitted: -1, settle: null, ttl: null, abortReason: null, abortedEmitted: false, abortTx: null, seats: new Map(), actionFails: 0, crown: null, dropsSeen: 0, marketsSettledEmitted: false,
       stats: { batch: { batches: 0, txs: 0, singles: 0, settledLocally: 0, sizes: [] }, cranks: 0, ladderDrops: 0, lowestBudget: BUDGETS[0], cuOuts: [0, 0, 0, 0], commits: {} },
     };
     c.poller.onSnap = (s) => { this.observeAbort(c, s); if (this.cfg.markets) this.crowd.observeDrops(c, s); };
@@ -243,7 +252,9 @@ export class Bridge {
       const keys = await this.arenaKeysOf(id);
       c = this.newCtx(key, matchId, keys, spec, "creating");
       c.seats = spec.seats;
-      this.d.wal.match(mb, { key, arenaId: id, matchId: matchId.toString("hex"), agentMask: spec.agentMask, windowMs: spec.windowMs, finalAlive: spec.finalAlive, state: "creating" });
+      // review H1: the seats (claim key, callsign) are in the WAL, so a create resumed after a crash joins with them
+      const seats = [...spec.seats].map(([slot, v]) => ({ slot, claimKey: v.claimKey ? b58(v.claimKey) : null, callsign: v.callsign ? v.callsign.toString() : null }));
+      this.d.wal.match(mb, { key, arenaId: id, matchId: matchId.toString("hex"), agentMask: spec.agentMask, windowMs: spec.windowMs, finalAlive: spec.finalAlive, seats, state: "creating" });
     }
     if (spec.seed && this.cfg.allowSeed) this.cfg.onSeed?.(spec.seed);
     else if (spec.seed) this.d.log("seed_ignored", { m: mb, why: "seed is local / mock only; the chain's VRF deals" });
@@ -319,7 +330,7 @@ export class Bridge {
       for (let i = 0; i < todo.length; i += 4) {
         const part = todo.slice(i, i + 4);
         // no session token for agent seats (CP-03); the seat key is also the claim wallet until bridge-api v1.2 `seats`
-        await this.decide(c, `join_agent:${part.join(",")}`, part.map((slot) => { const k = this.d.seats.seat(c.keys.arena.toBytes(), c.m.toBytes(), slot).publicKey; const st = c.seats.get(slot); return this.pix.joinAgent(auth, c.keys, slot, k, this.cfg.w3c ? new PublicKey(st?.claimKey ?? new Uint8Array(32)) : k, c.m, st?.callsign ?? undefined); }));
+        await this.decide(c, `join_agent:${part.join(",")}`, part.map((slot) => { const k = this.d.seats.seat(c.keys.arena.toBytes(), c.m.toBytes(), slot).publicKey; const st = c.seats.get(slot); return this.cfg.w3c ? this.pix.joinAgent(auth, c.keys, slot, k, new PublicKey(st?.claimKey ?? new Uint8Array(32)), c.m, st?.callsign ?? Buffer.from(`seat-${slot}`)) : this.pix.joinAgent(auth, c.keys, slot, k, k, c.m); }));
       }
       const fin = c.finalAlive != null ? (maskBits(c.finalAlive) as [number, number, number]) : null;
       if (this.cfg.markets && this.cfg.betHoldMs > 0) await sleep(this.cfg.betHoldMs); // [AKASH] pre-start bet window
@@ -610,7 +621,7 @@ export class Bridge {
   // ================================================================== the end: settle / abort
   startSettle(c: MatchCtx) {
     if (c.settle) return;
-    c.settle = this.finish(c).finally(() => { c.settle = null; });
+    c.settle = this.finish(c).catch((e) => this.d.log("finish_error", { m: c.mb, err: String(e?.message ?? e).slice(0, 200) })).finally(() => { c.settle = null; });
   }
 
   /** Retries `f` with backoff until it succeeds or the bridge stops (review M1 / M2: an end step never gives up into a
@@ -638,17 +649,33 @@ export class Bridge {
       const mine = !!s.arena && b58(s.arena.matchAccount) === c.mb;
       if (!c.abortReason && mine && s.arena!.status === ARENA_STATUS.RUNNING && (s.world?.phase ?? 0) >= DIRECTOR.DONE) await this.decide(c, "end_sim", [this.pix.endSim(auth, c.keys)]);
       let bm = await base();
-      let fin = c.stats.commits["finalize_match"] ?? "";
+      let fin = c.stats.commits["finalize_match_action"] ?? c.stats.commits["finalize_match"] ?? "";
       if (bm && bm.owner === DELEGATION_PROGRAM.toBase58()) {
         s = (await c.poller.until((x) => !!x.match && (x.match.status === "completed" || x.match.status === "aborted"), 30_000)) ?? (() => { throw new Error("the Match is not final yet"); })();
         // markets (MATCH_ECON), or a W3c Completed gated match (finalize needs the receipt even without markets)
         if ((s.match!.flags & 0x80 || (this.cfg.w3c && s.match!.status === "completed")) && !(await this.settleMarkets(c))) return "markets_pending" as const;
-        fin = await this.decide(c, "finalize_match", [this.pix.finalizeMatch(auth, c.m)]);
+        if (this.cfg.w3c) await this.treasuryCheck(c);
+        // W3c: finalize_match_action (its Magic Action mints the vault Crown, item 13, as run-gated.ts f746af6 does);
+        // review M3: after `actionAttempts` failed attempts (escrow empty, the action failing → the undelegation
+        // reverted) plain finalize_match, and the Crown comes from the mint_rewards(13) retry
+        const plain = !this.cfg.w3c || c.actionFails >= this.cfg.actionAttempts;
+        // a finalize that landed before a restart is not sent again: wait for the undelegation it started
+        const prior = await this.landedLife(c, ["finalize_match_action", "finalize_match"]);
+        if (prior) fin = prior;
+        else if (!plain) {
+          try { fin = await this.decide(c, "finalize_match_action", [cuLimit(400_000), this.pix.finalizeMatchAction(auth, c.m)]); }
+          catch (e) {
+            c.actionFails++;
+            if (c.actionFails >= this.cfg.actionAttempts) this.alert("finalize_action_fallback", { m: c.mb, attempts: c.actionFails, err: String((e as Error).message).slice(0, 160) });
+            throw e;
+          }
+        } else fin = await this.decide(c, "finalize_match", [this.pix.finalizeMatch(auth, c.m)]);
         for (let i = 0; i < 240 && (bm = await base())?.owner !== this.cfg.program.toBase58(); i++) await sleep(250);
         if (bm?.owner !== this.cfg.program.toBase58()) throw new Error("finalize landed but the Match is not back on Solana yet");
       }
       if (!bm) throw new Error("the Match is not on Solana");
-      return { mv: decodeMatch(bm.data), fin };
+      fin = fin || this.walSig(c, "finalize_match_action") || this.walSig(c, "finalize_match");
+      return { mv: decodeMatch(bm.data), fin, raw: bm.data };
     });
     if (!done) return;
     if (done === "markets_pending") {
@@ -659,14 +686,82 @@ export class Bridge {
     }
     const { mv, fin } = done;
     c.state = mv.status === "aborted" ? "aborted" : "settled";
+    // review H2: the vault Crown is a WAL'd background step of its own (crownPending until crownDone): a failing mint
+    // never holds the Settled event or the arena
+    const crownPending = this.cfg.w3c && this.owesCrown(done.raw);
     // review M6: the econ commits are a WAL'd step of their own (econPending until econDone), resumed after a restart
-    this.d.wal.match(c.mb, { state: c.state, champion: mv.champion, econPending: this.cfg.markets && this.cfg.econCommit });
+    this.d.wal.match(c.mb, { state: c.state, champion: mv.champion, econPending: this.cfg.markets && this.cfg.econCommit, crownPending });
     if (c.state === "settled") this.d.events.push(c.mb, { kind: "Settled", m: this.wm(c), champion: mv.champion, tx: fin, status: mv.status });
     this.d.log("match_final", { m: c.mb, state: c.state, champion: mv.champion, stats: this.summary(c) });
     if (c.ttl) { clearTimeout(c.ttl); c.ttl = null; }
     await c.poller.stop();
     this.crowd.startEcon(c); // the arena's next open_markets waits for it (crowd.open)
     this.release(c);
+    if (crownPending) this.startCrown(c);
+  }
+
+  /** The last WAL signature of a lifecycle step (`life:<m>:<what>`): the tx of a step that landed before a restart. */
+  private walSig(c: MatchCtx, what: string): string {
+    const j = this.d.wal.jobs.get(`life:${c.mb}:${what}`);
+    return j?.sigs.length ? j.sigs[j.sigs.length - 1].sig : "";
+  }
+  /** The first WAL signature of these lifecycle steps that landed without error ("" = none). */
+  private async landedLife(c: MatchCtx, whats: string[]): Promise<string> {
+    const sigs = whats.flatMap((w) => (this.d.wal.jobs.get(`life:${c.mb}:${w}`)?.sigs ?? []).map((x) => x.sig));
+    if (!sigs.length) return "";
+    const st = await withRetry(() => this.d.er.getSignatureStatuses(sigs));
+    const i = st.findIndex((x) => x && !x.err);
+    return i >= 0 ? sigs[i] : "";
+  }
+  /** Alerts: a log line `ALERT_<what>` and a record (tests, metrics). */
+  readonly alerts: { what: string; m?: string; at: number }[] = [];
+  alert(what: string, o: Record<string, unknown>) {
+    this.alerts.push({ what, m: o.m as string | undefined, at: Date.now() });
+    this.d.log(`ALERT_${what}`, o);
+  }
+  /** VAULT set and the Crown not minted yet (receipt extension xflags, receipt flags). */
+  private owesCrown(d: Buffer): boolean {
+    return d.length >= MATCH.EXT + 36 && (d[MATCH.EXT + 2] & XFLAG.VAULT) !== 0 && (d[MATCH.RECEIPT] & RFLAG.CROWN_MINTED) === 0;
+  }
+  /** Before finalize (W3c): the treasury pays the Crown asset's rent; below `treasuryMin` the Magic Action skips the
+   * item (still_owed) and the retry fails, so say so before it happens (review H2). */
+  private async treasuryCheck(c: MatchCtx) {
+    try {
+      const t = (await withRetry(() => this.d.base.getMultipleAccounts([this.pdas.treasury().toBase58()]))).value[0];
+      const lamports = t?.lamports ?? 0;
+      if (lamports < this.cfg.treasuryMin) this.alert("treasury_low", { m: c.mb, lamports, min: this.cfg.treasuryMin });
+    } catch { /* a read failure is not a reason to hold the settle */ }
+  }
+
+  /** W3c (program-gated.md §12, review H2 / M4): the vault Crown as a background step after the Match is final on
+   * Solana. Waits `crownWaitMs` and re-reads first (the finalize's Magic Action may still be minting it); then, while
+   * VAULT is set and the Crown is not minted, `mint_rewards` what = 13, owner = the ArenaVault PDA `["vault", arena]`
+   * (never what = 0 to the claim key), with backoff and an alert from the 3rd failure; idempotent (NothingToMint 6039).
+   * WAL: crownPending until crownDone; resumed after a restart. */
+  startCrown(c: MatchCtx) {
+    if (c.crown || this.stopped) return;
+    c.crown = this.crownLoop(c).catch((e) => this.d.log("crown_error", { m: c.mb, err: String(e?.message ?? e).slice(0, 200) })).finally(() => { c.crown = null; });
+  }
+  private async crownLoop(c: MatchCtx) {
+    const read = async () => (await withRetry(() => this.d.base.getMultipleAccounts([c.mb]))).value[0];
+    await sleep(this.cfg.crownWaitMs);
+    for (let i = 0; !this.stopped; i++) {
+      try {
+        const bm = await read();
+        if (!bm) throw new Error("the Match is not on Solana");
+        if (!this.owesCrown(bm.data)) break;
+        const vault = this.pdas.vault(new PublicKey(bm.data.subarray(MATCH.EXT + 4, MATCH.EXT + 36)));
+        await this.decide(c, "mint_rewards:13", [cuLimit(300_000), this.crowd.ix.mintRewards(this.d.authority.publicKey, c.m, 13, vault)], [this.d.authority], this.d.baseLane).catch((e) => this.tolerate(e, ["6039"]));
+        const again = await read();
+        if (!again || this.owesCrown(again.data)) throw new Error("the vault Crown is not minted yet");
+        this.d.events.push(c.mb, { kind: "CrownToVault", m: this.wm(c), asset: this.pdas.crown(c.m).toBase58(), vault: vault.toBase58(), tx: this.walSig(c, "mint_rewards:13") });
+        break;
+      } catch (e) {
+        if (i >= 2) this.alert("vault_crown_retry", { m: c.mb, attempt: i + 1, err: String((e as Error)?.message ?? e).slice(0, 200) });
+        await sleep(Math.min(this.cfg.crownBackoffMaxMs, 250 * 2 ** Math.min(i, 6)));
+      }
+    }
+    if (!this.stopped) this.d.wal.match(c.mb, { crownDone: true });
   }
 
   /** Track F (markets.md §8 / §9.2): settle + pay every market of the match from chain results (Aborted = full
@@ -716,7 +811,9 @@ export class Bridge {
       if (s.match && !["aborted", "completed"].includes(s.match.status)) ixs.push(this.pix.abortMatch(auth, c.m, 7));
       // one transaction: abort_match, a crank (it sees the Match Aborted while the arena still RUNS: v1.2 P6 sets
       // `over = 2`, the program does that only for a RUNNING arena), abort_arena
-      if (live && (ixs.length || (this.cfg.version === "1.2" && s.arena!.over !== 2))) ixs.push(this.pix.crank(c.keys, c.m, BUDGETS[3]));
+      // the final program's abort_arena sets `over = 2` on a GATED arena itself: no crank in the abort transaction
+      // (a v1.1 program has no `over`; then a crank after the abort_match stops ticking just as well)
+      if (live && ixs.length && this.cfg.version === "1.1") ixs.push(this.pix.crank(c.keys, c.m, BUDGETS[3]));
       if (mine && s.arena!.status !== ARENA_STATUS.ABORTED && s.arena!.status !== ARENA_STATUS.IDLE) ixs.push(this.pix.abortArena(auth, c.keys));
       return ixs.length ? this.decide(c, "abort", [cuLimit(CRANK_CU), ...ixs]) : "";
     });
@@ -747,7 +844,7 @@ export class Bridge {
     const dropsOk = s.drops && s.drops.length >= 72 && b58(s.drops.subarray(40, 72)) === c.mb;
     return {
       core_version: w.coreVersion, beat: a.beat, gate_reached: a.gateReached, gate_tick: a.gateTick, world_b64: Buffer.from(w.bytes).toString("base64"),
-      cur_intents: Buffer.from(a.curIntents).toString("hex"), live_mask: a.live, auto_mask: a.auto, elig_mask: a.elig, drop_cut: a.dropCut,
+      cur_intents: Buffer.from(a.curIntents).toString("hex"), live_mask: a.live, auto_mask: a.auto, elig_mask: a.elig, drop_cut: a.dropCut, drop_next: a.dropNext,
       drops: Buffer.from(dropsOk ? dropKinds(s.drops) : []).toString("hex"), world_account: c.keys.world.toBase58(),
       // v1.2 extras (a v1.1 reader ignores them)
       deadline_slot: a.deadlineSlot, slot: s.slot, slot_ms: a.slotMs, over: a.over, tick: w.tick, part: w.partPending, phase: w.phase, commit_mask: a.commitMask, reveal_mask: a.revealMask,
@@ -777,6 +874,15 @@ export class Bridge {
     for (const rec of this.d.wal.matches.values()) {
       if (FINAL.includes(rec.state as State)) {
         // review M6: a finished match whose econ commits had not completed: run them again (WAL-checked, idempotent)
+        if (rec.crownPending && !rec.crownDone) {
+          try {
+            const keys = await this.arenaKeysOf(Number(rec.arenaId));
+            const c = this.newCtx(String(rec.key), Buffer.from(String(rec.matchId), "hex"), keys, { agentMask: Number(rec.agentMask), windowMs: Number(rec.windowMs), finalAlive: null }, rec.state as State);
+            this.matches.delete(c.mb); this.release(c);
+            this.startCrown(c);
+            out[c.mb] = "crown";
+          } catch (e) { out[String(rec.m)] = `error:${(e as Error).message}`; }
+        }
         if (rec.econPending && !rec.econDone) {
           try {
             const keys = await this.arenaKeysOf(Number(rec.arenaId));
@@ -793,6 +899,7 @@ export class Bridge {
       try { keys = await this.arenaKeysOf(Number(rec.arenaId)); } catch (e) { out[String(rec.m)] = `error:${(e as Error).message}`; continue; }
       const c = this.newCtx(String(rec.key), matchId, keys, { agentMask: Number(rec.agentMask), windowMs: Number(rec.windowMs), finalAlive: rec.finalAlive == null ? null : Number(rec.finalAlive) }, rec.state as State);
       if (rec.seed) c.seed = Buffer.from(String(rec.seed), "hex");
+      for (const x of (rec.seats as { slot: number; claimKey: string | null; callsign: string | null }[] | undefined) ?? []) c.seats.set(x.slot, { claimKey: x.claimKey ? unb58(x.claimKey) : null, callsign: x.callsign ? Buffer.from(x.callsign) : null });
       c.abortedEmitted = !!rec.abortedEmitted;
       c.dropsSeen = Number(rec.dropsSeen ?? 0); c.marketsSettledEmitted = !!rec.marketsSettledEmitted;
       const s = await c.poller.fresh();
@@ -821,7 +928,7 @@ export class Bridge {
   async stop() {
     this.stopped = true;
     for (const c of this.matches.values()) { await c.poller.stop(true); }
-    await Promise.allSettled([...this.matches.values()].flatMap((c) => [c.crank, c.settle].filter(Boolean) as Promise<void>[]));
+    await Promise.allSettled([...this.matches.values()].flatMap((c) => [c.crank, c.settle, c.crown].filter(Boolean) as Promise<void>[]));
     await Promise.allSettled([...this.crowd.pending.values()].map((x) => x.p));
   }
 }

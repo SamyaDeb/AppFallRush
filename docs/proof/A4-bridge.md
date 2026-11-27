@@ -361,3 +361,50 @@ rule changes. Repro: `…dryrun-league2-d781737/m1.json` `settle.receipt`.
 4. The gate runs: `--matches 3` (full), `--kill mid-beat`, `--kill advance-gate`, `--parallel 2` (full), gateway built
    `release` (default), the release profile build time added to the lock budget; commit every result dir.
 5. Fold S1 (committor program clone) into `scripts/w3-local.sh` for anyone else using the local stack.
+
+## 10. The final program (cp/e-settle `f746af6`: v1.2 + W3c + CP-07), branch `cp/d2-bridge`
+
+The bridge and its emulator follow the final program; each change has a test in `tools/arena-bridge/test/final.test.ts`
+(and the IDL check `test/idl.test.ts` against the final IDL read from `f746af6`; v1.1 / v1.2-P stay as legacy checks).
+
+| Change | Bridge | Emulator (the program's rule) |
+|---|---|---|
+| Gated `start_sim` / `start_final` take `drop_queue, market_0..4` as remaining accounts | `ProgramIx.startSim/startFinal` (W3c) | refused `BadDropQueue` 6114 without them or with another arena's |
+| Every crank passes this arena's EventLog | `crank` uses `["ev", arena]` (unchanged) | another arena's EventLog → `BAD_ACCOUNTS` no-op, nothing written |
+| W3c is the build | default `w3c: true`, version 1.2; `ARENA_JOIN_LEGACY=1` = v1.2-P `join_agent(slot, wallet)` | `join_agent(slot, wallet, callsign)` + the Match last; argument bytes / account count as the IDL; a wallet needs a callsign (6113); `wallets[slot]`, id16 written |
+| `join_agent` arguments | `wallet` = `create.seats[].claim_key` (null → zero), `callsign` = the seat's callsign (the gateway's seat id; default `seat-<slot>`) | |
+| A Completed gated match needs its receipt | F's `write_receipt` before finalize (kept); finalize is **`finalize_match_action`** (as run-gated.ts `f746af6`) | `ReceiptNotReady` 6038 without it; `vault::on_receipt` sets VAULT for an agent champion with a claim key and id16 (else NO_CROWN) |
+| Vault Crown | after the Match is back on Solana: VAULT and not minted → `mint_rewards` what = 13, owner `["vault", arena]` (base lane, NothingToMint 6039 = done), `CrownToVault` event | the Magic Action mints item 13 at the undelegation (fault `actionMintFails` exercises the retry) |
+| CP-07 drop lag | `/world.drop_next` (offset 1467) | advance: `cut = min(drop_next, count)`, `drop_next = count`; zero at the gated start |
+| CP-07 drop cut-off / Champion lock | — | `buy_drop` `DropClosed` once `over ≠ 0`; Champion bets `MarketClosed` on a GATED arena while RUSH or `reveal_mask ≠ 0` |
+| Abort | `[abort_match, abort_arena]` in one transaction (no crank; kept only for a v1.1 program) | `abort_arena` on a GATED arena sets `over = 2` |
+
+Not changed by the final program and still true: polling, lanes, ladder, stuck verdict, WAL, resume, the gateway
+contract. Still open: R5 on the real stack (the emulator is not the program), the two preview tests of the contract
+suite (they need a stepping chain).
+
+**Results on `cp/d2-bridge`:** `npm test` twice, **66 / 66** both runs (`docs/proof/a4/final-bridge-tests.txt`; crank
+throughput 49.3 and 35.5 distinct/s, 0 duplicates: the second run shared the CPU, 35.5 is close to the 34/s a match
+needs, so the H4 floor is a real margin check, not slack). Contract suite at `442c147`: **10 passed, 2 failed**, the
+same two preview tests as §6.2 (P0 at beat 0: they need a stepping chain; R5 on the local stack)
+(`docs/proof/a4/final-contract-442c147.txt`).
+
+### 10.1 Review of cp/d2-bridge (H1, H2, M3, M4, L5, L6)
+
+Each finding has a test in `test/final-review.test.ts` that failed on `5cb3f98` (`docs/proof/a4/final-review-tests.txt`):
+- **H1:** `create.seats` (claim key, callsign) are WAL'd with the match record; a create resumed before `join_agent`
+  joins with them (before: wallet 0 / `seat-N`, the Crown lost silently).
+- **H2:** the vault Crown is its own WAL'd background step (`crownPending` until `crownDone`, resumed after a restart,
+  backoff to 30 s, `ALERT_vault_crown_retry` from the 3rd failure). `Settled` and the arena's release happen as soon
+  as the Match is final on Solana. Before finalize the treasury balance is read: below 10,000,000 lamports
+  `ALERT_treasury_low` (the Magic Action then skips item 13 and the retry cannot fund the asset).
+- **M3:** after `actionAttempts` (3) failed `finalize_match_action`s, plain `finalize_match` (`ALERT_finalize_action_fallback`);
+  the Crown then comes from the `mint_rewards(13)` retry.
+- **M4:** the Crown step waits `crownWaitMs` (2 s) and re-reads the Match before any `mint_rewards`.
+- **L5:** a finalize that landed before a restart is not sent again; `Settled.tx` is its signature (from the WAL).
+- **L6:** emulator order and errors as the program (start's `require_econ` before the agent check, with the
+  DropQueue / Market `arena` fields; the extension's agent_mask / arena only in `on_receipt`; `receipt.wallets` on
+  every `write_receipt`; `mint_rewards` on a delegated Match = 3007; a read-only join Match = 2000, another = 6025; the
+  Champion lock after `bet_window`'s OPEN / InvalidSlot checks; the treasury funds Crown assets).
+- The crank-throughput test asserts distinct signatures and no duplicates and reports the rate (R5 measures the real
+  one; a loaded laptop gave 35.5/s).

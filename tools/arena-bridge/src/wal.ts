@@ -89,6 +89,7 @@ export class Wal {
   }
 
   private write(r: Record<string, unknown>) {
+    if (this.fd < 0) throw new Error("the job log is closed");
     this.apply(r);
     writeSync(this.fd, JSON.stringify(r) + "\n");
     if (this.sync) fsyncSync(this.fd);

@@ -94,7 +94,7 @@ test("PDAs and account lists: buffer PDA under the owner program (IDL), v1.2 sea
   const p = new Pdas();
   const keys = arenaKeys(p, 5, Array.from({ length: 5 }, (_, i) => new PublicKey(Buffer.alloc(32, i + 1))));
   const m = p.match(Buffer.alloc(16, 1));
-  const v11 = new ProgramIx(p, "1.1"), v12 = new ProgramIx(p, "1.2");
+  const v11 = new ProgramIx(p, "1.1", false), v12 = new ProgramIx(p, "1.2", false);
   assert.equal(v11.advanceBeat(m, keys, 3).keys.length, 3 + 5 + 12);
   assert.equal(v12.advanceBeat(m, keys, 3).keys.length, 3 + 5 + 12 + 1, "v1.2: the DropQueue PDA");
   const ck = v11.crank(keys, m, 6000).keys;
@@ -103,7 +103,8 @@ test("PDAs and account lists: buffer PDA under the owner program (IDL), v1.2 sea
   assert.equal(v11.openLobby(m, keys, m).keys.filter((k) => k.isWritable).length, 1 + 12, "open_lobby passes all 12 InputBufs");
   assert.equal(v12.joinAgent(m, keys, 0, m, m, m).data.length, 8 + 1 + 32, "v1.2-P keeps join_agent(slot, wallet)");
   assert.equal(v12.joinAgent(m, keys, 0, m, m, m).keys.length, 5);
-  const w3c = new ProgramIx(p, "1.2", true);
+  const w3c = new ProgramIx(p);
+  assert.ok(w3c.w3c && w3c.version === "1.2", "the final program (W3c, v1.2) is the default");
   assert.equal(w3c.joinAgent(m, keys, 0, m, m, m).data.length, 8 + 1 + 32 + 32, "W3c: + callsign");
   assert.equal(w3c.joinAgent(m, keys, 0, m, m, m).keys.length, 6, "W3c: + the Match account");
   assert.equal(v11.joinAgent(m, keys, 0, m, m, m).data.length, 8 + 1 + 32);

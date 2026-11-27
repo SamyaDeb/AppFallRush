@@ -45,7 +45,9 @@ export function loadKeypair(path: string): Keypair {
   return Keypair.fromSecretKey(Uint8Array.from(JSON.parse(readFileSync(path, "utf8"))));
 }
 
-export interface Stack { bridge: Bridge; server: JobServer; wal: Wal; pusher: Pusher; port: number; url: string; emu?: Emulator; stop: () => Promise<void> }
+export interface Stack { bridge: Bridge; server: JobServer; wal: Wal; pusher: Pusher; port: number; url: string; emu?: Emulator; stop: () => Promise<void>;
+  /** tests: a process kill — nothing in flight is awaited, the job log is closed under the background steps */
+  crash: () => Promise<void> }
 
 async function assemble(o: {
   cfg: BridgeConfig; base: Rpc; er: Rpc; erCrank: Rpc; authority: Keypair; crankPayer: Keypair; decidePayer: Keypair; master: Buffer;
@@ -78,6 +80,13 @@ async function assemble(o: {
   return {
     bridge, server, wal, pusher, port, url: `http://127.0.0.1:${port}`, emu: o.emu,
     stop: async () => { await server.close(); await bridge.stop(); await pusher.stop(); wal.close(); },
+    crash: async () => {
+      bridge.stopped = true;
+      wal.close();
+      for (const c of bridge.matches.values()) void c.poller.stop(true);
+      void pusher.stop();
+      await server.close();
+    },
   };
 }
 
@@ -88,8 +97,9 @@ export async function startEmulated(o: {
   crankPayer?: Keypair; decidePayer?: Keypair; devKeys?: boolean;
 }): Promise<Stack> {
   const authority = o.authority ?? Keypair.generate();
-  const version = o.version ?? "1.1";
-  const emu = o.emulator ?? new Emulator({ authority: authority.publicKey, version, ...o.emu });
+  const version = o.version ?? "1.2";
+  const w3c = o.cfg?.w3c ?? true;
+  const emu = o.emulator ?? new Emulator({ authority: authority.publicKey, version, w3c, ...o.emu });
   const arenaIds = o.arenaIds ?? [5, 6];
   if (!o.emulator) for (const id of arenaIds) emu.setupArena(id);
   const rpc = new Rpc(emu.transport(), "emu");
@@ -119,7 +129,9 @@ export async function startFromEnv(env = process.env): Promise<Stack> {
   const cfg: BridgeConfig = {
     ...CONFIG_DEFAULTS,
     program: new PublicKey(e.ARENA_PROGRAM_ID ?? ARENA_PROGRAM_ID.toBase58()),
-    version: (e.ARENA_PROGRAM_VERSION as ProgramVersion) ?? "1.1",
+    version: (e.ARENA_PROGRAM_VERSION as ProgramVersion) ?? "1.2",
+    // the final program (cp/e-settle f746af6) is the W3c build; ARENA_JOIN_LEGACY=1 = the v1.2-P join_agent(slot, wallet)
+    w3c: e.ARENA_JOIN_LEGACY !== "1",
     arenaIds: (e.ARENA_IDS ?? "5").split(",").map(Number),
     validator: new PublicKey(e.ER_VALIDATOR ?? "mAGicPQYBMvcYveUZA5F5UNNwyHvfYh5xkLS2Fr1mev"),
     vrfQueue: new PublicKey(e.VRF_QUEUE ?? "Sc9MJUngNbQXSXGP3F67KvKwVnhaYn6kcioxXNVowYT"),

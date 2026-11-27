@@ -30,6 +30,8 @@ export const ARENA = {
   LIVE: 1_462,
   AUTO: 1_464,
   DROP_CUT: 1_466,
+  /** v1.2 CP-07: DropQueue.count announced at the last advance (enters the World one beat later) */
+  DROP_NEXT: 1_467,
   CUR_INTENTS: 1_468,
   BEAT_OPEN_SLOT: 1_520,
   /** v1.2 (P6): 0 running, 1 DONE reached by the gated tick, 2 a crank saw the Match Aborted */
@@ -66,6 +68,12 @@ export const MATCH = {
   VRF_SEED: 170,
   CHAMPION: 294,
   RECEIPT: 295,
+  /** Receipt.wallets (claim keys of agent seats on a W3c GATED match) */
+  RECEIPT_WALLETS: 295 + 209,
+  RECEIPT_CROWN: 295 + 177,
+  /** W3c receipt extension in Receipt._reserved: [0..2] agent_mask · [2] xflags · [4..36] arena · [36..228] id16 × 12 */
+  EXT: 295 + 801,
+  LEN: 1_408,
 } as const;
 
 export const MATCH_STATUS = ["created", "dealing", "dealt", "roundActive", "roundResolved", "completed", "aborted"] as const;
@@ -100,6 +108,7 @@ export interface ArenaView {
   live: number;
   auto: number;
   dropCut: number;
+  dropNext: number;
   curIntents: Uint8Array; // 24 bytes
   over: number;
 }
@@ -131,6 +140,7 @@ export function decodeArena(b: Uint8Array): ArenaView {
     live: u16(b, ARENA.LIVE),
     auto: u16(b, ARENA.AUTO),
     dropCut: b[ARENA.DROP_CUT],
+    dropNext: b[ARENA.DROP_NEXT],
     curIntents: b.slice(ARENA.CUR_INTENTS, ARENA.CUR_INTENTS + 2 * N),
     over: b[ARENA.OVER],
   };
@@ -194,3 +204,7 @@ export function maskBits(mask: number): number[] {
   for (let s = 0; s < N; s++) if ((mask >> s) & 1) out.push(s);
   return out;
 }
+
+/** Receipt flags (econ::rflag) and the W3c extension's xflags (program-gated.md v1.2 §12). */
+export const RFLAG = { WRITTEN: 1, CAPSULE_SEED: 2, CROWN_MINTED: 4, MARKETS: 8, NO_CROWN: 16 } as const;
+export const XFLAG = { VAULT: 1, CLAIMED: 2, BOUND: 4, GATED: 8 } as const;

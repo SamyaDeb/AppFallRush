@@ -17,7 +17,7 @@
 //   a = 0 fails from the 11th commit (MagicBlock's cap for an account without a fee payer).
 // NOT the program: no rent, no Anchor account validation beyond keys / owners the rules name.
 import { PublicKey } from "@solana/web3.js";
-import { ARENA, ARENA_STATUS, MATCH, WORLD } from "../layout.ts";
+import { ARENA, ARENA_STATUS, MATCH, RFLAG, WORLD, XFLAG } from "../layout.ts";
 import type { Pdas } from "../ix.ts";
 import { CHIPS, DQ, DROP, EconPdas, LABEL, MARKET, MARKETS, MATCH_ECON, MSTATUS, ONE_RUSH, RECEIPT_FLAGS, RFLAG_WRITTEN, SESSION_KEYS, owed, rentExempt } from "../markets.ts";
 
@@ -54,7 +54,7 @@ export function eliminations(finalists: number[] | null, champion: number, n: nu
   others.forEach((s, i) => out.set(s, i < 4 ? 1 : i < 7 ? 2 : i < 9 ? 3 : 4));
   return out;
 }
-const ERR = { Unauthorized: 6000, InvalidStatus: 6002, InvalidSlot: 6005, SlotNotAlive: 6006, RoundNotResolved: 6009, BadMap: 6021, BadArenaState: 6025, SessionInvalid: 6027, InsufficientChips: 6029, MarketClosed: 6030, MarketFull: 6031, BetTooSmall: 6032, MarketBusy: 6033, InvalidDrop: 6034, DropClosed: 6035, DropCap: 6036, DropCooldown: 6037, ReceiptNotReady: 6038, SealedPending: 6040 } as const;
+const ERR = { Unauthorized: 6000, InvalidStatus: 6002, InvalidSlot: 6005, SlotNotAlive: 6006, RoundNotResolved: 6009, BadMap: 6021, BadArenaState: 6025, SessionInvalid: 6027, InsufficientChips: 6029, MarketClosed: 6030, MarketFull: 6031, BetTooSmall: 6032, MarketBusy: 6033, InvalidDrop: 6034, DropClosed: 6035, DropCap: 6036, DropCooldown: 6037, ReceiptNotReady: 6038, NothingToMint: 6039, SealedPending: 6040 } as const;
 
 export interface Acc { owner: string; data: Buffer }
 export interface Host {
@@ -179,7 +179,8 @@ export class EconEmu {
    * arena's for the arena's match, else unchanged */
   onAdvance(a: Buffer, arenaKey: string, dqKey: string | undefined) {
     const dq = dqKey ? this.h.get(dqKey) : undefined;
-    if (dq && dq.owner === this.program && this.dqFor(dq.data, arenaKey, a)) a[ARENA.DROP_CUT] = dq.data[DQ.COUNT];
+    // v1.2 CP-07 one-beat lag: cut = what the previous advance announced; announce what is in the queue now
+    if (dq && dq.owner === this.program && this.dqFor(dq.data, arenaKey, a)) { a[ARENA.DROP_CUT] = Math.min(a[ARENA.DROP_NEXT], dq.data[DQ.COUNT]); a[ARENA.DROP_NEXT] = dq.data[DQ.COUNT]; }
   }
   private dqFor(d: Buffer, arenaKey: string, a: Buffer) {
     return new PublicKey(d.subarray(DQ.ARENA, DQ.ARENA + 32)).toBase58() === arenaKey && d.subarray(DQ.MATCH, DQ.MATCH + 32).equals(a.subarray(ARENA.MATCH_ACCOUNT, ARENA.MATCH_ACCOUNT + 32));
@@ -213,6 +214,7 @@ export class EconEmu {
       case 8: return this.settle(rest);
       case 9: return this.buyDrop(signer, rest, Number(a > 255n ? 255n : a), now);
       case 10: return this.writeReceipt(rest);
+      case 11: return this.mintRewards(rest, Number(a > 255n ? 255n : a));
       default: return { err: ERR.InvalidSlot, cu: 3_000 };
     }
   }
@@ -305,7 +307,9 @@ export class EconEmu {
     if (new PublicKey(mk.data.subarray(MARKET.ARENA, MARKET.ARENA + 32)).toBase58() !== r[3].key) return { err: ERR.BadArenaState, cu: 10_000 };
     const live = a.data.subarray(ARENA.MATCH_ACCOUNT, ARENA.MATCH_ACCOUNT + 32).equals(new PublicKey(r[2].key).toBuffer()) && a.data[ARENA.STATUS] === ARENA_STATUS.RUNNING && w.data[WORLD.ROUND] === 4;
     const rushed = live && w.data[WORLD.ROUND_PHASE] >= 3;
-    const we = this.betWindow(mk.data, m.data, live, rushed, outcome); if (we) return { err: we, cu: 15_000 };
+    // CP-07: on a GATED arena the Champion market is closed while the World is in RUSH or the open beat has a reveal
+    const gatedLock = a.data[ARENA.GATE_MODE] === 1 && (w.data[WORLD.ROUND_PHASE] === RP.RUSH || a.data.readUInt16LE(ARENA.REVEAL_MASK) !== 0);
+    const we = this.betWindow(mk.data, m.data, live, rushed, outcome, gatedLock); if (we) return { err: we, cu: 15_000 };
     // op_place_bet: `debit` (InsufficientChips, also for 0) before `add_bet` (BetTooSmall, MarketFull)
     const bal = c.data.readBigUInt64LE(CHIPS.BALANCE);
     if (amount <= 0n || bal < amount) return { err: ERR.InsufficientChips, cu: 15_000 };
@@ -327,7 +331,7 @@ export class EconEmu {
   }
 
   /** econ.rs `bet_window` (the checks the emulator can see) */
-  private betWindow(mk: Buffer, m: Buffer, live: boolean, rushed: boolean, outcome: number): number | 0 {
+  private betWindow(mk: Buffer, m: Buffer, live: boolean, rushed: boolean, outcome: number, gatedLock = false): number | 0 {
     if (mk[MARKET.STATUS] !== MSTATUS.OPEN) return ERR.MarketClosed;
     if (outcome >= Math.min(m[MATCH.PLAYER_COUNT], 12)) return ERR.InvalidSlot;
     const st = m[MATCH.STATUS], round = m[MATCH.CURRENT_ROUND];
@@ -336,6 +340,7 @@ export class EconEmu {
     const finalMode = (m[MATCH.FLAGS] & (0x20 | 0x40)) !== 0, chainAll = (m[MATCH.FLAGS] & 0x20) !== 0 && (m[MATCH.FLAGS] & 0x40) === 0;
     switch (mk[MARKET.KIND]) {
       case 0:
+        if (gatedLock) return ERR.MarketClosed; // CP-07, after the OPEN / InvalidSlot / status checks (econ.rs order)
         if (round >= 4 || m[MATCH.FLAGS] & 0x40 || (chainAll && live)) if (!(finalMode && live && !rushed)) return ERR.MarketClosed;
         return slot === SLOT.ALIVE || slot === SLOT.QUALIFIED ? 0 : ERR.SlotNotAlive;
       case 1:
@@ -420,6 +425,7 @@ export class EconEmu {
     const c = this.h.get(r[0]?.key ?? ""), dq = this.h.get(r[1]?.key ?? ""), a = this.h.get(r[2]?.key ?? ""), w = this.h.get(r[3]?.key ?? "");
     if (!c || !dq || !a || !w) return { err: ERR.BadArenaState, cu: 5_000 };
     if (a.data[ARENA.STATUS] !== ARENA_STATUS.RUNNING) return { err: ERR.DropClosed, cu: 8_000 };
+    if (a.data[ARENA.GATE_MODE] === 1 && a.data[ARENA.OVER] !== 0) return { err: ERR.DropClosed, cu: 8_000 }; // CP-07 (c): no advance can follow
     if (new PublicKey(dq.data.subarray(DQ.ARENA, DQ.ARENA + 32)).toBase58() !== r[2].key) return { err: ERR.BadArenaState, cu: 8_000 };
     if (!dq.data.subarray(DQ.MATCH, DQ.MATCH + 32).equals(a.data.subarray(ARENA.MATCH_ACCOUNT, ARENA.MATCH_ACCOUNT + 32))) return { err: ERR.DropClosed, cu: 8_000 };
     const wallet = c.data.subarray(CHIPS.WALLET, CHIPS.WALLET + 32);
@@ -449,6 +455,30 @@ export class EconEmu {
     return { cu: 25_000 };
   }
 
+  /** `mint_rewards` (Solana, permissionless), the W3c vault item only: what = 13, owner = ["vault", arena] */
+  private mintRewards(r: K[], what: number): R {
+    const m = this.h.get(r[0]?.key ?? "");
+    if (!m || what !== 13) return { err: ERR.NothingToMint, cu: 5_000 };
+    if (m.owner !== this.program) return { err: 3007, cu: 5_000 }; // a delegated Match: Anchor's owner check (AccountOwnedByWrongProgram)
+    if (!(m.data[MATCH.EXT + 2] & XFLAG.VAULT) || m.data[RECEIPT_FLAGS] & RFLAG.CROWN_MINTED) return { err: ERR.NothingToMint, cu: 8_000 };
+    const vault = this.h.pdas.vault(new PublicKey(m.data.subarray(MATCH.EXT + 4, MATCH.EXT + 36)));
+    if (r[1]?.key !== this.h.pdas.crown(new PublicKey(r[0].key)).toBase58() || r[2]?.key !== vault.toBase58()) return { err: ERR.Unauthorized, cu: 8_000 };
+    if (!this.treasuryOk()) return { err: "InsufficientFundsForRent", cu: 60_000 }; // Core create_v1 cannot fund the asset
+    this.mintCrown(m.data, this.h.pdas.crown(new PublicKey(r[0].key)), "retry");
+    return { cu: 82_000 };
+  }
+  /** the treasury holds enough for a Crown asset (program: 10,000,000 lamports) */
+  treasuryOk() { return (this.h.lamports.get(this.h.pdas.treasury().toBase58()) ?? 0) >= 10_000_000; }
+  /** item 13: the Crown asset to the vault (receipt.crown, CROWN_MINTED); `by` for the tests */
+  mintCrown(m: Buffer, asset: PublicKey, by: "action" | "retry") {
+    if (!(m[MATCH.EXT + 2] & XFLAG.VAULT) || m[RECEIPT_FLAGS] & RFLAG.CROWN_MINTED) return;
+    m[RECEIPT_FLAGS] |= RFLAG.CROWN_MINTED;
+    asset.toBuffer().copy(m, MATCH.RECEIPT_CROWN);
+    this.crowns.push({ asset: asset.toBase58(), by });
+  }
+  /** every vault Crown minted (tests) */
+  readonly crowns: { asset: string; by: string }[] = [];
+
   /** econ.rs `write_receipt` (markets part): every market of this match PAID, then WRITTEN | MARKETS */
   private writeReceipt(r: K[]): R {
     const m = this.h.get(r[0]?.key ?? ""), a = this.h.get(r[1]?.key ?? ""), w = this.h.get(r[2]?.key ?? ""), dq = this.h.get(r[3]?.key ?? "");
@@ -472,7 +502,20 @@ export class EconEmu {
     }
     m.data[RECEIPT_FLAGS] |= RFLAG_WRITTEN | 8;
     const ch = m.data[MATCH.CHAMPION];
-    if (ch < 12 && ((a.data.readUInt16LE(ARENA.HUMAN_MASK) >> ch) & 1) === 0) m.data[RECEIPT_FLAGS] |= 16; // NO_CROWN (vault on_receipt not modelled)
+    if (ch < 12 && ((a.data.readUInt16LE(ARENA.HUMAN_MASK) >> ch) & 1) === 0) m.data[RECEIPT_FLAGS] |= RFLAG.NO_CROWN;
+    // W3c `vault::on_receipt`: copy the claim keys; a Completed match whose champion is an agent seat with a claim key
+    // and a non-zero id16 owes its Crown to the ArenaVault (VAULT, NO_CROWN cleared)
+    a.data.copy(m.data, MATCH.RECEIPT_WALLETS, ARENA.WALLETS, ARENA.WALLETS + 32 * 12); // receipt.wallets on every write_receipt
+    if (m.data[MATCH.EXT + 2] & XFLAG.GATED) {
+      // vault::on_receipt writes the extension's agent_mask + arena
+      m.data.writeUInt16LE(a.data.readUInt16LE(ARENA.AGENT_MASK), MATCH.EXT); Buffer.from(new PublicKey(r[1].key).toBuffer()).copy(m.data, MATCH.EXT + 4);
+      const agent = m.data.readUInt16LE(MATCH.EXT);
+      const key = m.data.subarray(MATCH.RECEIPT_WALLETS + 32 * ch, MATCH.RECEIPT_WALLETS + 32 * ch + 32), id16 = m.data.subarray(MATCH.EXT + 36 + 16 * ch, MATCH.EXT + 52 + 16 * ch);
+      if (m.data[MATCH.STATUS] === MS.COMPLETED && ch < 12 && (agent >> ch) & 1 && key.some((x) => x) && id16.some((x) => x)) {
+        m.data[MATCH.EXT + 2] |= XFLAG.VAULT;
+        m.data[RECEIPT_FLAGS] &= ~RFLAG.NO_CROWN;
+      }
+    }
     return { cu: 120_000 };
   }
 }

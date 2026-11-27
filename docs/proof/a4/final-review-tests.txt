@@ -1,0 +1,13 @@
+# test/final-review.test.ts on 5cb3f98 (before the fixes): bridge + crowd of 5cb3f98 with the new emulator / app.ts (crash) / wal.ts; LOW 6 with the old emulator
+ℹ fail 5
+✖ failing tests:
+✖ HIGH 1: a create resumed in `creating` (before join_agent) joins with the WAL'd claim key and callsign (2988.513708ms)
+✖ HIGH 2: a vault mint that keeps failing (treasury low) never holds Settled or the arena; the retry is a WAL'd background step (59171.299208ms)
+✖ LOW 5: Settled after a restart carries the finalize_match_action signature (27130.135042ms)
+✔ LOW 6: emulator errors and order as the program (join Match, start econ first, mint on a delegated Match, Champion lock precedence) (158.558042ms)
+✖ MEDIUM 3: finalize_match_action keeps failing → after N attempts plain finalize_match + the mint_rewards(13) retry (59725.455541ms)
+✖ MEDIUM 4: a slow Magic Action mint is waited for (no wasted mint_rewards transaction) (32739.627875ms)
+ℹ pass 1
+  AssertionError [ERR_ASSERTION]: require_econ before the agent check
+✖ failing tests:
+✖ LOW 6: emulator errors and order as the program (join Match, start econ first, mint on a delegated Match, Champion lock precedence) (168.048167ms)

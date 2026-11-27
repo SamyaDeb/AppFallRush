@@ -20,6 +20,8 @@ export const LABEL = { NONE: 0, PROGRAM: 1, AUTHORITY: 2, CLASSIC_FALLBACK: 3, A
 export const MKIND = { CHAMPION: 0, FINAL_WINNER: 1, QUALIFY: 2 } as const;
 /** `Match.flags` bit set by open_markets (sim.rs MATCH_ECON) */
 export const MATCH_ECON = 0x80;
+/** Metaplex Core */
+export const CORE = new PublicKey("CoREENxT6tW1HoK8ypY1SxRMZTcVPm7R94rH4PZNhX7d");
 /** `Receipt.flags` (econ.rs rflag) at Match offset 295 */
 export const RECEIPT_FLAGS = 295, RFLAG_WRITTEN = 1;
 /** settle pays at most this many ChipBalances per transaction (keeper settleAndPay) */
@@ -113,6 +115,11 @@ export class EconIx {
     return this.econ(signer, ECON.SETTLE, 0, 0, [W(this.e.market(k.id, market)), R(m), ...wallets.map((w) => W(this.e.chips(new PublicKey(w))))]);
   }
   /** ER, permissionless: `[match (w), arena, world, drop_queue, market 0..4, map 0..4]` (no sealed escrow: P6 not driven) */
+  /** Solana, permissionless `mint_rewards` (econ op 11) — the retry after finalize. W3c: a VAULT receipt's Crown is
+   * `what = 13` with owner = the ArenaVault PDA `["vault", arena]`, never what = 0 to the claim key (keeper econ.ts). */
+  mintRewards(signer: PublicKey, m: PublicKey, what: number, owner: PublicKey) {
+    return this.econ(signer, ECON.MINT_REWARDS, what, 0, [W(m), W(this.p.crown(m)), R(owner), W(this.p.treasury()), R(this.p.assets()), R(CORE), R(SystemProgram.programId)]);
+  }
   writeReceipt(signer: PublicKey, k: ArenaKeys, m: PublicKey) {
     return this.econ(signer, ECON.WRITE_RECEIPT, 0, 0, [W(m), R(k.arena), R(k.world), R(k.drops), ...this.e.markets(k.id).map(R), ...k.maps.map(R)]);
   }

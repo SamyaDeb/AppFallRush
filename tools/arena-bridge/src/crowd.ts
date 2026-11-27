@@ -122,7 +122,7 @@ export class Crowd {
     if (!this.b.cfg.markets || !this.b.cfg.econCommit || this.b.stopped) return;
     const cur = this.pending.get(c.keys.id);
     if (cur?.mb === c.mb) return;
-    const p = this.econLoop(c).finally(() => { if (this.pending.get(c.keys.id)?.mb === c.mb) this.pending.delete(c.keys.id); });
+    const p = this.econLoop(c).catch((e) => this.b.d.log("econ_error", { m: c.mb, err: String(e?.message ?? e).slice(0, 200) })).finally(() => { if (this.pending.get(c.keys.id)?.mb === c.mb) this.pending.delete(c.keys.id); });
     this.pending.set(c.keys.id, { mb: c.mb, p });
   }
   private async econLoop(c: MatchCtx) {

@@ -28,7 +28,7 @@ export const u8 = (v: number) => Buffer.from([v & 0xff]);
 export const u32 = (v: number) => { const b = Buffer.alloc(4); b.writeUInt32LE(v >>> 0); return b; };
 
 export const IX_NAMES = [
-  "create_match", "delegate_match", "open_lobby", "request_deal", "set_gate", "join_agent", "start_sim", "start_final",
+  "finalize_match_action", "create_match", "delegate_match", "open_lobby", "request_deal", "set_gate", "join_agent", "start_sim", "start_final",
   "commit_intent", "reveal_intent", "advance_beat", "crank", "tick", "end_sim", "abort_match", "abort_arena", "finalize_match",
 ] as const;
 export type IxName = (typeof IX_NAMES)[number];
@@ -46,6 +46,14 @@ export class Pdas {
   input(arena: PublicKey, slot: number) { return this.of([Buffer.from("in"), arena.toBuffer(), Buffer.from([slot])]); }
   drops(arena: PublicKey) { return this.of([Buffer.from("drops"), arena.toBuffer()]); }
   match(matchId: Uint8Array) { return this.of([Buffer.from("match"), Buffer.from(matchId)]); }
+  /** `["market", [arena id], [k]]` (econ.rs: the arena's number, not its key) */
+  market(id: number, k: number) { return this.of([Buffer.from("market"), Buffer.from([id]), Buffer.from([k])]); }
+  /** W3c: the ArenaVault PDA `["vault", arena]` (owns agent Crowns; never created) */
+  vault(arena: PublicKey) { return this.of([Buffer.from("vault"), arena.toBuffer()]); }
+  crown(m: PublicKey) { return this.of([Buffer.from("crown"), m.toBuffer()]); }
+  treasury() { return this.of([Buffer.from("treasury")]); }
+  assets() { return this.of([Buffer.from("assets")]); }
+  escrowAuth() { return this.of([Buffer.from("escrow_auth")]); }
   identity() { return this.of([Buffer.from("identity")]); }
   buffer(m: PublicKey) { return this.of([Buffer.from("buffer"), m.toBuffer()]); }
   delegationRecord(m: PublicKey) { return this.of([Buffer.from("delegation"), m.toBuffer()], DELEGATION_PROGRAM); }
@@ -53,11 +61,11 @@ export class Pdas {
 }
 
 /** The accounts of one arena (all derived; the maps come from the Arena account). */
-export interface ArenaKeys { id: number; arena: PublicKey; world: PublicKey; evlog: PublicKey; drops: PublicKey; inputs: PublicKey[]; maps: PublicKey[] }
+export interface ArenaKeys { id: number; arena: PublicKey; world: PublicKey; evlog: PublicKey; drops: PublicKey; markets: PublicKey[]; inputs: PublicKey[]; maps: PublicKey[] }
 
 export function arenaKeys(p: Pdas, id: number, maps: PublicKey[]): ArenaKeys {
   const arena = p.arena(id);
-  return { id, arena, world: p.world(arena), evlog: p.evlog(arena), drops: p.drops(arena), inputs: Array.from({ length: N }, (_, s) => p.input(arena, s)), maps };
+  return { id, arena, world: p.world(arena), evlog: p.evlog(arena), drops: p.drops(arena), markets: Array.from({ length: 5 }, (_, k) => p.market(id, k)), inputs: Array.from({ length: N }, (_, s) => p.input(arena, s)), maps };
 }
 
 export class ProgramIx {
@@ -65,7 +73,7 @@ export class ProgramIx {
   readonly version: ProgramVersion;
   /** the W3c build (cp/e-settle): join_agent gains `callsign` + the Match account. v1.2-P keeps the v1.1 signature. */
   readonly w3c: boolean;
-  constructor(p: Pdas, version: ProgramVersion = "1.1", w3c = false) { this.p = p; this.version = version; this.w3c = w3c; }
+  constructor(p: Pdas, version: ProgramVersion = "1.2", w3c = true) { this.p = p; this.version = version; this.w3c = w3c; }
   private ix(name: IxName, keys: AccountMeta[], ...data: Buffer[]) {
     return new TransactionInstruction({ programId: this.p.program, keys, data: Buffer.concat([disc(name), ...data]) });
   }
@@ -97,11 +105,14 @@ export class ProgramIx {
     if (callsign) Buffer.from(callsign).copy(cs, 0, 0, 32);
     return this.ix("join_agent", [...keys, W(m)], u8(slot), wallet.toBuffer(), cs);
   }
+  /** The gated starts (W3c, review M2): remaining `drop_queue, market_0 … market_4` (else BadDropQueue 6114), so a
+   * Completed match can always get its receipt. */
+  private econTail(a: ArenaKeys) { return this.w3c ? [R(a.drops), ...a.markets.map(R)] : []; }
   startSim(authority: PublicKey, a: ArenaKeys, m: PublicKey) {
-    return this.ix("start_sim", [S(authority), W(a.arena), W(a.world), W(m), R(a.maps[4])]);
+    return this.ix("start_sim", [S(authority), W(a.arena), W(a.world), W(m), R(a.maps[4]), ...this.econTail(a)]);
   }
   startFinal(authority: PublicKey, a: ArenaKeys, m: PublicKey, slots: [number, number, number]) {
-    return this.ix("start_final", [S(authority), W(a.arena), W(a.world), W(m), R(a.maps[4])], Buffer.from(slots));
+    return this.ix("start_final", [S(authority), W(a.arena), W(a.world), W(m), R(a.maps[4]), ...this.econTail(a)], Buffer.from(slots));
   }
 
   // ---------------------------------------------------------------- rollup: per beat
@@ -126,6 +137,10 @@ export class ProgramIx {
   endSim(authority: PublicKey, a: ArenaKeys) { return this.ix("end_sim", [S(authority), W(a.arena), R(a.world)]); }
   abortArena(authority: PublicKey, a: ArenaKeys) { return this.ix("abort_arena", [S(authority), W(a.arena), R(a.world)]); }
   abortMatch(authority: PublicKey, m: PublicKey, reason: number) { return this.ix("abort_match", [S(authority), R(this.p.config()), W(m)], u8(reason)); }
+  /** finalize with the Magic Action (W3c: mints the vault Crown, item 13, as it undelegates), as run-gated.ts f746af6 */
+  finalizeMatchAction(authority: PublicKey, m: PublicKey) {
+    return this.ix("finalize_match_action", [SW(authority), R(this.p.config()), W(m), R(this.p.escrowAuth()), R(MAGIC_PROGRAM), W(MAGIC_CONTEXT)]);
+  }
   finalizeMatch(authority: PublicKey, m: PublicKey) {
     return this.ix("finalize_match", [SW(authority), R(this.p.config()), W(m), R(MAGIC_PROGRAM), W(MAGIC_CONTEXT)]);
   }
