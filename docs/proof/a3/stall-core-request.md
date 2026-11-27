@@ -3,6 +3,10 @@
 **From:** W3 (gated mode, `arena-w3`). **To:** core (rush-core owner). rush-core is frozen for W3, so W3 changed
 nothing in `crates/rush-core/src`. Whether to change rush-core is Akash's decision.
 
+**Decision (Akash, 2026-11-27): approved — option 1** (cheaper route planning, identical results). Core owns the change;
+W3 re-runs W2 pin seed 1 and random seed 7 on chain when it lands. Fallback if option 1 cannot bound the worst case:
+option 2 with a World version gate (back to Akash for the new pins).
+
 ## What happens
 
 In full gated League matches on LiteSVM (1.4M CU per transaction), some ticks cannot be finished by any crank:

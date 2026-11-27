@@ -304,7 +304,8 @@ League); gated no-op crank 10,833. Transaction sizes: commit 282 B, reveal 267 B
 
 - **Cranks are about 95 % of all transactions.** A 12-agent League match is about 10–14k transactions unbatched
   (seed 3: 11,291 cranks + 2,396 commit/reveal + 182 advances, plus 28 resends).
-- **Batched (§5: 6 commits per tx, 12 reveals per tx, advance alone):** commit/reveal drop to 3 tx per RUSH beat
+- **Batched (§5: 6 commits per tx when the first seat pays the fee, 5 when a separate payer such as the keeper wallet signs too
+  (6 + payer = 1,318 B > 1,232 B, measured on the local stack), 12 reveals per tx, advance alone):** commit/reveal drop to 3 tx per RUSH beat
   (seed 3: 2,396 → about 447), so a match is about 11.9k transactions.
 - **Rate:** the longest match (10,082 ticks at 30 ticks/s ≈ 336 s of game time) needs about 34 crank tx/s plus
   ≤ 3 tx per beat for decisions. Doc 17 §6 measured 108 tx/s per sender, so **one sender keeps up**. W4
@@ -328,3 +329,8 @@ League); gated no-op crank 10,833. Transaction sizes: commit 282 B, reveal 267 B
 - v1.1 addendum (2026-11-27): throughput measured (§11); the committed IDL lists the gated errors 6100–6113 (names
   and codes as in §4); open item: a tick can need more than one transaction's CU (rush-core, A3 §8.5), so W4 must
   treat "every crank rung runs out of CU" as a stuck match. No layout, argument, code or event change.
+
+**v1.1 addendum (2026-11-27, R4 local stack):** no layout change. Batching note above (5 commits per tx with a
+separate fee payer). On the local MagicBlock stack (50 ms slots) a beat's decisions with the 10 s default window take
+≈ 1 s when every seat reveals; a sequential driver cannot meet a 1 s window (commits arrive after the deadline →
+`CommitClosed` 6105 → AUTO, which is the rule working, not a fault).

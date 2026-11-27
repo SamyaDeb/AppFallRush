@@ -273,4 +273,39 @@ sender (doc 17 §6): one sender keeps up; W4 should run two for headroom and fai
 ### 8.8 Not done in Phase 1
 
 - W2 pin seed 1 on chain (and any match that reaches a §8.5 tick): blocked on the core fix.
-- R4 (keeper `FR_PROGRAM=arena`, `tools/arena-w3/run-gated.ts`, local stack): not started; it is after the gate.
+- R4: done, see §9.
+
+## 9. R4: the gated driver on the local MagicBlock stack, 2026-11-27
+
+Decisions (Akash, 27 Nov): the rush-core stalled-tick fix is approved as option 1 (cheaper route planning, same
+results; core owns it, §8.5). The Phase 1 gate passes with W2 pin seed 1 (and random seed 7) open, "blocked on
+core"; W3 re-runs both when the fix lands. R4 went ahead (local only).
+
+**What ran.** `scripts/w3-local.sh` (heavy lock; builds `--features arena,localnet` → `.so` `22fb9ce9…`,
+1,343,704 B; mb-stack + 2 VRF oracles; the session-keys program cloned read-only from devnet, as P2) →
+`tools/keeper/setup.ts` with the keeper's new program switch `FR_PROGRAM=arena` (arena 5, 1 part, 12 InputBufs, the 5
+sealed map blobs, delegation) → `tools/arena-w3/run-gated.ts` (MATCHES=3, SEED=1): create_match + delegate_match on
+Solana, open_lobby → request_deal (VRF callback) → set_gate (window 10 s default) → join_agent ×12 → start_sim on the
+rollup; per beat commit (5 per tx, keeper wallet pays) → reveal (12 per tx; one RUSH beat in eight a seat withholds →
+deadline → AUTO) → advance_beat → pipelined cranks with the ladder 6000 → 4500 → 2250 → 1000 → … DONE → end_sim →
+finalize_match. Random intents (~20 % AUTO; the round's mode learned from what the program applies, so some are
+invalid → AUTO). Every gate's chain World is written as a W3PV1 dump and replayed offline by the W2 preview engine
+(`scripts/w3-preview-check.sh`, gateway `arena-w2` `6734964`, v1.1 defaults).
+
+| match | ticks | beats (RUSH) | intents applied / AUTO | withheld reveals | tx commit / reveal / advance | cranks sent (budget drops) | crank CU sample max / avg | beat wall p50 / p95 | wall s / game s | champion, Match on Solana | preview = chain |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | 11,907 | 171 (138) | 814 / 339 | 23 | 293 / 138 / 171 | 17,416 (48) | 1,167,639 / 514,651 | 1.0 / 10.1 s | 451 / 397 | 4, completed | start + 171 gates, hash `b70fcd1850978819` |
+| 2 | 8,681 | 156 (123) | 749 / 319 | 17 | 280 / 123 / 156 | 11,250 (21) | 1,273,837 / 511,807 | 0.9 / 10.1 s | 324 / 289 | 4, completed | start + 156 gates, hash `3efb567690613ee1` |
+| 3 | 9,295 | 181 (148) | 945 / 322 | 24 | 321 / 148 / 181 | 12,947 (35) | 1,082,347 / 521,771 | 1.0 / 10.1 s | 429 / 310 | 5, completed | start + 181 gates, hash `2de17c9205894062` |
+
+**Gate R4: 3/3** full gated 12-agent matches on the local stack; the chain World = the W2 preview replay at the start
+and at all 508 gates; every Match committed back to Solana as Completed with its champion. **Local slot time 50.0 ms**
+(rollup slots over the match / wall clock). Wall time ≈ 1.1–1.4× game time with this single-process driver (beats
+with a withheld reveal wait the full 10 s window, the p95). No tick in these 3 matches needed more than one crank at
+budget 1000 (no §8.5 stall); the lowest rung was used in each match. Evidence: `docs/proof/a3/local/`
+(`r4-local.json`, `r4-local.log`, `preview-r4.txt`, the three dumps `r4-local-m*.bin`).
+
+Found on the way: 6 commits + a separate fee payer is 1,318 B > 1,232 B, so the driver packs 5 (interface §11 note);
+`tools/keeper/setup.ts` needs `tsx` (`packages/shared` uses extensionless imports), so the commands run
+`node --import tsx`. The keeper switch leaves the live default unchanged (`FR_PROGRAM` unset = program `4yeh…`,
+`programs/target/idl/fall_rush.json`, keys unprefixed).

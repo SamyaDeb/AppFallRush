@@ -41,7 +41,11 @@
   `docs/proof/a3/stall-core-request.md`. Proof: A3 §8.
 
 ## Next
-- **W3 Phase 1 gate blocked on core:** the stalled-tick fix (A3 §8.5); W3 re-runs W2 pin seed 1 when it lands.
+- **W3 Phase 1 gate: passed** (Akash, 27 Nov) with W2 pin seed 1 + random seed 7 open on the core fix (option 1
+  approved, core owns it); W3 re-runs both when it lands.
+- **W3 R4 done (27 Nov):** 3/3 full gated 12-agent matches on the local MagicBlock stack, chain = W2 preview at all
+  508 gates, Matches back on Solana Completed; local slot 50 ms; keeper `FR_PROGRAM=arena` switch +
+  `tools/arena-w3/run-gated.ts` + `scripts/w3-local.sh` (A3 §9). Next for W3: R6 (W3c settle) on Akash's go.
 - **Remaining plan R1–R13** in doc 18 §1b. Now: R1 rebase W2 + W3 onto `arena`; R2 W3 close-out (v1.1 interface);
   start new sessions for W4 bridge (R3), W6 spectator (R7), W5 house agents + caster (R8), W8 skill (R9).
 - W2 done through W2d (`arena-w2`); W3a + W3b done (`arena-w3`, program ID `7KUt…gwv4`); mobile in its own session.
@@ -50,7 +54,6 @@
   Chaos, Ghost Duels; M0 setup + kill tests 27 Nov. Waiting on: the test phone, OK to install the Android toolchain.
 - Tuning candidates (not blocking): ROB steal cooldown (ROB qualifies 80 %), weak `block` / `knock_down` / `hunt` /
   `bait` / `patient`.
-- Local MagicBlock stack: arena IDL, keeper program switch, a gated driver, 3 local gated matches (A3 §7, no OK needed).
 - Devnet: plan in `docs/proof/A3-gated.md` §7 (≈ 20 SOL peak, ≈ 10.4 locked); **waiting for Akash's OK + wallets**.
 - W3c (Crown → ArenaVault, `claim_crown`): only after W3a/W3b are green and Akash says go.
 
@@ -58,7 +61,7 @@
 - W3 devnet deploy: Akash's OK, deployer + game-authority wallet paths (A3 §7).
 - W3c (vault / `claim_crown`): Akash's go.
 - **W3 → core:** a tick that needs > 1.4M CU in one crank (`bots::nav::best_route`), `docs/proof/a3/stall-core-request.md`;
-  rush-core change = Akash's decision.
+  Akash approved option 1 (same results) on 27 Nov; waiting for core.
 - **[ASK DEV3PACK] urgent:** Arena code was written before 27 Nov (W1, W2-0, W3-0); confirm allowed (doc 18 §5)
 - [ASK DEV3PACK] eligibility (doc 15 §3)
 - [ASK BYTE] WebGL in capture, caster role, call limit (doc 15 §3)

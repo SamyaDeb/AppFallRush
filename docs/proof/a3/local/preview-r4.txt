@@ -1,0 +1,5 @@
+gateway: fall-rush-arena-w2/services/arena-gateway @ 6734964
+heavy-lock: acquired (w3-preview) after 0s
+docs/proof/a3/local/r4-local-m1.bin: preview = chain at the start + 171 gates; DONE at tick 11907, champion slot 4, hash b70fcd1850978819
+docs/proof/a3/local/r4-local-m2.bin: preview = chain at the start + 156 gates; DONE at tick 8681, champion slot 4, hash 3efb567690613ee1
+docs/proof/a3/local/r4-local-m3.bin: preview = chain at the start + 181 gates; DONE at tick 9295, champion slot 5, hash 2de17c9205894062
