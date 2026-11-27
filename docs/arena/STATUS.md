@@ -57,6 +57,16 @@
 - Devnet: plan in `docs/proof/A3-gated.md` §7 (≈ 20 SOL peak, ≈ 10.4 locked); **waiting for Akash's OK + wallets**.
 - W3c (Crown → ArenaVault, `claim_crown`): only after W3a/W3b are green and Akash says go.
 
+- **Phase 1 review (27 Nov):** `docs/arena/reviews/PHASE1-REVIEW.md`, from four independent reviews plus a debate on
+  the stall fix. Engine contract holds; to fix:
+  - C1 (core): the unbounded per-slice CU;
+  - P1–P11 (program): Chaos Drop / advance griefing, writable accounts, the deadline at the gate, stale rings, humans
+    in gated lobbies, no Crown for an agent champion;
+  - G1–G7 (gateway): preview from the chain's intents, a resumable beat, exact `await_gate`, seat batching;
+  - E1–E8: evidence gaps.
+  Prompts: `docs/arena/prompts/PHASE2-PROMPT.md` (Phase 2 lead: bridge, program fixes, W3c, R5) and
+  `docs/arena/prompts/PHASE2-W2-FIXES.md` (W2).
+
 ## Blocked / waiting
 - W3 devnet deploy: Akash's OK, deployer + game-authority wallet paths (A3 §7).
 - W3c (vault / `claim_crown`): Akash's go.
