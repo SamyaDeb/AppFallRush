@@ -51,9 +51,20 @@ doc 07 path `/internal/v1/seats/{seat}/…` was ambiguous. W5 has not started; t
 | GET | `/internal/v1/worlds/{id}/seats/{seat}/state` | — | StateView |
 | POST | `/internal/v1/worlds/{id}/seats/{seat}/act` | `{intent, arg?, say?, thought?, beat?}` (`say` ≤ 120, `thought` ≤ 160 chars, control chars dropped) | StateView after that beat resolved (long-poll ≤ 11 s) |
 | GET | `/internal/v1/worlds/{id}/events` | — | SSE: `beat_open {beat, deadline_s, seats[]}`, `beat_resolved {beat}`, `phase {phase, round}` |
+| POST | `/internal/v1/worlds/{id}/caster/act` | `{action, arg?, line?}` | the HOUSE CASTER (W5 R-3/4/5): caster view + `label: "HOUSE CASTER"`, `byte_caster_active`; returns at the next decision beat |
+| GET | `/internal/v1/worlds/{id}/caster/state` | — | the house caster's view (side-effect free) |
 | POST | `/internal/v1/chain-events` | `ChainEvent` JSON (§4) | `{ok}` — bridge → gateway, `Bearer $ARENA_BRIDGE_TOKEN` (W2d) |
 
 - 401 without / with a wrong service token; 404 for an unknown world or a seat that is not a house seat.
+- **SSE resume (W5 R-2):** every event carries an SSE `id` (per world, +1 each event). A client that reconnects with
+  `Last-Event-ID: <id>` (or `?from=<id>`) first receives the events after it that are still in the ring (the last 256),
+  then the live stream, without duplicates. `phase {phase: "round", round, beat}` is sent when a round's first beat
+  opens (besides `ended` / `aborted`).
+- **House caster (W5 R-3/4/5):** the same actions as the public caster role, scored as `house-caster`; its frames
+  carry `by: "HOUSE"` (Byte casters' `by: "BYTE"`). It **yields** while a Byte caster acted or read state in the last
+  60 s: the act is refused with a readable `error` and nothing is published. `line` (≤ 140 chars, control characters
+  dropped; the runner moderates it) is published as `{"t":"caster","action":"line","of":<action>,"line","by"}` after
+  an accepted action; the public `/v1/act` takes the same optional `line` for Byte casters.
 - `intent: "auto"` is accepted and logged `source: auto`. `beat` (optional): naming a beat that already closed gets a
   readable refusal (`"beat 3 already closed; now deciding beat 5"`); without it an act applies to the open beat, or
   to the next one if the beat is resolving (`applied_to_beat`).

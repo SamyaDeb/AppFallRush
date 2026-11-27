@@ -239,7 +239,10 @@ pub async fn start(State(app): State<AppRef>, Json(b): Json<StartBody>) -> Respo
         let key = auth::issue(&app.token, &Grant { rid: rid.clone(), world: wid.clone(), exp });
         count_call(&app, &rid);
         let state = match http::world_of(&app, &wid) {
-            Some(w) => caster_view(&w, &rid, None),
+            Some(w) => {
+                w.shared.lock().unwrap().byte_caster_at = Some(std::time::Instant::now()); // W5 R-3
+                caster_view(&w, &rid, None)
+            }
             None => lobby_caster_view(&app, &wid),
         };
         return Json(json!({"apiKey": key, "rid": rid, "world": {"id": wid}, "state": state})).into_response();
@@ -326,6 +329,9 @@ pub struct ByteAct {
     pub action: Value,
     #[serde(default)]
     pub arg: Value,
+    /// Casters: an optional narration line for the stream (≤ 140 chars, control characters dropped; W5 R-5).
+    #[serde(default)]
+    pub line: Value,
 }
 
 /// `POST /v1/act`: players `{intent, arg?}` (plus `watch`), caster `{action, arg?}`.
@@ -358,7 +364,9 @@ pub async fn act(State(app): State<AppRef>, h: HeaderMap, Json(b): Json<ByteAct>
         }
         RunKind::Caster => {
             let action = arg_text(&b.action).or_else(|| arg_text(&b.intent)).unwrap_or_default();
-            let err = caster_act(&w, &g.rid, action.trim(), arg_text(&b.arg).filter(|a| !unrendered(a)).as_deref());
+            w.shared.lock().unwrap().byte_caster_at = Some(std::time::Instant::now()); // W5 R-3: the house caster yields
+            let line = crate::arena::clip(arg_text(&b.line).filter(|a| !unrendered(a)), 140);
+            let err = caster_act(&w, &g.rid, action.trim(), arg_text(&b.arg).filter(|a| !unrendered(a)).as_deref(), line, "BYTE");
             // refusals wait too: a caster never needs two calls in one beat (call budget)
             w.wait_next_decision_beat(http::ACT_WAIT).await;
             Json(caster_view(&w, &g.rid, err)).into_response()
@@ -379,8 +387,21 @@ fn in_lobby(app: &AppRef, g: &Grant, kind: &RunKind, error: Option<&str>) -> Opt
     })
 }
 
-/// Applies a caster action; `Some(error sentence)` when refused.
-fn caster_act(w: &ArenaWorld, rid: &str, action: &str, arg: Option<&str>) -> Option<String> {
+/// Applies a caster action; `Some(error sentence)` when refused. `by` labels the frames ("BYTE" / "HOUSE", W5 R-4);
+/// `line` (already clipped) is published with the action (W5 R-5), or alone with `pass`; a refused action publishes
+/// nothing.
+pub fn caster_act(w: &ArenaWorld, rid: &str, action: &str, arg: Option<&str>, line: Option<String>, by: &str) -> Option<String> {
+    let beat = { w.shared.lock().unwrap().beat };
+    let r = caster_act_inner(w, rid, action, arg, by);
+    if r.is_none() {
+        if let Some(l) = line {
+            w.publish(beat, &json!({"t": "caster", "action": "line", "of": action, "line": l, "by": by}));
+        }
+    }
+    r
+}
+
+fn caster_act_inner(w: &ArenaWorld, rid: &str, action: &str, arg: Option<&str>, by: &str) -> Option<String> {
     let agent_ids: Vec<String> = w.seats.iter().filter(|s| s.kind != Kind::Bot).map(|s| s.id.clone()).collect();
     let agent = |a: Option<&str>| -> Result<u8, String> {
         a.and_then(|id| w.seat(id).filter(|s| s.kind != Kind::Bot)).map(|s| s.slot).ok_or_else(|| format!("{action} needs an agent id; agents: {}", agent_ids.join(", ")))
@@ -395,7 +416,7 @@ fn caster_act(w: &ArenaWorld, rid: &str, action: &str, arg: Option<&str>) -> Opt
                 Some(h) => {
                     let h = h.to_string();
                     drop(sh);
-                    w.publish(beat, &json!({"t": "caster", "action": "call_highlight", "highlight": h}));
+                    w.publish(beat, &json!({"t": "caster", "action": "call_highlight", "highlight": h, "by": by}));
                     None
                 }
                 None => Some(format!("call_highlight needs a highlight id; highlights: {}", if ids.is_empty() { "none yet".to_string() } else { ids.join(", ") })),
@@ -403,7 +424,7 @@ fn caster_act(w: &ArenaWorld, rid: &str, action: &str, arg: Option<&str>) -> Opt
         }
         "focus" => match agent(arg) {
             Ok(s) => {
-                w.publish(beat, &json!({"t": "caster", "action": "focus", "focus": s}));
+                w.publish(beat, &json!({"t": "caster", "action": "focus", "focus": s, "by": by}));
                 None
             }
             Err(e) => Some(e),
@@ -442,7 +463,10 @@ pub async fn state(State(app): State<AppRef>, h: HeaderMap) -> Response {
     let Some(w) = http::world_of(&app, &g.world) else { return (StatusCode::NOT_FOUND, Json(json!({"error": "unknown world"}))).into_response() };
     match kind {
         RunKind::Player(slot) => Json(player_view(&app, &w, slot, None, None)).into_response(),
-        _ => Json(caster_view(&w, &g.rid, None)).into_response(),
+        _ => {
+            w.shared.lock().unwrap().byte_caster_at = Some(std::time::Instant::now()); // W5 R-3
+            Json(caster_view(&w, &g.rid, None)).into_response()
+        }
     }
 }
 

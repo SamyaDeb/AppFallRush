@@ -74,6 +74,8 @@ pub fn router(app: AppRef) -> Router {
         .route("/internal/v1/worlds/{id}/events", get(sse))
         .route("/internal/v1/worlds/{id}/seats/{seat}/state", get(seat_state))
         .route("/internal/v1/worlds/{id}/seats/{seat}/act", post(seat_act))
+        .route("/internal/v1/worlds/{id}/caster/act", post(house_caster_act))
+        .route("/internal/v1/worlds/{id}/caster/state", get(house_caster_state))
         .layer(axum::middleware::map_response(cors))
         .with_state(app)
 }
@@ -294,26 +296,88 @@ async fn seat_act(State(app): State<AppRef>, h: HeaderMap, Path((id, seat)): Pat
     Json(act_and_wait(&w, slot, b, Source::Llm).await).into_response()
 }
 
-async fn sse(State(app): State<AppRef>, h: HeaderMap, Path(id): Path<String>) -> Response {
+async fn sse(State(app): State<AppRef>, h: HeaderMap, Path(id): Path<String>, Query(q): Query<SseQ>) -> Response {
     if !service_ok(&app, &h) {
         return err(StatusCode::UNAUTHORIZED, "service token required");
     }
     let Some(w) = world_of(&app, &id) else { return err(StatusCode::NOT_FOUND, "unknown world") };
-    let rx = w.internal.subscribe();
-    let s = futures_util::stream::unfold(rx, |mut rx| async move {
+    // W5 R-2: every event carries `id:`; a client that reconnects with `Last-Event-ID` (or `?from=`) first gets the
+    // events it missed that are still in the ring (the last INTERNAL_RING), then the live stream, without duplicates
+    let from = h.get("last-event-id").and_then(|v| v.to_str().ok()).and_then(|v| v.trim().parse::<u64>().ok()).or(q.from);
+    let rx = w.internal.subscribe(); // subscribe before reading the ring: nothing falls between the two
+    let backlog: std::collections::VecDeque<(u64, Arc<str>)> = from.map(|f| w.internal_since(f).into()).unwrap_or_default();
+    let last = backlog.back().map(|x| x.0).or(from).unwrap_or(0);
+    let ev = |(id, m): (u64, Arc<str>)| {
+        let v: Value = serde_json::from_str(&m).unwrap_or(Value::Null);
+        let name = v["event"].as_str().unwrap_or("message").to_string();
+        Ok::<_, std::convert::Infallible>(Event::default().id(id.to_string()).event(name).data(&*m))
+    };
+    let s = futures_util::stream::unfold((rx, backlog, last), move |(mut rx, mut backlog, last)| async move {
+        if let Some(x) = backlog.pop_front() {
+            return Some((ev(x), (rx, backlog, last)));
+        }
         loop {
             match rx.recv().await {
-                Ok(m) => {
-                    let v: Value = serde_json::from_str(&m).unwrap_or(Value::Null);
-                    let name = v["event"].as_str().unwrap_or("message").to_string();
-                    return Some((Ok::<_, std::convert::Infallible>(Event::default().event(name).data(&*m)), rx));
-                }
+                Ok((id, m)) if id > last => return Some((ev((id, m)), (rx, backlog, id))),
+                Ok(_) => continue, // already sent from the backlog
                 Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => continue,
                 Err(_) => return None,
             }
         }
     });
     Sse::new(s).keep_alive(KeepAlive::default()).into_response()
+}
+
+#[derive(Deserialize)]
+pub struct SseQ {
+    from: Option<u64>,
+}
+
+#[derive(Deserialize)]
+pub struct HouseCasterAct {
+    #[serde(default)]
+    pub action: Option<String>,
+    #[serde(default)]
+    pub arg: Option<String>,
+    /// Narration for the stream (≤ 140 chars, control characters dropped), published in the `caster` frame.
+    #[serde(default)]
+    pub line: Option<String>,
+}
+
+/// The house caster's id in predictions and scoring.
+pub const HOUSE_CASTER_RID: &str = "house-caster";
+
+/// W5 R-3 / R-4 / R-5: `POST /internal/v1/worlds/{id}/caster/act` — the HOUSE CASTER (service token). Same actions as
+/// the public caster role, labelled HOUSE in frames, with an optional narration `line`; it yields to a Byte caster
+/// active in the last 60 s (refused with a readable error, nothing published). Returns at the next decision beat.
+async fn house_caster_act(State(app): State<AppRef>, h: HeaderMap, Path(id): Path<String>, Json(b): Json<HouseCasterAct>) -> Response {
+    if !service_ok(&app, &h) {
+        return err(StatusCode::UNAUTHORIZED, "service token required");
+    }
+    let Some(w) = world_of(&app, &id) else { return err(StatusCode::NOT_FOUND, "unknown world") };
+    let e = if w.byte_caster_active() {
+        Some("a Byte caster is casting this match; the house caster yields (nothing published)".to_string())
+    } else {
+        let action = b.action.unwrap_or_default();
+        crate::byte::caster_act(&w, HOUSE_CASTER_RID, action.trim(), b.arg.as_deref().map(str::trim).filter(|a| !a.is_empty()), arena::clip(b.line, 140), "HOUSE")
+    };
+    w.wait_next_decision_beat(ACT_WAIT).await;
+    let mut v = crate::byte::caster_view(&w, HOUSE_CASTER_RID, e);
+    v["label"] = "HOUSE CASTER".into();
+    v["byte_caster_active"] = w.byte_caster_active().into();
+    Json(v).into_response()
+}
+
+/// `GET /internal/v1/worlds/{id}/caster/state` — the house caster's view (side-effect free).
+async fn house_caster_state(State(app): State<AppRef>, h: HeaderMap, Path(id): Path<String>) -> Response {
+    if !service_ok(&app, &h) {
+        return err(StatusCode::UNAUTHORIZED, "service token required");
+    }
+    let Some(w) = world_of(&app, &id) else { return err(StatusCode::NOT_FOUND, "unknown world") };
+    let mut v = crate::byte::caster_view(&w, HOUSE_CASTER_RID, None);
+    v["label"] = "HOUSE CASTER".into();
+    v["byte_caster_active"] = w.byte_caster_active().into();
+    Json(v).into_response()
 }
 
 async fn replay(State(app): State<AppRef>, Path(id): Path<String>) -> Response {

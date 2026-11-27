@@ -85,7 +85,8 @@ The client drops buffered frames after `tick` and resyncs to the next snapshot-l
 
 ### `caster`
 ```json
-{"t":"caster","action":"call_highlight|focus","highlight":"h17","focus":3}
+{"t":"caster","action":"call_highlight|focus","highlight":"h17","focus":3,"by":"BYTE|HOUSE"}
+{"t":"caster","action":"line","of":"pass|call_highlight|focus|predict_winner|predict_next_out","line":"Nell clings on!","by":"BYTE|HOUSE"}
 ```
 
 ### `market` (read-only, from `/live` data)

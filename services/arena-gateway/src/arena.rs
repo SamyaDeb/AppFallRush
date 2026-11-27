@@ -141,7 +141,19 @@ pub struct Shared {
     pub eliminations: Vec<(u32, u8)>,
     /// Caster predictions (sealed: views show only their kind until they resolve).
     pub predictions: Vec<Prediction>,
+    /// W5 R-2: the last internal (house-runner) events with their ids, for SSE resume (`Last-Event-ID` / `?from=`).
+    pub internal_ring: VecDeque<(u64, Arc<str>)>,
+    pub internal_seq: u64,
+    /// W5 R-2: the round of the last opened beat (a `phase: round` event when it changes).
+    pub last_round: u8,
+    /// W5 R-3: when a Byte (public) caster last acted or read state; the house caster yields while it is recent.
+    pub byte_caster_at: Option<Instant>,
 }
+
+/// Internal events kept for SSE resume.
+pub const INTERNAL_RING: usize = 256;
+/// W5 R-3: the house caster yields while a Byte caster was active this recently.
+pub const BYTE_CASTER_PRIORITY: Duration = Duration::from_secs(60);
 
 #[derive(Clone, Debug, Serialize)]
 pub struct Highlight {
@@ -204,7 +216,8 @@ pub struct ArenaWorld {
     pub maps: Arc<MapSet>,
     pub shared: Mutex<Shared>,
     pub spect: broadcast::Sender<Msg>,
-    pub internal: broadcast::Sender<Arc<str>>,
+    /// Internal events (house runners' SSE): (id, JSON). Ids are per world and increase by 1 (resume, W5 R-2).
+    pub internal: broadcast::Sender<(u64, Arc<str>)>,
     pub resolved: watch::Sender<u32>,
     /// Beats opened so far (beat + 1 after each open).
     pub opened: watch::Sender<u32>,
@@ -241,7 +254,29 @@ impl ArenaWorld {
     }
 
     fn internal_event(&self, v: Value) {
-        let _ = self.internal.send(Arc::from(v.to_string()));
+        let msg: Arc<str> = Arc::from(v.to_string());
+        let id = {
+            let mut sh = self.shared.lock().unwrap();
+            sh.internal_seq += 1;
+            let id = sh.internal_seq;
+            sh.internal_ring.push_back((id, msg.clone()));
+            while sh.internal_ring.len() > INTERNAL_RING {
+                sh.internal_ring.pop_front();
+            }
+            id
+        };
+        let _ = self.internal.send((id, msg));
+    }
+
+    /// Internal events after `from` still in the ring (SSE resume), oldest first.
+    pub fn internal_since(&self, from: u64) -> Vec<(u64, Arc<str>)> {
+        let sh = self.shared.lock().unwrap();
+        sh.internal_ring.iter().filter(|(id, _)| *id > from).cloned().collect()
+    }
+
+    /// W5 R-3: is a Byte caster casting (active within [`BYTE_CASTER_PRIORITY`])?
+    pub fn byte_caster_active(&self) -> bool {
+        self.shared.lock().unwrap().byte_caster_at.is_some_and(|t| t.elapsed() < BYTE_CASTER_PRIORITY)
     }
 
     /// The text form of an intent record for this world's seat ids.
@@ -352,7 +387,7 @@ impl ArenaWorld {
     }
 }
 
-fn clip(s: Option<String>, n: usize) -> Option<String> {
+pub fn clip(s: Option<String>, n: usize) -> Option<String> {
     s.map(|t| t.chars().filter(|c| !c.is_control()).take(n).collect::<String>()).filter(|t| !t.trim().is_empty())
 }
 
@@ -468,6 +503,10 @@ fn assemble(id: String, format: String, rounds: Rounds, seats: Vec<Seat>, m: Mat
         stalled: None,
         aborted: false,
         champion: None,
+        internal_ring: VecDeque::new(),
+        internal_seq: 0,
+        last_round: 0,
+        byte_caster_at: None,
         settled: false,
         ended_at: None,
         highlights: VecDeque::new(),
@@ -798,6 +837,17 @@ pub async fn drive_from(w: Arc<ArenaWorld>, chain: Arc<dyn ChainBridge>, key: Ar
             return;
         }
         let live = sim.live_mask(w.agent_mask);
+        // W5 R-2: a `phase: round` event when a new round's first beat opens (house runners learn the mode change)
+        let rn = frames::round_no(&sim.w);
+        let new_round = {
+            let mut sh = w.shared.lock().unwrap();
+            let changed = sh.last_round != rn;
+            sh.last_round = rn;
+            changed
+        };
+        if new_round {
+            w.internal_event(json!({"event":"phase","phase":"round","round":rn,"beat":beat}));
+        }
         let preset_now = preset.take();
         // open the beat. G4: the local window never runs past the chain's deadline (minus the margin)
         let deadline = decision_close(Instant::now(), pace.deadline, pace.margin, chain_close.take());
