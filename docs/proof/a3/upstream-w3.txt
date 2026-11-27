@@ -1,0 +1,53 @@
+heavy-lock: acquired (w3-test) after 0s
+# W3 upstream suites 2026-11-27T00:06:10Z @ f36de01+dirty
+c18423f5e4ab9f03b14868e662e85e644541b0f25b068d9db19ee2324e092416  /Users/samya/Downloads/fall-rush-arena-w3/programs/target/deploy/fall_rush.so
+adc98a74bdea7e9af4d9587bd2e317aa63a97cffa7aef2068f096c86127aaf48  /Users/samya/Downloads/fall-rush-arena-w3/programs/target/deploy/fall_rush_arena.so
+=== econ (feature off)
+test cashout_mints_committed_spl_once ... ok
+test chaos_drop_purchases ... ok
+test chips_faucet_and_session_keys ... ok
+test early_champion_refunds_unplayed_qualify ... FAILED
+test markets_windows_payouts_refunds ... ok
+test qualify_bet_needs_two_alive ... ok
+test receipt_and_core_rewards ... ok
+test submit_input_past_ticks_skipped ... ok
+thread 'early_champion_refunds_unplayed_qualify' (7798954) panicked at rush-core-sbf-check/tests/econ.rs:551:122:
+test result: FAILED. 7 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.11s
+=== p6 (feature off)
+test sealed_champion_bets_happy_path_tampering_forfeits ... ok
+test sealed_refunds_on_abort_and_book_pick ... ok
+test seasons_record_achievements_trophy ... ok
+test start_final_round_phase_keeps_final_window_open ... ok
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+=== harden (feature off)
+test start_sim_round_phase_and_aborted_match_never_ticks ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.36s
+=== econ (feature arena)
+test cashout_mints_committed_spl_once ... ok
+test chaos_drop_purchases ... ok
+test chips_faucet_and_session_keys ... ok
+test early_champion_refunds_unplayed_qualify ... FAILED
+test markets_windows_payouts_refunds ... ok
+test qualify_bet_needs_two_alive ... ok
+test receipt_and_core_rewards ... ok
+test submit_input_past_ticks_skipped ... ok
+thread 'early_champion_refunds_unplayed_qualify' (7800919) panicked at rush-core-sbf-check/tests/econ.rs:551:122:
+test result: FAILED. 7 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.11s
+=== p6 (feature arena)
+test sealed_champion_bets_happy_path_tampering_forfeits ... ok
+test sealed_refunds_on_abort_and_book_pick ... ok
+test seasons_record_achievements_trophy ... ok
+test start_final_round_phase_keeps_final_window_open ... ok
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+=== harden (feature arena)
+test start_sim_round_phase_and_aborted_match_never_ticks ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.35s
+=== cargo test -p fall_rush (feature off)
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+=== cargo test -p fall_rush --features arena
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+ALLDONE

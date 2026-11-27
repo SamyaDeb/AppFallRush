@@ -1,6 +1,7 @@
 # Interface: `fall_rush` gated mode (Arena W3)
 
-**Version:** v1 **FROZEN** · 2026-11-25 · branch `arena-w3` from `b7ea7a0`
+**Version:** v1.1 **FROZEN** · 2026-11-26 · branch `arena-w3` (rebased on `arena` `3638c6b`: Fall Rush sync 1 + W1
+decisions). v1 frozen 2026-11-25. What changed: changelog at the end; every v1.1 rule is marked **(v1.1)**.
 **Frozen:** Akash accepted decisions G-1…G-7 (§9) as drafted. Any change bumps the version and gets a changelog line at
 the end of this file.
 **Readers:** W2 gateway (commit / reveal / preview / chain compare), W4 bridge (job driver), W6 spectator (core version).
@@ -13,7 +14,8 @@ has none of this: no new instruction, no new account bytes, no behaviour change 
 
 | | Live (`fall_rush`) | Arena (`fall_rush_arena`) |
 |---|---|---|
-| Program ID | `4yehffTS5zxw9vqHpmiAgxoqqUDBVgrCTyH5eyL4Dsk4` (never touched) | **TBD**, generated into `programs/target/deploy/fall_rush_arena-keypair.json` (gitignored: `target/`, `*keypair*.json`) |
+| Program ID | `4yehffTS5zxw9vqHpmiAgxoqqUDBVgrCTyH5eyL4Dsk4` (never touched) | **`7KUtUjMqAB2dy5e15DDdcSPkXCtSNuxX7d3Ef6aGgwv4`** (keypair in `programs/target/deploy/fall_rush_arena-keypair.json`, gitignored; backup outside the repo) |
+| IDL | `programs/target/idl/fall_rush.json` | **`docs/arena/interfaces/fall_rush_arena.json`** (committed; `bash scripts/w3-idl.sh`: `anchor idl build -p fall_rush -- --features arena`, plus the gated errors 6100–6113, which Anchor's one-error-enum IDL builder leaves out) |
 | Source | `programs/fall_rush` | same crate; `declare_id!` under `#[cfg(feature = "arena")]` |
 | Build | `anchor build` (unchanged) | `cargo build-sbf --manifest-path programs/fall_rush/Cargo.toml --features arena --sbf-out-dir programs/target/arena`, copied to `programs/target/deploy/fall_rush_arena.so` |
 | VRF identity, PDAs | derived from the live ID | derived from the Arena ID (all PDAs differ; no account is shared with the live program) |
@@ -39,7 +41,7 @@ by `init_arena` / `init_input` before delegation, so no realloc is ever needed.
 | 1448 | `beat_deadline_slot` | u64 LE | end of the decision window of `beat` |
 | 1456 | `commit_mask` | u16 LE | slots committed for `beat` |
 | 1458 | `reveal_mask` | u16 LE | slots revealed for `beat` |
-| 1460 | `elig_mask` | u16 LE | `agent_mask & director alive`, refreshed at every advance (may commit) |
+| 1460 | `elig_mask` | u16 LE | `agent_mask & dir.alive` **of the gate World (v1.1)**: set at the start and refreshed when a gate is reached (and again at advance, same value). The seats that may commit for `beat` |
 | 1462 | `live_mask` | u16 LE | agent seats in play at the last gate (RUSH and `rules::simulates`); 0 outside RUSH |
 | 1464 | `auto_mask` | u16 LE | live seats of the running beat that play AUTO (no reveal, or invalid intent) |
 | 1466 | `drop_cut` | u8 | Chaos Drops: `DropQueue.count` taken at the last advance (§6) |
@@ -108,9 +110,20 @@ expired). Effect: `InputBuf.owner = seat`, `.token = token or default`, `Arena.o
 ### `start_sim()` (existing instruction; gated branch)
 Unchanged when `gate_mode == 0`. When GATED: as today, then for each agent slot tier GOOD, then
 `set_league(w, agent_mask)` (the `rush-sim split-check --intents` set-up); `beat = 0`, `gate_reached = 1`,
-`gate_tick = world.tick`, `cur_intents` = AUTO, `elig_mask = agent_mask`, `live_mask = 0`,
+`gate_tick = world.tick`, `cur_intents` = AUTO, `elig_mask = agent_mask & dir.alive` (v1.1), `live_mask = 0`,
 `beat_deadline_slot = now + window_slots`. No timed task is scheduled (the bridge must not call `schedule_ticks`).
-Emits `GatedStart`.
+Emits `GatedStart`. Any number of agent seats ≥ 1 (bots fill the rest of the 12); the Arena default is 12 agent
+seats (D-A1-1: targets 8, 5, 3, 1); the 4-seat minimum is the director service's lobby rule, not the program's.
+
+### `start_final(slots: [u8; 3])` (existing instruction; gated branch, v1.1: `rounds: final_only`)
+Unchanged when `gate_mode == 0` (the live Final after Classic rounds 1–3). When GATED: the short demo match that
+starts at the Final. Same accounts and checks as the gated `start_sim` (authority, LOBBY, Match **Dealt**, ≥ 1 agent
+seat), plus: the 3 slots distinct and < 12 (else `SlotNotAlive` / `InvalidChampion`). The World is the live
+`start_final`'s rule: `director::start_final(vrf_seed, 12, roster_hash, alive = slots, elim = 0)`, i.e. the listed
+slots alive and every other slot eliminated in round 3 (reason 0); roster as the gated `start_sim`. Then agent tiers +
+`set_league(agent_mask)` and beat 0 open exactly as the gated `start_sim` (beats from the Final's intro). The Match is
+mirrored as a full on-chain match (no `MATCH_FINAL_MODE`): slots, round 4, champion and `Completed` come from the
+director. Emits `GatedStart`.
 
 ### `commit_intent(slot: u8, beat: u32, commit: [u8; 32])`
 Signer: `InputBuf.owner` of `slot`. Accounts: `owner` (signer), `arena` (mut), `input` (mut), `session_token`
@@ -134,14 +147,17 @@ director phase < DONE; and either `live ⊆ reveal_mask` or `now_slot ≥ beat_d
 Effect (World at the gate, decoded once):
 - for each slot: `cur_intents[s]` = the revealed record of `beat` if `s ∈ live` and `intent_valid(w, s, i)`, else AUTO;
   `auto_mask` = live slots left AUTO;
-- `mark_* = BeatMark::at(w, map)`; `live_mask = live`; `elig_mask = agent_mask & dir.alive`;
+- `mark_* = BeatMark::at(w, map)`; `live_mask = live`; `elig_mask = agent_mask & dir.alive` (the gate World's: the
+  value the gate already wrote);
 - `drop_cut = DropQueue.count` (if passed and it belongs to this arena + match, else unchanged) (G-5);
 - `gate_reached = 0`; `beat += 1`; `commit_mask = reveal_mask = 0`; `beat_open_slot = now`;
   `beat_deadline_slot = now + window_slots`.
 Emits `BeatAdvanced`.
 
 ### `tick()` / `crank(budget)` (existing; gated behaviour)
-Same accounts. In GATED mode `arena` must be **writable** (else no-op `BAD_ACCOUNTS`).
+Same accounts (+ the optional `drop_queue` at index 21). In GATED mode `arena` must be **writable** (else no-op
+`BAD_ACCOUNTS`). harden #12: a `Match` with status Aborted never ticks: no-op **`NOT_RUNNING = 2`**, checked before
+any gate logic (World bytes unchanged).
 - At a tick start (`part_pending == 0`) with `gate_reached == 1`: no-op, code **`GATED = 5`**. World bytes and
   `WorldAcc.tick` are untouched (the usual no-op counters `executions` / `last_code` still move).
 - A tick in progress (`part_pending ≠ 0`) always continues: gating happens only at tick boundaries.
@@ -149,8 +165,9 @@ Same accounts. In GATED mode `arena` must be **writable** (else no-op `BAD_ACCOU
   written back.
 - The real-time `NOT_DUE` gate is skipped (the beat gate paces the match) (G-6).
 - Part 0 of the beat's first tick (`w.tick == mark_tick`): Chaos Drops ingested up to `drop_cut` only (G-5).
-- After a **completed** tick: if `beat_boundary(w, map, mark)` → `gate_reached = 1`, `gate_tick = w.tick`,
-  emit `GateReached` (G-1).
+- After a **completed** tick: if `beat_boundary(w, map, mark)` **or the director reached DONE (v1.1)** →
+  `gate_reached = 1`, `gate_tick = w.tick`, `elig_mask = agent_mask & dir.alive` (v1.1), emit `GateReached` (G-1).
+  After DONE every crank is the `GATED` no-op and `advance_beat` fails `MatchOver`; the bridge calls `end_sim`.
 
 ## 5. Beat lifecycle (what the bridge does)
 
@@ -171,15 +188,24 @@ crank(budget) … until gate_reached     meanwhile commit/reveal for beat 1 may 
 - A reveal for a beat that was already advanced fails `WrongBeat`; that seat played AUTO (`auto_mask`).
 - Session revoked or expired: `commit_intent` fails, so the seat plays AUTO (visible in `auto_mask`) (G-4).
 - The crank's adaptive budget (`tools/keeper/crank.ts`) must treat `GATED` as "waiting", not "stuck".
+- **Batching (v1.1, no semantic change):** several instructions per transaction are allowed and keep the same rules
+  (they run in order). Measured (§11): `commit_intent` × 6 per transaction (6 seat signatures, 1,182 B), all 12
+  `reveal_intent` in one transaction (1,026 B, any payer), `advance_beat` alone (12 reveals + advance = 1,253 B, over
+  the 1,232 B limit). Per RUSH beat of 12 seats: 2 + 1 + 1 = **4 transactions instead of 25**.
+- **Aborting a gated match:** `abort_match` (the Match) **and** `abort_arena` (the arena). `abort_match` alone already
+  freezes the World (cranks = `NOT_RUNNING`), but only `abort_arena` closes `commit` / `reveal` / `advance`
+  (`GateOff`), because `advance_beat` has no `Match` account.
 
 ## 6. Determinism contract (gateway preview = chain)
 
 The World after each beat equals this native replay with rush-core `VERSION = 3`:
 1. `World::new(lobby)` → `director::start_match(vrf_seed, 12, roster_hash)` (roster: humans' wallets, everything
-   else `bot:<slot>`); agent slots `tier = GOOD`; `set_league(w, agent_mask)`.
+   else `bot:<slot>`), or for `final_only` (v1.1) `director::start_final(vrf_seed, 12, roster_hash, alive, elim = 0)`;
+   agent slots `tier = GOOD`; `set_league(w, agent_mask)`.
 2. Per beat: `w.intents = cur_intents` (from `BeatAdvanced`); `mark = BeatMark::at(w, map)`; then repeat
    `step_slice` (any budget; the result does not depend on it) with `needs_map` → `load_round` at tick starts, until a
-   completed tick where `beat_boundary(w, map, mark)`.
+   completed tick where `beat_boundary(w, map, mark)` **or `dir.phase ≥ DONE` (v1.1; the gateway's
+   `run_beat_opts(stop_at_done = true)`)**. The World at the last gate is the World at DONE.
 3. Chaos Drops (Final RUSH only, unchanged rule): purchases up to `drop_cut` enter at the beat's first tick with the
    usual telegraph (`drops::TELEGRAPH` = 23 ticks).
 4. Compare `World::hash()` (or the raw bytes at `WorldAcc` offset 208, length at 132) after every gate. Mismatch = P0,
@@ -210,17 +236,22 @@ the gateway should refuse.
 
 Session failures reuse the live `SessionInvalid` / `Unauthorized`.
 
-## 8. Events (Anchor `emit!`, "Program data:" logs)
+## 8. Events (Anchor `emit!`, "Program data:" logs) — byte layout frozen (v1.1)
 
-| Event | Fields | From |
-|---|---|---|
-| `GatedStart` | arena, match, agent_mask u16, core_version u16, window_slots u32, deadline_slot u64 | `start_sim` |
-| `IntentCommitted` | arena, beat u32, slot u8, commit [32] | `commit_intent` |
-| `IntentRevealed` | arena, beat u32, slot u8, code u8, arg i8 | `reveal_intent` |
-| `BeatAdvanced` | arena, beat u32 (now running), start_tick u32, deadline_slot u64 (next beat), live_mask u16, auto_mask u16, intents [[u8;2];12], drop_cut u8 | `advance_beat` |
-| `GateReached` | arena, beat u32 (that ended), tick u32 | `tick` / `crank` |
+Each log line is `Program data: base64(disc ‖ payload)`, `disc = sha256("event:<Name>")[..8]`, payload Borsh
+(little-endian, no padding). Decoded and checked against the account state in every LiteSVM gated match
+(`tests/gated.rs` `play`).
 
-The account state (§2) is authoritative; events are an indexing aid.
+| Event | Payload (offset: field) | Size | From |
+|---|---|---|---|
+| `GatedStart` | 0 arena · 32 match · 64 agent_mask u16 · 66 core_version u16 · 68 window_slots u32 · 72 deadline_slot u64 | 80 | gated `start_sim` / `start_final` |
+| `IntentCommitted` | 0 arena · 32 beat u32 · 36 slot u8 · 37 commit [32] | 69 | `commit_intent` |
+| `IntentRevealed` | 0 arena · 32 beat u32 · 36 slot u8 · 37 code u8 · 38 arg i8 | 39 | `reveal_intent` |
+| `BeatAdvanced` | 0 arena · 32 beat u32 (now running) · 36 start_tick u32 · 40 deadline_slot u64 (of `beat + 1`) · 48 live_mask u16 · 50 auto_mask u16 · 52 intents [[u8; 2]; 12] · 76 drop_cut u8 | 77 | `advance_beat` |
+| `GateReached` | 0 arena · 32 beat u32 (the beat that ended) · 36 tick u32 | 40 | `tick` / `crank` |
+
+The account state (§2) is authoritative; events are an indexing aid (a log can be truncated; read the account when in
+doubt).
 
 ## 9. Decisions (accepted 2026-11-25)
 
@@ -240,6 +271,60 @@ The account state (§2) is authoritative; events are an indexing aid.
   block every tick after the first).
 - **G-7 Tail layout + `vault` reserved now** (32 B of a fresh account, ≈ 0.0002 SOL rent); `_reserved` 64 B for W3c/W4b.
 
+## 10. MagicBlock commits of the Arena build (doc 17 §8: ≤ 10 sponsored commits per delegated account)
+
+**Gated mode commits nothing per beat**: `commit_intent`, `reveal_intent`, `advance_beat`, `tick` / `crank` and the
+gated starts call no commit. Every commit site in the Arena build:
+
+| Account | Lifetime | Instruction | Path | Per match | Cap status |
+|---|---|---|---|---|---|
+| `Match` | one match | `commit_round(round)` | sponsored | ≤ 4 (one per round, `Match.flags` bits 1–4) | safe |
+| `Match` | one match | `finalize_match` / `finalize_match_action` | sponsored, commit + undelegate | 1 | safe (≤ 5 in total) |
+| `Match` | one match | `complete_round` (Classic only; not used by gated matches) | sponsored | 0 | — |
+| `Market` × 5, `DropQueue` | **per arena, long-lived** | `econ` `COMMIT_ECON` | **must be `a = 1`** (fee vault, paid by the delegated DropQueue PDA, `magic::commit_with_fee_vault`); `a = 0` stops after 10 | after settle (keeper) | W4: always `a = 1` + `topup` |
+| `ChipBalance` | per wallet, long-lived | `econ` `CASHOUT` | sponsored (`magic::commit`) | per cash-out | **10 cash-outs per wallet, ever** (upstream, live too): request to core |
+| `ArenaVault` (W3c) | per arena, long-lived | not built yet | must use the fee-vault path | — | W3c / W4 |
+| `Arena`, `WorldAcc`, `EventLog`, `InputBuf` × 12, sealed escrow / book | per arena | never committed | — | 0 | safe |
+
+## 11. Throughput (LiteSVM, 1.4M CU per transaction; A3 §8)
+
+Measured on the full gated matches of A3 §8.4 (12 agent seats, W2 schedules; `final_only` with random intents).
+Crank budget ladder 6000 → 4500 → 2250 → 1000 (a crank that runs out of CU is resent one rung lower; the next
+crank starts at 6000 again).
+
+| match | ticks | beats (RUSH) | commit tx | reveal tx | advance tx | cranks landed (6000/4500/2250/1000) | CU-out resends (6000/4500/2250) | crank CU avg / max |
+|---|---|---|---|---|---|---|---|---|
+| W2 seed 2 | 4,684 | 110 (94) | 972 | 972 | 110 | 5,753 / 9 / 12 / 1 | 22 / 13 / 1 | 438,632 / 1,396,513 |
+| W2 seed 3 | 10,082 | 182 (149) | 1,198 | 1,198 | 182 | 11,271 / 12 / 8 / 0 | 20 / 8 / 0 | 322,295 / 1,399,689 |
+| W2 seed 4 | 8,742 | 168 (135) | 1,199 | 1,199 | 168 | 9,870 / 12 / 12 / 1 | 25 / 13 / 1 | 363,862 / 1,397,419 |
+| final_only + drop | 1,662 | 31 (19) | 57 | 55 | 31 | 1,662 / 0 / 0 / 0 | 0 | 132,564 / 302,300 |
+
+CU per instruction: `commit_intent` 7,530; `reveal_intent` 7,054; `advance_beat` 26–36k (avg 32–34k in 12-seat
+League); gated no-op crank 10,833. Transaction sizes: commit 282 B, reveal 267 B, crank 874 B.
+
+- **Cranks are about 95 % of all transactions.** A 12-agent League match is about 10–14k transactions unbatched
+  (seed 3: 11,291 cranks + 2,396 commit/reveal + 182 advances, plus 28 resends).
+- **Batched (§5: 6 commits per tx, 12 reveals per tx, advance alone):** commit/reveal drop to 3 tx per RUSH beat
+  (seed 3: 2,396 → about 447), so a match is about 11.9k transactions.
+- **Rate:** the longest match (10,082 ticks at 30 ticks/s ≈ 336 s of game time) needs about 34 crank tx/s plus
+  ≤ 3 tx per beat for decisions. Doc 17 §6 measured 108 tx/s per sender, so **one sender keeps up**. W4
+  recommendation: 2 senders (one cranks, one decisions + resends) for headroom and failover.
+- **Ladder:** resends are rare (about 0.2–0.4 % of cranks); the 2250 and 1000 rungs land about once a match.
+  Keep 6000 → 4500 → 2250 → 1000.
+- **Open (A3 §8.5, core request):** some ticks need more than 1.4M CU in a single crank even at budget 1000,
+  because one bot brain's route planning is not on the work meter. No crank can finish such a tick; the match
+  stops there. 2 of 13 full League matches hit it (W2 seed 1 at tick 1,249; random seed 7 at 1,408). Until core fixes it, W4 should treat "every rung runs out of CU" as a stuck match (alert + abort per §5),
+  not resend forever.
+
 ## Changelog
 - v0 (2026-11-25): draft.
 - v1 (2026-11-25): frozen; G-1…G-7 accepted as drafted (G-1: the program ends beats with `beat_boundary`; no `ticks` argument).
+- v1.1 (2026-11-26): rebased on `arena` (harden #12: aborted matches never tick in gated mode too, round_phase
+  refreshed at the gated starts, Completed sticky; layouts unchanged); `elig_mask` = agent & alive of the gate World
+  (refreshed at the gate; W2 note 1); a beat also ends at DONE (W2 note 2); gated `start_final` = `final_only` (W2
+  Q3); event byte layouts frozen (§8); commit list (§10); batching allowed, measured (§5, §11); abort procedure (§5);
+  program ID and IDL (§1). No account offset, instruction argument, error code or event field changed: a v1 client
+  keeps working (W2's driver already accepts both v1.1 behaviours: `driver_survives_either_w3_fix`).
+- v1.1 addendum (2026-11-27): throughput measured (§11); the committed IDL lists the gated errors 6100–6113 (names
+  and codes as in §4); open item: a tick can need more than one transaction's CU (rush-core, A3 §8.5), so W4 must
+  treat "every crank rung runs out of CU" as a stuck match. No layout, argument, code or event change.

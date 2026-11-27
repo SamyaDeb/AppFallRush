@@ -30,7 +30,18 @@
   budget fallback (18–41 attempts per match at 6000 ran out of CU and were re-sent smaller). econ + p6 8/8 on both
   builds.
 
+- **W3 Phase 1 (R1 + R2), 27 Nov:** rebased on `arena` `3638c6b`; harden gap fixed (gated cranks now stop on an
+  aborted match, tested); live build = SAME PROGRAM as the new baseline. Interface **v1.1** (elig refresh, beat ends
+  at DONE, gated `start_final` = `final_only`, frozen event layouts, commit list, batching, abort procedure,
+  throughput §11) + arena IDL `docs/arena/interfaces/fall_rush_arena.json`. **13 full gated matches = native at
+  every gate and = W2's preview engine at every gate (1,833 gates):** W2 pins 2–4 and W2's mixed pin exact,
+  random 12-agent seeds 1–6, 6 agents + 6 bots, `final_only` with a Chaos Drop. Upstream econ / p6 / harden /
+  program tests pass on both builds. **Open:** 2 of 13 League matches (W2 pin seed 1, random seed 7) reach a tick
+  no transaction can finish (rush-core bot route planning off the work meter): request to core,
+  `docs/proof/a3/stall-core-request.md`. Proof: A3 §8.
+
 ## Next
+- **W3 Phase 1 gate blocked on core:** the stalled-tick fix (A3 §8.5); W3 re-runs W2 pin seed 1 when it lands.
 - **Remaining plan R1–R13** in doc 18 §1b. Now: R1 rebase W2 + W3 onto `arena`; R2 W3 close-out (v1.1 interface);
   start new sessions for W4 bridge (R3), W6 spectator (R7), W5 house agents + caster (R8), W8 skill (R9).
 - W2 done through W2d (`arena-w2`); W3a + W3b done (`arena-w3`, program ID `7KUt…gwv4`); mobile in its own session.
@@ -46,6 +57,8 @@
 ## Blocked / waiting
 - W3 devnet deploy: Akash's OK, deployer + game-authority wallet paths (A3 §7).
 - W3c (vault / `claim_crown`): Akash's go.
+- **W3 → core:** a tick that needs > 1.4M CU in one crank (`bots::nav::best_route`), `docs/proof/a3/stall-core-request.md`;
+  rush-core change = Akash's decision.
 - **[ASK DEV3PACK] urgent:** Arena code was written before 27 Nov (W1, W2-0, W3-0); confirm allowed (doc 18 §5)
 - [ASK DEV3PACK] eligibility (doc 15 §3)
 - [ASK BYTE] WebGL in capture, caster role, call limit (doc 15 §3)

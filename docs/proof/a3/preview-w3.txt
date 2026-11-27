@@ -1,0 +1,15 @@
+gateway: /Users/samya/Downloads/fall-rush-arena-w2/services/arena-gateway @ f2e2132
+heavy-lock: acquired (w3-preview) after 0s
+/Users/samya/Downloads/fall-rush-arena-w3/programs/target/w3-preview/final-drop.bin: preview = chain at the start + 31 gates; DONE at tick 1662, champion slot 9, hash 7bb091eb0c45a96b
+/Users/samya/Downloads/fall-rush-arena-w3/programs/target/w3-preview/final-nodrop.bin: preview = chain at the start + 31 gates; DONE at tick 1662, champion slot 9, hash 0d791792c4be2f92
+/Users/samya/Downloads/fall-rush-arena-w3/programs/target/w3-preview/mixed6.bin: preview = chain at the start + 179 gates; DONE at tick 14275, champion slot 2, hash 52414423eca72f19
+/Users/samya/Downloads/fall-rush-arena-w3/programs/target/w3-preview/random12-s1.bin: preview = chain at the start + 193 gates; DONE at tick 10218, champion slot 7, hash 6333d4e2d6107db4
+/Users/samya/Downloads/fall-rush-arena-w3/programs/target/w3-preview/random12-s2.bin: preview = chain at the start + 194 gates; DONE at tick 10604, champion slot 10, hash 22a9ec2cf8a50d8d
+/Users/samya/Downloads/fall-rush-arena-w3/programs/target/w3-preview/random12-s3.bin: preview = chain at the start + 178 gates; DONE at tick 10053, champion slot 9, hash 7d08631120952237
+/Users/samya/Downloads/fall-rush-arena-w3/programs/target/w3-preview/random12-s4.bin: preview = chain at the start + 180 gates; DONE at tick 9852, champion slot 1, hash 2650bb2792bb55e9
+/Users/samya/Downloads/fall-rush-arena-w3/programs/target/w3-preview/random12-s5.bin: preview = chain at the start + 183 gates; DONE at tick 9646, champion slot 10, hash cd730c50ef66cad3
+/Users/samya/Downloads/fall-rush-arena-w3/programs/target/w3-preview/random12-s6.bin: preview = chain at the start + 161 gates; DONE at tick 9025, champion slot 6, hash 26171c1c74eed5cb
+/Users/samya/Downloads/fall-rush-arena-w3/programs/target/w3-preview/w2-mixed-seed1.bin: preview = chain at the start + 145 gates; DONE at tick 9470, champion slot 1, hash 1029d67bbcf94c80
+/Users/samya/Downloads/fall-rush-arena-w3/programs/target/w3-preview/w2-seed2.bin: preview = chain at the start + 110 gates; DONE at tick 4684, champion slot 1, hash ea8c9b1f6b0cdd21
+/Users/samya/Downloads/fall-rush-arena-w3/programs/target/w3-preview/w2-seed3.bin: preview = chain at the start + 182 gates; DONE at tick 10082, champion slot 9, hash ece4596f5486785a
+/Users/samya/Downloads/fall-rush-arena-w3/programs/target/w3-preview/w2-seed4.bin: preview = chain at the start + 168 gates; DONE at tick 8742, champion slot 6, hash 53de472bb95205ab

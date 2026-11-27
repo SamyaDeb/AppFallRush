@@ -160,3 +160,117 @@ touched (different program id and PDAs). Rollback: `solana program close` reclai
 
 **Questions for the OK:** which deployer / upgrade-authority wallet (path, not the key); which wallet is the arena's game
 authority (the W4 bridge's); confirm the ~20 SOL peak is available.
+
+## 8. Phase 1 (doc 18 R1 + R2), 2026-11-26
+
+### 8.1 R1: rebase on `arena` and the semantic review of the harden merge
+
+`arena-w3` rebased onto `arena` `3638c6b` (Fall Rush sync 1 `a003f3b` + W1 decisions `f2b9f68` + plan docs): one
+textual conflict (`docs/arena/STATUS.md`, both sides kept); `programs/fall_rush/src/sim.rs` merged cleanly. Review
+of every harden #12 change against gated mode:
+
+| Upstream change | Gated mode before the fix | Now |
+|---|---|---|
+| `tick_inner`: an aborted `Match` never ticks (`match_aborted`, `NOT_RUNNING`) | **gap**: `tick_with` sends a gated arena to `gate::tick_gated` before `tick_inner`, and `tick_inner_gated` is a copy made before harden, so a gated crank kept stepping an aborted match | the same check in `tick_inner_gated`, right after the account checks and **before** the gate logic (`sim::match_aborted` made `pub(crate)`); test `aborted_gated_match_never_ticks` (mid-beat and at a gate: `NOT_RUNNING`, World bytes, tick and part unchanged, Match stays Aborted) |
+| `start_sim` / `start_final`: `wa.round_phase = w.round.phase` | holds: the gated start calls `sim::start_sim`; `start_gated` changes tiers / League only, not `round.phase` | asserted in every gated match (`play`: a stale `round_phase` 0xEE written before the start is refreshed), also for the gated `start_final` (which writes it itself) |
+| `mirror_match`: Aborted untouched, Completed sticky | holds: the gated tick calls `sim::mirror_match` | asserted at DONE in every gated match (Completed, champion, placement 1, the last round played: 4, or 2 when a League ends early as W2 seed 2 does) and again after more cranks and `end_sim` |
+| `submit_input` skips consumed ticks | agent seats never use it | human seats: the upstream `harden`, `econ`, `p6` suites pass on the arena build (`W3_ARENA=1`, §8.4) |
+| Qualify early-end refunds, `bet_window` ≥ 2 alive | econ, unchanged by W3 | `econ` suite on both builds |
+| `magic::commit_with_fee_vault`, `COMMIT_ECON a = 1` | gated mode commits nothing | commit list in interface §10 |
+
+`advance_beat` has no `Match` account, so it cannot see an aborted match: the World stays frozen (cranks no-op) but the
+gate counters could still move. Decision: no account-list change (it would break v1); the bridge pairs `abort_match`
+with `abort_arena`, which closes commit / reveal / advance (`GateOff`, tested). Interface §5.
+
+### 8.2 The live-build identity check, new baseline
+
+Baseline = the feature-off build of `arena` `3638c6b` (the tree before the W3 rebase: harden fixes + W1's rush-core,
+so **not** FallRush's deployed `.so`; A1 §8), built by `scripts/w3-baseline.sh` **in this worktree** (panic
+`Location`s embed source paths, so a scratch worktree at another path would differ in `.rodata` for path reasons
+only): sha256 `8b9b78cb14b66b16d27294873fba69cd981f0b9dacaf6413e66e5873e6954e27`, 1,255,376 B. (The old `c8c0c2c`
+baseline is kept as `programs/target/baseline/fall_rush-c8c0c2c.so`.)
+
+| Build | sha256 | Size | `w3-identity.py` vs baseline |
+|---|---|---|---|
+| W3 feature off (Phase 1 tree) | `c18423f5…2416` | 1,255,376 | **SAME PROGRAM**: `.rodata` identical; `.data.rel.ro` 46 words differ, all `Location.line`; `.text` 137,457 lines, 72 differ, all line-number stores |
+| W3 arena (`--features arena`) | `adc98a74…8aaf48` | 1,343,704 | DIFFERENT PROGRAM (the checker rejects a real change) |
+
+After the `ArenaError` IDL change (§8.6), the arena build is `10213135…c4f65e` (1,343,704 B); against `adc98a74…`
+`w3-identity.py` reports SAME PROGRAM (only panic line numbers moved). The feature-off build is unchanged
+(`c18423f5…2416`, SAME PROGRAM vs the baseline), report `docs/proof/a3/sbf-w3.txt`.
+
+### 8.3 v1.1 decisions (each with the options considered)
+
+| Question | Options | Taken | Why |
+|---|---|---|---|
+| `elig_mask` staleness (W2 note 1) | (a) keep `agent_mask` from the start; (b) `agent & alive` refreshed at every gate | **(b)** | an eliminated seat could otherwise commit (it now gets `SlotOut` 6103, tested once per match); equals W2's `w3_fresh_elig` |
+| A beat that reaches DONE mid-beat (W2 note 2) | (a) keep cranking to the boundary; (b) end the beat at the DONE tick | **(b)** | nothing left to decide; equals W2's `w3_stop_at_done`; after DONE cranks are gated no-ops and `advance_beat` = `MatchOver` 6112 |
+| `final_only` | (a) a new instruction; (b) the existing `start_final` gets a gated branch | **(b)** | no new instruction or IDL break; takes a Dealt match, 3 distinct alive slots (`SlotNotAlive` / `InvalidChampion`), roster bot ids, the full `mirror_match` |
+| 4-seat minimum | (a) program check; (b) the director's lobby rule | **(b)** | already enforced by rush-core; rosters 12, 6 + 6 and 4 + 8 tested |
+| Abort while gated | (a) add `Match` to `advance_beat`; (b) `abort_match` + `abort_arena` | **(b)** | no v1 account change; procedure in interface §5 |
+| Batching | (a) one instruction per tx; (b) 6 commits / 12 reveals per tx, advance alone | **(b) allowed** | no semantic change; 4 tx per RUSH beat instead of 25 (reveals + advance is 1,253 B, too big) |
+
+### 8.4 Phase 1 gate evidence (LiteSVM, arena build `10213135…`)
+
+Every match below: chain World = native at the start and at **every** gate; `elig_mask`, `gate_tick`, the events
+(`GatedStart`, `IntentCommitted`, `IntentRevealed`, `BeatAdvanced`, `GateReached`, byte layouts of interface §8)
+decoded and checked; at DONE the Match is Completed with the champion at placement 1, cranks are no-ops,
+`advance_beat` = `MatchOver`, `end_sim` → `NOT_RUNNING`. The dumps were then replayed by **W2's preview engine**
+(`services/arena-gateway` `Sim` at `arena-w2` `f2e2132`, read-only, `scripts/w3-preview-check.sh`): **preview =
+chain at every gate in all 13 matches (1,833 gates)**, `docs/proof/a3/preview-w3.txt`.
+
+| Match | Roster / intents | Ticks | Champion | Hash | Gates | Result |
+|---|---|---|---|---|---|---|
+| W2 pin seed 1 | 12 agents, W2 schedule | — | — | (W2: 9,449 / 1 / `8ef9a022db9f26a9`) | 24 | **stops at tick 1,249** (§8.5) |
+| W2 pin seed 2 | 12 agents, W2 schedule | 4,684 | 1 | `ea8c9b1f6b0cdd21` | 110 | = W2 pin |
+| W2 pin seed 3 | 12 agents, W2 schedule | 10,082 | 9 | `ece4596f5486785a` | 182 | = W2 pin |
+| W2 pin seed 4 | 12 agents, W2 schedule | 8,742 | 6 | `53de472bb95205ab` | 168 | = W2 pin |
+| random12 seeds 1–6 | 12 agents, random intents (invalid ones, withheld reveals) | 9,025–10,604 | 7, 10, 9, 1, 10, 6 | `docs/proof/a3/gate-random12.txt` | 161–194 each | pass |
+| random12 seed 7 | as above | — | — | — | — | **stops at tick 1,408** (§8.5) |
+| mixed6 | 6 agents + 6 bots, random | 14,275 | 2 | `52414423eca72f19` | 179 | pass |
+| W2 mixed pin seed 1 | 6 + 6, W2 schedule | 9,470 | 1 | `1029d67bbcf94c80` | 145 | = W2 pin (9,470, 1) |
+| final_only + Chaos Drop | slots 2, 5, 9; drop bought at the 3rd Final RUSH gate | 1,662 | 9 | `7bb091eb0c45a96b` | 31 | pass; differs from no-drop `0d791792c4be2f92` |
+
+Gated suite: **17 / 18** (`docs/proof/a3/sbf-w3.txt`); the failure is `w2_pins_all_agent_league` at seed 1 (§8.5),
+which stops the test before seeds 2–4, so those ran one per run (`W3_PIN=n`, `docs/proof/a3/gate-pins.txt`). Negative tests (doc 06 §9): wrong beat, closed
+window, double commit, bad reveal hash, reveal before open, double reveal, advance before reveals, advance before
+the gate, non-agent / taken seat, eliminated seat (`SlotOut`), human slot (6102), invalid intent → AUTO, revoked or
+expired session → AUTO, reveal without a commit (`NoCommit` 6106), aborted match never ticks, gated tick past the gate = no-op, `MatchOver` after DONE, bad
+`start_final` slots: all pass.
+
+Upstream suites on **both** builds (`docs/proof/a3/upstream-w3.txt`): econ 8 / 8 (needs the Magic stand-in
+`crates/target/deploy/rush_core_sbf_check.so`; without it `early_champion_refunds_unplayed_qualify` cannot load and
+fails on both builds), p6 4 / 4, harden 1 / 1, `cargo test -p fall_rush` 22 / 22 with and without `--features arena`.
+
+### 8.5 Open: a tick no transaction can finish (rush-core; request to core)
+
+In 2 of 13 full League matches one tick needs more than 1.4M CU in a single crank, even at the lowest budget
+(1000 work). The diagnostic build showed 31k CU of gate code, then about 1.37M CU inside one
+`rush_core::world::step_slice` call. A native profile of the saved World puts it in one bot brain's route planning
+(`bots::nav::best_route` → `route_len`), which the work meter does not count. The match cannot go past that tick,
+and nothing in the program can split it. Details, repro Worlds (`docs/proof/a3/stall/`) and options:
+`docs/proof/a3/stall-core-request.md`. The test now fails at once with the tick, phase and per-piece timings,
+instead of resending at 1000 for ever (the first W2-pin run spent 5.5 h doing that).
+
+Live game: not shown either way. A native scan of 12 bots-only seeds found no slice above about 40 µs (the stalls
+are about 52 µs), but native µs are only a rough guide to CU.
+
+### 8.6 IDL
+
+`bash scripts/w3-idl.sh` → `docs/arena/interfaces/fall_rush_arena.json` (address `7KUt…gwv4`, 43 instructions,
+16 events, 62 errors). Anchor's IDL builder allows one `#[error_code]` enum, so `ArenaError` is declared once
+through a `macro_rules!` that expands to the real `#[error_code(offset = 6100)]` enum in every deployed build and
+to a plain enum under `idl-build` only; the script appends the 14 gated errors (6100–6113) from the source.
+
+### 8.7 Throughput and CU
+
+Interface §11 (table per match). Cranks are about 95 % of transactions (a 12-agent League is about 12–14k tx
+unbatched, about 11.9k batched). The longest match needs about 34 crank tx/s at 30 ticks/s, against 108 tx/s per
+sender (doc 17 §6): one sender keeps up; W4 should run two for headroom and failover. Ladder 6000 → 4500 → 2250 →
+1000 kept (resends about 0.2–0.4 % of cranks). CU: `commit_intent` 7,530, `reveal_intent` 7,054, `advance_beat`
+26–36k, gated no-op crank 10,833, realtime crank in the arena build 161,618; heaviest landed crank 1,399,689.
+
+### 8.8 Not done in Phase 1
+
+- W2 pin seed 1 on chain (and any match that reaches a §8.5 tick): blocked on the core fix.
+- R4 (keeper `FR_PROGRAM=arena`, `tools/arena-w3/run-gated.ts`, local stack): not started; it is after the gate.
