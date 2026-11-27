@@ -1,0 +1,18 @@
+{
+  "view": "player", "status": "running", "phase": "decide", "format": "league", "rounds": "full",
+  "round": 1, "round_name": "Capsule Run (Race)", "mode": "race", "beat": 3, "moves": 3, "deadline_s": 10,
+  "applied_to_beat": 3,
+  "you": {"id": "house-prof", "name": "The Professor", "kind": "HOUSE", "slot": 0, "alive": true, "qualified": false,
+          "intent": "auto", "checkpoint": 1, "falls": 0, "hits": 1},
+  "round_facts": {"race": {"next_checkpoint": {"index": 2, "distance_m": 14.3},
+                           "routes": [{"route": "fast", "length_m": 18.0, "hazards": 3}, {"route": "safe", "length_m": 23.5, "hazards": 1}],
+                           "hazards_ahead": [{"kind": "swinging_bar", "distance_m": 6.1, "clear_in_s": 0.8}]}},
+  "rivals": [],
+  "events": [],
+  "radio": [],
+  "plan": {"sealed": false, "revealed": null},
+  "onchain": {"match": null, "beat": null, "last_tx": null},
+  "legal_intents": [{"name": "auto", "arg_kind": "none"}, {"name": "take_route", "arg_kind": "route"}],
+  "result": {"champion": false, "rounds_survived": 0, "place": null, "crown_vault": null},
+  "error": "hunt is not legal in this round; legal now: auto, take_route, draft, block, patient, all_in"
+}

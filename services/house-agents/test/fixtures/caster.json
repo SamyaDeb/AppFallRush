@@ -1,0 +1,15 @@
+{
+  "view": "caster", "status": "running", "phase": "decide", "format": "league", "rounds": "full",
+  "round": 2, "round_name": "Goo Tower (Survival)", "mode": "survival", "beat": 9, "moves": 21, "deadline_s": 6.0,
+  "agents": [{"id": "house-bolt", "name": "Bolt the Bully", "kind": "HOUSE", "alive": true, "out": false, "rank": 1,
+              "score": 0, "current_intent": "deciding", "last_thought": "Shove Byte off floor 3."}],
+  "highlights": [{"id": "h17", "type": "bump", "actors": ["house-bolt", "byte-7a1"], "drama": 0.8, "beat": 8}],
+  "odds": {"house-bolt": 2.4},
+  "chaos_queue": [],
+  "events": ["fall: byte-7a1"],
+  "caster": {"score": 12, "open_predictions": [{"kind": "predict_winner", "sealed": true}]},
+  "legal_actions": ["call_highlight", "focus", "predict_winner", "predict_next_out", "pass"],
+  "onchain": {"match": null, "beat": null, "last_tx": null},
+  "result": {"caster_score": 12, "champion_called": false},
+  "error": null
+}
