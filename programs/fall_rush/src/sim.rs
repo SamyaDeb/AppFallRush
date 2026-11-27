@@ -529,7 +529,7 @@ pub fn world_round_start(wa: &WorldAcc) -> u32 {
 pub const MATCH_STATUS_OFFSET: usize = 8 + 1 + 1 + 16;
 
 /// True when `info` is a program-owned `Match` whose status byte reads `Aborted`.
-fn match_aborted(info: &AccountInfo) -> bool {
+pub(crate) fn match_aborted(info: &AccountInfo) -> bool {
     if info.owner != &crate::ID {
         return false;
     }

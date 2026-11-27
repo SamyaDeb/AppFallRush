@@ -587,8 +587,11 @@ pub mod fall_rush {
     /// ER. The Final on-chain after Classic rounds 1–3 (doc 15 OC-11): game authority; the `Match` after round 3 with
     /// exactly `slots` alive. Then the keeper schedules ticks.
     pub fn start_final(ctx: Context<StartSim>, slots: [u8; 3]) -> Result<()> {
+        // Arena build: a gated arena starts a `final_only` match (interface v1.1)
         #[cfg(feature = "arena")]
-        gate::require_realtime(&ctx.accounts.arena.to_account_info())?;
+        if gate::is_gated(&[ctx.accounts.arena.to_account_info()]) {
+            return gate::start_final_gated(ctx, slots);
+        }
         let mut a = ctx.accounts.arena.load_mut()?;
         keq!(a.authority, ctx.accounts.authority.key(), FallRushError::Unauthorized);
         require!(a.status == sim::arena_status::LOBBY, FallRushError::BadArenaState);

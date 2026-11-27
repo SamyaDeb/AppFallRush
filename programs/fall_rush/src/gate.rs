@@ -113,8 +113,25 @@ const _: () = assert!(RING_END == 568);
 
 // ------------------------------------------------------------------ errors and events
 
-#[error_code(offset = 6100)]
-pub enum ArenaError {
+// Anchor's IDL builder allows one `#[error_code]` enum per program, so the IDL build (feature `idl-build`, never a
+// deployed build) takes `ArenaError` as a plain enum with the same variants and codes; `scripts/w3-idl.sh` adds the
+// 61xx entries to the IDL from this list. Deployed builds expand exactly the `#[error_code]` enum.
+macro_rules! arena_errors {
+    ($($(#[$m:meta])* $v:ident,)*) => {
+        #[cfg(not(feature = "idl-build"))]
+        #[error_code(offset = 6100)]
+        pub enum ArenaError {
+            $($(#[$m])* $v,)*
+        }
+        #[cfg(feature = "idl-build")]
+        #[derive(Debug, Clone, Copy)]
+        pub enum ArenaError {
+            $($v,)*
+        }
+    };
+}
+
+arena_errors! {
     #[msg("Arena is not running in gated mode")]
     GateOff,
     #[msg("Beat is not the arena's open beat")]
@@ -143,6 +160,37 @@ pub enum ArenaError {
     MatchOver,
     #[msg("Gated-mode argument or arena state invalid")]
     GateBadArg,
+}
+
+#[cfg(feature = "idl-build")]
+impl ArenaError {
+    pub fn name(&self) -> String {
+        format!("{self:?}")
+    }
+}
+#[cfg(feature = "idl-build")]
+impl core::fmt::Display for ArenaError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        write!(f, "{self:?}")
+    }
+}
+#[cfg(feature = "idl-build")]
+impl From<ArenaError> for u32 {
+    fn from(e: ArenaError) -> u32 {
+        6100 + e as u32
+    }
+}
+#[cfg(feature = "idl-build")]
+impl From<ArenaError> for anchor_lang::error::Error {
+    fn from(e: ArenaError) -> Self {
+        anchor_lang::error::Error::from(anchor_lang::error::AnchorError {
+            error_name: format!("{e:?}"),
+            error_code_number: 6100 + e as u32,
+            error_msg: String::new(),
+            error_origin: None,
+            compared_values: None,
+        })
+    }
 }
 
 #[event]
@@ -303,8 +351,8 @@ pub fn join_agent(ctx: Context<crate::JoinAgent>, slot: u8, wallet: Pubkey) -> R
 // ------------------------------------------------------------------ start_sim (gated)
 
 /// After `sim::start_sim` in gated mode: agent seats at tier GOOD + the Rush League (`set_league`), the World paused
-/// at its start tick with beat 0 open.
-pub fn start_gated(wa: &mut WorldAcc, agent_mask: u16) -> Result<u32> {
+/// at its start tick with beat 0 open. Returns (tick, `dir.alive`).
+pub fn start_gated(wa: &mut WorldAcc, agent_mask: u16) -> Result<(u32, u16)> {
     let mut w = sim::heap_world();
     require!(w.load_from(&wa.world[..wa.len as usize]), FallRushError::BadArenaState);
     let mut s = 0;
@@ -317,17 +365,17 @@ pub fn start_gated(wa: &mut WorldAcc, agent_mask: u16) -> Result<u32> {
     intent::set_league(&mut w, agent_mask);
     let n = w.to_bytes(&mut wa.world);
     wa.len = n as u32;
-    Ok(w.tick)
+    Ok((w.tick, w.dir.alive))
 }
 
 /// The gate tail at a gated start.
-pub fn open_first_beat(g: &mut ArenaGate, tick: u32, now: u64) {
+pub fn open_first_beat(g: &mut ArenaGate, tick: u32, alive: u16, now: u64) {
     g.gate_reached = 1;
     g.beat = 0;
     g.gate_tick = tick;
     g.commit_mask = 0;
     g.reveal_mask = 0;
-    g.elig_mask = g.agent_mask;
+    g.elig_mask = g.agent_mask & alive;
     g.live_mask = 0;
     g.auto_mask = 0;
     g.drop_cut = 0;
@@ -339,9 +387,75 @@ pub fn open_first_beat(g: &mut ArenaGate, tick: u32, now: u64) {
 
 /// `start_sim` (arena build, gated arena): the existing handler's checks and `sim::start_sim`, then the gated set-up.
 pub fn start_sim_gated(ctx: Context<crate::StartSim>) -> Result<()> {
+    start_gated_match(ctx, None)
+}
+
+/// `start_final(slots)` on a gated arena (interface v1.1, `rounds: final_only`): a Dealt match starts straight at the
+/// Final. The World rule of the live `start_final`: `director::start_final` with exactly the listed slots alive and
+/// every other slot eliminated in round 3 (reason 0); then gated beats from the Final's intro. Unlike the live Final
+/// there are no Classic rounds before it, so the Match must be Dealt (not round 3 RoundResolved), the roster is the
+/// gated `start_sim`'s ("bot:<slot>" / wallets) and the Match is mirrored as a full on-chain match (no
+/// `MATCH_FINAL_MODE`): slots, round and champion all come from the director.
+pub fn start_final_gated(ctx: Context<crate::StartSim>, slots: [u8; 3]) -> Result<()> {
+    let mut alive = 0u16;
+    for &s in &slots {
+        require!((s as usize) < N, FallRushError::SlotNotAlive);
+        alive |= 1 << s;
+    }
+    require!(alive.count_ones() == 3, FallRushError::InvalidChampion);
+    start_gated_match(ctx, Some(alive))
+}
+
+/// The roster hash of `sim::start_sim` (humans by wallet, every other slot "bot:<slot>").
+fn roster_hash(arena: &Arena, h: &mut sim::ProgHasher) -> [u8; 32] {
+    let ids: [[u8; 6]; N] = core::array::from_fn(|s| {
+        let mut b = *b"bot:\0\0";
+        if s < 10 {
+            b[4] = b'0' + s as u8;
+        } else {
+            b[4] = b'1';
+            b[5] = b'0' + (s - 10) as u8;
+        }
+        b
+    });
+    let wallets: [[u8; 32]; N] = core::array::from_fn(|i| arena.wallets[i].to_bytes());
+    let entries: [rush_core::transcript::RosterEntry; N] = core::array::from_fn(|i| {
+        let human = arena.human_mask >> i & 1 == 1;
+        let id: &[u8] = if i < 10 { &ids[i][..5] } else { &ids[i][..6] };
+        rush_core::transcript::RosterEntry { bot: !human, user_id: if human { &wallets[i][..] } else { id }, wallet: if human { Some(&wallets[i]) } else { None } }
+    });
+    rush_core::transcript::roster_hash(h, &entries)
+}
+
+/// The Final World of a gated `final_only` start, written over the one `sim::start_sim` just wrote (same lobby, seed
+/// and roster; every WorldAcc field `start_sim` set stays valid except the World and its mirrors).
+fn final_world(arena: &Arena, wa: &mut WorldAcc, seed: &[u8; 32], lobby: &[u8], alive: u16) -> Result<()> {
+    let v = MapView::new(lobby).map_err(|_| error!(FallRushError::BadMap))?;
+    let mut w = sim::heap_world();
+    w.reset(&v, rush_core::config_data::MOVEMENT_V4.tick_rate_hz as u32);
+    let mut s = 0;
+    while s < N {
+        if arena.human_mask >> s & 1 == 1 {
+            w.add_player(&v, s, false);
+        }
+        s += 1;
+    }
+    let mut h = sim::ProgHasher;
+    let rh = roster_hash(arena, &mut h);
+    rush_core::rules::director::start_final(&mut w, &v, seed, N as u8, &rh, alive, &[0; N], &mut h);
+    let n = w.to_bytes(&mut wa.world);
+    wa.len = n as u32;
+    wa.tick = w.tick;
+    wa.phase = w.dir.phase;
+    wa.round = w.dir.round;
+    wa.round_phase = w.round.phase;
+    Ok(())
+}
+
+fn start_gated_match(ctx: Context<crate::StartSim>, final_alive: Option<u16>) -> Result<()> {
     let ainfo = ctx.accounts.arena.to_account_info();
     let g0 = gate_req(&ainfo)?;
-    let (tick, mkey, core) = {
+    let (tick, alive, mkey, core) = {
         let mut a = ctx.accounts.arena.load_mut()?;
         keq!(a.authority, ctx.accounts.authority.key(), FallRushError::Unauthorized);
         require!(a.status == arena_status::LOBBY, FallRushError::BadArenaState);
@@ -357,12 +471,15 @@ pub fn start_sim_gated(ctx: Context<crate::StartSim>) -> Result<()> {
         require!(m.flags & sim::MATCH_SIM_STARTED == 0, FallRushError::InvalidStatus);
         m.flags |= sim::MATCH_SIM_STARTED;
         sim::start_sim(&mut a, &mut w, m, lobby)?;
-        let tick = start_gated(&mut w, g0.agent_mask)?;
-        (tick, a.match_account, u16::from_le_bytes(w.core_version))
+        if let Some(alive) = final_alive {
+            final_world(&a, &mut w, &m.vrf_seed, lobby, alive)?;
+        }
+        let (tick, alive) = start_gated(&mut w, g0.agent_mask)?;
+        (tick, alive, a.match_account, u16::from_le_bytes(w.core_version))
     };
     let now = Clock::get()?.slot;
     let g = with_gate_mut(&ainfo, |g| {
-        open_first_beat(g, tick, now);
+        open_first_beat(g, tick, alive, now);
         *g
     })?;
     emit!(GatedStart { arena: ainfo.key(), match_account: mkey, agent_mask: g.agent_mask, core_version: core, window_slots: g.window_slots, deadline_slot: g.beat_deadline_slot });
@@ -374,10 +491,13 @@ pub fn start_sim_gated(ctx: Context<crate::StartSim>) -> Result<()> {
 /// `tick()` / `crank(budget)` on a gated arena (same accounts; the arena must be writable). Never fails.
 pub fn tick_gated(accs: &[AccountInfo], budget: u32) -> Result<()> {
     let (code, hit) = tick_inner_gated(accs, budget);
-    if let Some((beat, tick)) = hit {
+    if let Some((beat, tick, alive)) = hit {
         let ok = with_gate_mut(&accs[0], |g| {
             g.gate_reached = 1;
             g.gate_tick = tick;
+            // v1.1: elig_mask from the gate World (final), so a seat knocked out during the beat never holds up
+            // the next beat's reveals
+            g.elig_mask = g.agent_mask & alive;
         })
         .is_ok();
         if ok {
@@ -396,9 +516,10 @@ pub fn tick_gated(accs: &[AccountInfo], budget: u32) -> Result<()> {
 
 /// The realtime `tick_inner` with the gated rules (interface §4): no-op at the gate, intents from the gate tail on
 /// every part, no real-time gate, Chaos Drops only at a beat's first tick up to `drop_cut`, and `beat_boundary` after
-/// each completed tick. Returns the code and, when the beat ended, (beat that ended, tick).
+/// each completed tick (v1.1: or the tick the director reaches DONE). Returns the code and, when the beat ended,
+/// (beat that ended, tick, `dir.alive`).
 #[inline(never)]
-fn tick_inner_gated(accs: &[AccountInfo], budget: u32) -> (u8, Option<(u32, u32)>) {
+fn tick_inner_gated(accs: &[AccountInfo], budget: u32) -> (u8, Option<(u32, u32, u16)>) {
     if accs.len() < 9 + N || !accs[0].is_writable {
         return (tick_code::BAD_ACCOUNTS, None);
     }
@@ -419,6 +540,10 @@ fn tick_inner_gated(accs: &[AccountInfo], budget: u32) -> (u8, Option<(u32, u32)
     };
     if wa.arena != accs[0].key() || arena.match_account != accs[3].key() {
         return (tick_code::BAD_ACCOUNTS, None);
+    }
+    // harden #12 (as the realtime tick_inner): an aborted match never ticks again, before any gate logic
+    if sim::match_aborted(&accs[3]) {
+        return (tick_code::NOT_RUNNING, None);
     }
     let mut k = 0;
     while k < MAP_SLOTS {
@@ -561,8 +686,9 @@ fn tick_inner_gated(accs: &[AccountInfo], budget: u32) -> (u8, Option<(u32, u32)
     if w.dir.phase != phase_before {
         sim::mirror_match(&accs[3], &w);
     }
-    // G-1: the program ends the beat (after a completed tick only)
-    let hit = if next == 0 && intent::beat_boundary(&w, &v, &g.mark()) { Some((g.beat.wrapping_sub(1), w.tick)) } else { None };
+    // G-1: the program ends the beat (after a completed tick only); v1.1: also at the tick the director reaches DONE
+    let done = w.dir.phase >= rush_core::rules::director::phase::DONE;
+    let hit = if next == 0 && (done || intent::beat_boundary(&w, &v, &g.mark())) { Some((g.beat.wrapping_sub(1), w.tick, w.dir.alive)) } else { None };
     (tick_code::RAN, hit)
 }
 
