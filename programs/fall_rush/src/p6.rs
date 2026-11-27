@@ -511,7 +511,7 @@ fn op_commit<'info>(signer: &Signer<'info>, accs: &'info [AccountInfo<'info>], a
     let w = wl.load()?;
     keq!(w.arena, arena_i.key(), FallRushError::BadArenaState);
     let live = ar.match_account == m.key() && ar.status == sim::arena_status::RUNNING && w.round == 4;
-    let f = econ::FinalView { live, rushed: live && w.round_phase >= rush_core::rules::phase::RUSH };
+    let f = econ::FinalView { live, rushed: live && w.round_phase >= rush_core::rules::phase::RUSH, #[cfg(feature = "arena")] gated_lock: crate::gate::champion_locked(arena_i, &w) };
     econ::bet_window(&mk, &m, f, 255)?;
     require!(amount >= econ::MIN_BET, FallRushError::BetTooSmall);
     require!((e.n as usize) < SEALED_MAX, FallRushError::SealedFull);
@@ -585,7 +585,7 @@ fn champion_closed<'info>(mk: &Market, m: &Match, arena_i: &'info AccountInfo<'i
     keq!(w.arena, arena_i.key(), FallRushError::BadArenaState);
     keq!(mk.arena, arena_i.key(), FallRushError::BadArenaState);
     let live = ar.match_account == mk.match_account && ar.status == sim::arena_status::RUNNING && w.round == 4;
-    let f = econ::FinalView { live, rushed: live && w.round_phase >= rush_core::rules::phase::RUSH };
+    let f = econ::FinalView { live, rushed: live && w.round_phase >= rush_core::rules::phase::RUSH, #[cfg(feature = "arena")] gated_lock: false }; // CP-07 locks bets only: the permissionless close keys on the market's own window (review M-A)
     Ok(econ::bet_window(mk, m, f, 255).is_err())
 }
 

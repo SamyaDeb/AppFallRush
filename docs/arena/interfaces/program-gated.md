@@ -4,9 +4,9 @@
 > - **v1.2-P (review fixes P1–P8, P11 doc):** built and tested on `cp/b-program` (A3 §10). Stable enough to code
 >   against; a change from here gets a changelog line.
 > - **v1.2-W3c (P9 settlement: §12, the `join_agent` `callsign` argument + `match_account`, errors 6115 / 6116,
->   event `CrownClaimed`):** a sketch, **not in the v1.2-P build**. The vault record layout and the claim key are
->   under a design debate; expect changes. It lands on `cp/e-settle`. Until then `join_agent` keeps its v1.1
->   signature `join_agent(slot, wallet)` and accounts.
+>   event `CrownClaimed`):** built and tested on `cp/e-settle` (design ruling CP-02: data-less vault PDA, record in
+>   the receipt extension, claim key = `join_agent`'s `wallet`, authority-bound and disclosed). Not in the
+>   `cp/b-program` build, where `join_agent` keeps its v1.1 signature `join_agent(slot, wallet)`.
 
 **Version:** v1.2 DRAFT · 2026-11-27 · v1.1 frozen 2026-11-26, v1 2025-11-25. What changed: changelog at the end;
 every v1.1 rule is marked **(v1.1)**, every v1.2 rule **(v1.2)**. **Breaking for transaction builders only** (the
@@ -26,7 +26,7 @@ has none of this: no new instruction, no new account bytes, no behaviour change 
 | | Live (`fall_rush`) | Arena (`fall_rush_arena`) |
 |---|---|---|
 | Program ID | `4yehffTS5zxw9vqHpmiAgxoqqUDBVgrCTyH5eyL4Dsk4` (never touched) | **`7KUtUjMqAB2dy5e15DDdcSPkXCtSNuxX7d3Ef6aGgwv4`** (keypair in `programs/target/deploy/fall_rush_arena-keypair.json`, gitignored; backup outside the repo) |
-| IDL | `programs/target/idl/fall_rush.json` | **`docs/arena/interfaces/fall_rush_arena.json`** (committed; `bash scripts/w3-idl.sh`: `anchor idl build -p fall_rush -- --features arena`, plus the gated errors 6100–6113, which Anchor's one-error-enum IDL builder leaves out) |
+| IDL | `programs/target/idl/fall_rush.json` | **`docs/arena/interfaces/fall_rush_arena.json`** (committed; `bash scripts/w3-idl.sh`: `anchor idl build -p fall_rush -- --features arena`, plus the gated errors 6100–6114, which Anchor's one-error-enum IDL builder leaves out) |
 | Source | `programs/fall_rush` | same crate; `declare_id!` under `#[cfg(feature = "arena")]` |
 | Build | `anchor build` (unchanged) | `cargo build-sbf --manifest-path programs/fall_rush/Cargo.toml --features arena --sbf-out-dir programs/target/arena`, copied to `programs/target/deploy/fall_rush_arena.so` |
 | VRF identity, PDAs | derived from the live ID | derived from the Arena ID (all PDAs differ; no account is shared with the live program) |
@@ -56,7 +56,7 @@ by `init_arena` / `init_input` before delegation, so no realloc is ever needed.
 | 1462 | `live_mask` | u16 LE | agent seats in play at the last gate (RUSH and `rules::simulates`); 0 outside RUSH |
 | 1464 | `auto_mask` | u16 LE | live seats of the running beat that play AUTO (no reveal, or invalid intent) |
 | 1466 | `drop_cut` | u8 | Chaos Drops: `DropQueue.count` taken at the last advance (§6) |
-| 1467 | `_pad0` | u8 | |
+| 1467 | `drop_next` | u8 | **(v1.2 CP-07)** `DropQueue.count` announced at the last advance: it enters the World at the next beat's first tick (one-beat lag; `drop_cut` takes only what was announced before) |
 | 1468 | `cur_intents` | [[u8; 2]; 12] | the running beat's intents per slot (`Intent::to_bytes`: code, arg as u8); AUTO = `[0, 0xFF]` |
 | 1492 | `mark_tick` | u32 LE | `BeatMark` of the running beat (taken at the gate) |
 | 1496 | `mark_wave` | i32 LE | |
@@ -65,7 +65,7 @@ by `init_arena` / `init_input` before delegation, so no realloc is ever needed.
 | 1513 | `_pad1` | [u8; 7] | |
 | 1520 | `beat_open_slot` | u64 LE | slot of the last advance (latency measurement) |
 | 1528 | `vault` | Pubkey | reserved (W3c derives the vault from the arena: `["vault", arena]`, §12); zero |
-| 1560 | `over` | u8 | **(v1.2, P6)** 0 running; 1 the gated tick reached the director's DONE; 2 a crank saw the Match Aborted. When set, commit / reveal / advance fail `MatchOver` (6112) |
+| 1560 | `over` | u8 | **(v1.2, P6)** 0 running; 1 the gated tick reached the director's DONE; 2 a crank saw the Match Aborted, or `abort_arena` on a GATED arena. When set, commit / reveal / advance fail `MatchOver` (6112) |
 | 1561 | `_reserved` | [u8; 63] | zero |
 
 ### 2.2 `InputBuf` account: 568 B = 8 disc + 240 `InputBuf` (unchanged) + 320 intent ring
@@ -85,7 +85,9 @@ Ring of 8 `IntentRec` (40 B each) at account offset **248**; record of beat `b` 
 A record counts for beat `b` only when `rec.beat == b && state ≥ 1`. `open_lobby` zeroes the rings it is passed and
 **(v1.2, P5)** `join_agent` zeroes the joining seat's ring, so no record of an earlier match survives into a new one
 even when `open_lobby` was not passed every InputBuf (every seat that can commit went through `join_agent` in this
-lobby).
+lobby). An InputBuf of the pre-Arena size (248 B, no ring) cannot hold an agent seat: `join_agent` fails
+`GateBadArg` (6113) on it (`open_lobby` skips its ring silently). Every InputBuf of a gated arena must come from the
+Arena build's `init_input` (568 B); there is no realloc path.
 
 `WorldAcc` and `EventLog`: unchanged (2,256 B / unchanged). `WorldAcc.core_version` (offset 142, u16 LE) = **3**.
 
@@ -115,24 +117,28 @@ Signer: arena authority. Accounts: `authority` (signer), `arena` (mut). Arena no
 **(v1.2, P7)** REALTIME is refused (`GateBadArg`) while `agent_mask ≠ 0` (call it after `open_lobby`, which clears
 the agent seats). **(v1.2, P8)** GATED is refused while `human_mask ≠ 0`.
 
-### `join_agent(slot: u8, wallet: Pubkey)` (v1.1 signature; unchanged in v1.2-P)
+### `join_agent(slot: u8, wallet: Pubkey)` (v1.1 signature; v1.2-P; replaced in v1.2-W3c, below)
 Signer: arena authority. Accounts: `authority` (signer), `arena` (mut), `input` (mut, `Arena.inputs[slot]`),
 `seat` (the seat key; not a signer), `session_token` (optional `SessionTokenV2`).
 Arena in LOBBY and GATED; slot free (`human_mask | agent_mask` bit clear); seat key not already an owner.
 With a token: the join_lobby checks (target program, `session_signer == seat`, `authority == wallet`, seeds, not
 expired). Effect: `InputBuf.owner = seat`, `.token = token or default`, `Arena.owners[slot] = seat`,
-`agent_mask |= 1 << slot`, **(v1.2, P5) the seat's intent ring zeroed**. `wallets[]` / `human_mask` untouched: in
+`agent_mask |= 1 << slot`, **(v1.2, P5) the seat's intent ring zeroed**. `wallets[]` (v1.2-P only; W3c writes `wallets[slot]`, below) / `human_mask` untouched: in
 the World an agent seat is a bot seat (roster entry `bot:<slot>`).
 
-**v1.2-W3c sketch (not built; under debate):** `join_agent(slot, wallet, callsign: [u8; 32])` with one more account
-`match_account` (mut, = `Arena.match_account`, Match in Created / Dealing / Dealt). `wallet` = the agent's Crown
-claim key, written to `Arena.wallets[slot]` (every other read of `wallets[]` is guarded by `human_mask`, so roster,
-World and human paths do not change); `callsign` = 1–32 bytes of `[A-Za-z0-9_-]` zero-padded (all zero = none, else
-`GateBadArg`); `id16 = sha256("fallrush-arena-agent-v1" ‖ callsign)[..16]` written into the Match's receipt
-extension (§12).
+**v1.2-W3c (built on `cp/e-settle`):** `join_agent(slot: u8, wallet: Pubkey, callsign: [u8; 32])` with one more
+account, last: `match_account` (mut, = `Arena.match_account`, Match in Created / Dealing / Dealt). In this build
+`wallets[]` **is** written: `wallet` = the agent's Crown claim key → `Arena.wallets[slot]` (every other read of
+`wallets[]` is guarded by `human_mask`, so roster, World and the human paths do not change; `write_receipt` copies it
+into `receipt.wallets`). `callsign` = 1–32 bytes of `[A-Za-z0-9_-]` zero-padded, or all zero = none; **a non-zero
+`wallet` needs a callsign** (else `GateBadArg`: CP-02, no Crown nobody can claim). `id16 = sha256("fallrush-arena-
+agent-v1" ‖ callsign)[..16]` is written into the Match's receipt extension (§12). A session-token seat has
+`wallet` = the token's authority, so it needs a callsign too.
 
 ### `start_sim()` (existing instruction; gated branch)
-Unchanged when `gate_mode == 0`. When GATED (**v1.2, P8:** requires `human_mask == 0`; humans play realtime arenas
+Unchanged when `gate_mode == 0`. When GATED, **(v1.2-W3c, review M2) remaining accounts `drop_queue, market_0 …
+market_4`** (the PDAs `["drops", arena]`, `["market", arena_id, k]`, each existing and this arena's; else
+`BadDropQueue` 6114: without them a Completed match could never get its receipt and so never finalize). (**v1.2, P8:** requires `human_mask == 0`; humans play realtime arenas
 only, and `join_lobby` is refused on a GATED arena, `GateBadArg`): as today, then for each agent slot tier GOOD, then
 `set_league(w, agent_mask)` (the `rush-sim split-check --intents` set-up); `beat = 0`, `gate_reached = 1`,
 `gate_tick = world.tick`, `cur_intents` = AUTO, `elig_mask = agent_mask & dir.alive` (v1.1), `live_mask = 0`,
@@ -176,16 +182,21 @@ Effect (World at the gate, decoded once):
   `auto_mask` = live slots left AUTO;
 - `mark_* = BeatMark::at(w, map)`; `live_mask = live`; `elig_mask = agent_mask & dir.alive` (the gate World's: the
   value the gate already wrote);
-- `drop_cut = DropQueue.count` if that account exists and belongs to this arena + match, else unchanged (G-5);
+- **(v1.2 CP-07)** if the DropQueue exists and belongs to this arena + match: `drop_cut = min(drop_next, DropQueue.count)`
+  then `drop_next = DropQueue.count` (a purchase is announced at the first advance after it and enters the World at
+  the beat after that, telegraphed as before); else both unchanged (G-5). `BeatAdvanced.drop_cut` = the cut (layout
+  frozen); read `drop_next` from offset 1467;
 - `gate_reached = 0`; `beat += 1`; `commit_mask = reveal_mask = 0`; `beat_open_slot = now`;
   `beat_deadline_slot = now + window_slots` (extended at the gate, v1.2 P4, below).
 Emits `BeatAdvanced`.
 
 ### `tick()` / `crank(budget)` (existing; gated behaviour)
 Same accounts (+ the `drop_queue` at index 21). In GATED mode `arena` **and (v1.2, P3) `world`, `event_log`, `match`**
-must be **writable** (else no-op `BAD_ACCOUNTS` = 3; a read-only Match or EventLog would skip the phase-change
-mirror / events for good). The realtime tick of the Arena build makes the same writability check (the live build does
-not have it: it is not compiled there). harden #12: a `Match` with status Aborted never ticks: no-op **`NOT_RUNNING = 2`**, checked before
+must be **writable**, and the EventLog must be **this arena's** (`EventLog.arena == arena`, i.e. the PDA
+`["ev", arena]`), else no-op `BAD_ACCOUNTS` = 3, nothing written (a read-only Match or EventLog, another arena's log or
+another account in its place would skip or misplace the phase-change mirror / events for good). The realtime tick
+of the Arena build makes the same writability and EventLog checks (the live build does not have them: they are not
+compiled there). harden #12: a `Match` with status Aborted never ticks: no-op **`NOT_RUNNING = 2`**, checked before
 any gate logic (World bytes unchanged).
 - At a tick start (`part_pending == 0`) with `gate_reached == 1`: no-op, code **`GATED = 5`**. World bytes and
   `WorldAcc.tick` are untouched (the usual no-op counters `executions` / `last_code` still move).
@@ -234,11 +245,13 @@ crank(budget) … until gate_reached     meanwhile commit/reveal for beat 1 may 
   transaction** (any payer, 1,026 B); **`advance_beat` alone** (12 reveals + advance = 1,253 B; with the v1.2
   DropQueue account it is larger still). Per RUSH beat of 12 seats: 3 + 1 + 1 = **5 transactions** (v1.1 wrote 6 per
   tx / "4 tx", which needs a seat as fee payer).
-- **Aborting a gated match (v1.2, P6):** send `abort_match` (the Match) **and** `abort_arena` (status ABORTED:
-  commit / reveal / advance → `GateOff`, crank → `NOT_RUNNING`; the arena is free for `open_lobby`) **in one
-  transaction**, so no decision instruction lands in between. If only `abort_match` landed, the next crank sets
-  `over = 2` (commit / reveal / advance → `MatchOver`); until that crank or `abort_arena`, an `advance_beat` can still
-  move the gate counters, but nothing ticks (harden #12). Then settle the markets (an Aborted match refunds every stake in full, the existing econ rule) and
+- **Aborting a gated match (v1.2, P6):** send `abort_match` (the Match) **and** `abort_arena` **in one transaction**,
+  so no decision instruction lands in between. `abort_arena` on a GATED arena sets **`over = 2`** itself (status
+  ABORTED: commit / reveal / advance → `GateOff`, crank → `NOT_RUNNING`; the arena is free for `open_lobby`, which
+  clears `over`). The bridge's `[abort_match, crank, abort_arena]` gives the same state (the crank, seeing the Match
+  Aborted on a RUNNING arena, sets `over = 2` first: 38,735 CU, 935 B in `v12_abort_in_one_transaction`). If only
+  `abort_match` landed, the next crank sets `over = 2` (commit / reveal / advance → `MatchOver`); until that crank or
+  `abort_arena`, an `advance_beat` can still move the gate counters, but nothing ticks (harden #12). Then settle the markets (an Aborted match refunds every stake in full, the existing econ rule) and
   `finalize_match` (Aborted needs no receipt). No Crown. The bridge does all of it on a stuck verdict (A4 §4).
 
 ## 6. Determinism contract (gateway preview = chain)
@@ -279,8 +292,8 @@ the gateway should refuse.
 | 6112 | `MatchOver` | director DONE |
 | 6113 | `GateBadArg` | `set_gate` / `join_agent` argument or state invalid; (v1.2) `join_lobby` on a GATED arena |
 | 6114 | `BadDropQueue` | (v1.2) `advance_beat` without the DropQueue PDA in its place |
-| 6115 | `BadClaim` | (v1.2-W3c sketch, not built) `claim_crown`: signature instruction, key, message, callsign or Match state wrong |
-| 6116 | `AlreadyClaimed` | (v1.2-W3c sketch, not built) `claim_crown` after the Crown was claimed |
+| 6115 | `BadClaim` | (v1.2-W3c) `claim_crown`: signature instruction, key, message, callsign or Match state wrong |
+| 6116 | `AlreadyClaimed` | (v1.2-W3c) `claim_crown` after the Crown was claimed |
 
 Session failures reuse the live `SessionInvalid` (6027) / `Unauthorized` (6000); the start reuses `SlotNotAlive`
 (6006) / `InvalidChampion` (6011); join reuses `InvalidSlot` (6005), `AlreadyJoined` (6024), `BadArenaState` (6025).
@@ -298,7 +311,7 @@ Each log line is `Program data: base64(disc ‖ payload)`, `disc = sha256("event
 | `IntentRevealed` | 0 arena · 32 beat u32 · 36 slot u8 · 37 code u8 · 38 arg i8 | 39 | `reveal_intent` |
 | `BeatAdvanced` | 0 arena · 32 beat u32 (now running) · 36 start_tick u32 · 40 deadline_slot u64 (of `beat + 1`) · 48 live_mask u16 · 50 auto_mask u16 · 52 intents [[u8; 2]; 12] · 76 drop_cut u8 | 77 | `advance_beat` |
 | `GateReached` | 0 arena · 32 beat u32 (the beat that ended) · 36 tick u32 | 40 | `tick` / `crank` |
-| `CrownClaimed` (v1.2-W3c sketch, not built) | 0 arena · 32 match · 64 asset · 96 slot u8 · 97 claimant | 129 | `claim_crown` |
+| `CrownClaimed` (v1.2-W3c) | 0 arena · 32 match · 64 asset · 96 slot u8 · 97 claimant | 129 | `claim_crown` |
 
 The account state (§2) is authoritative; events are an indexing aid (a log can be truncated; read the account when in
 doubt).
@@ -333,7 +346,7 @@ gated starts call no commit. Every commit site in the Arena build:
 | `Match` | one match | `complete_round` (Classic only; not used by gated matches) | sponsored | 0 | — |
 | `Market` × 5, `DropQueue` | **per arena, long-lived** | `econ` `COMMIT_ECON` | **must be `a = 1`** (fee vault, paid by the delegated DropQueue PDA, `magic::commit_with_fee_vault`); `a = 0` stops after 10 | after settle (keeper) | W4: always `a = 1` + `topup` |
 | `ChipBalance` | per wallet, long-lived | `econ` `CASHOUT` | sponsored (`magic::commit`) | per cash-out | **10 cash-outs per wallet, ever** (upstream, live too): request to core |
-| `ArenaVault` (v1.2-W3c sketch) | per arena | **never committed**: an undelegated Solana PDA with no data (only the Core owner); the record is the Match itself (§12) | — | 0 | safe |
+| `ArenaVault` (v1.2-W3c) | per arena | **never committed**: an undelegated Solana PDA with no data (only the Core owner); the record is the Match itself (§12) | — | 0 | safe |
 | `Arena`, `WorldAcc`, `EventLog`, `InputBuf` × 12, sealed escrow / book | per arena | never committed | — | 0 | safe |
 
 ## 11. Throughput (LiteSVM, 1.4M CU per transaction; A3 §8)
@@ -367,13 +380,21 @@ League); gated no-op crank 10,833. Transaction sizes: commit 282 B, reveal 267 B
   stops there. 2 of 13 full League matches hit it (W2 seed 1 at tick 1,249; random seed 7 at 1,408). Until core fixes it, W4 should treat "every rung runs out of CU" as a stuck match (alert + abort per §5),
   not resend forever.
 
-## 12. Settlement of an agent champion: Crown → ArenaVault, `claim_crown` (v1.2-W3c sketch, review P9; not built, design under debate)
+## 12. Settlement of an agent champion: Crown → ArenaVault, `claim_crown` (v1.2-W3c, review P9; built on `cp/e-settle`, ruling CP-02)
 
-- **Receipt:** `write_receipt` (econ op 10) on a GATED arena records, in `Receipt._reserved` (288 B the live build never
-  touches): `[0..2]` agent_mask u16 LE · `[2]` xflags (VAULT 1, CLAIMED 2) · `[4..36]` arena · `[36..228]` id16 × 12
-  (written by `join_agent`). When the Match is Completed, the champion's slot is an agent seat and its claim key
-  (`receipt.wallets[slot]`, copied from `Arena.wallets`) is set, it sets **VAULT** and not `NO_CROWN`.
-  The match needs its markets opened (`MATCH_ECON`), so finalize demands the receipt.
+- **Receipt extension** in `Receipt._reserved` (288 B the live build never touches): `[0..2]` agent_mask u16 LE ·
+  `[2]` xflags: VAULT 1, CLAIMED 2, **BOUND 4 (reserved, never set: a later owner-signed binding or registry)**,
+  GATED 8 · `[3]` zero · `[4..36]` arena · `[36..228]` id16 × 12 (written by `join_agent`) · **`[228..288]` free,
+  reserved, never written**.
+- **GATED** is set by the gated start (`start_sim` / `start_final` on a GATED arena; `Match.flags` has no free bit:
+  0 unranked, 1–4 rounds, 5 SIM_STARTED, 6 FINAL_MODE, 7 ECON). **Both finalize paths** (`finalize_match`,
+  `finalize_match_action`) then refuse a *Completed* match without a WRITTEN receipt (`ReceiptNotReady`), so an agent
+  Crown is always owed before the Match leaves the rollup. Consequence for the bridge: a gated arena needs its
+  econ accounts (DropQueue + 5 Markets, `init_econ`) so `write_receipt` can run; without them a Completed gated match
+  cannot finalize. An Aborted gated match needs no receipt.
+- **Receipt rule:** `write_receipt` (econ op 10) on a GATED arena records agent_mask + arena. When the Match is
+  Completed, the champion's slot is an agent seat, its claim key (`receipt.wallets[slot]`) is set **and its id16 is
+  non-zero**, it sets **VAULT** and clears `NO_CROWN`; otherwise `NO_CROWN` stays (no stranded Crown).
 - **Vault:** the PDA `["vault", arena]` of this program; never created, no data. It owns agent Crowns (Metaplex Core
   owner) and signs their transfer.
 - **Mint:** item `what = 13` of `finalize_match_action`'s Magic Action and of the permissionless `econ` op 11
@@ -395,9 +416,26 @@ League); gated no-op crank 10,833. Transaction sizes: commit 282 B, reveal 267 B
   claimant; CLAIMED is set; `CrownClaimed` emitted. The message names the claimant (a copied transaction pays the same
   claimant), the asset and match (no replay elsewhere), program and cluster (no cross-deployment replay); CLAIMED and
   Core's owner check stop a second claim.
+- **Magic Action CU:** the handler `mint_rewards_action([13])`, called in LiteSVM as the validator calls it (escrow
+  PDA as signer, sigverify off), **102,442 CU** with a pre-funded Crown PDA to drain (22,879 CU when already minted:
+  a no-op); `mint_rewards(13)` alone ≈ 80–82k. The action budgets 40,000 + 110,000 per item, plus **30,000 for item
+  13** (180,000 for `[13]`). A gated match has no human seat (P8), so items 0–12 never ride with 13. Not verified:
+  the Magic program's commit + undelegate itself and whether a failing post-undelegate action still leaves the Match
+  undelegated (LiteSVM has no Magic program: devnet run); `still_owed(13)` pre-checks every condition so the action
+  should not fail.
+- **Pre-funded Crown PDA (review L4):** anyone can send lamports to `["crown", match]` before it exists, which would
+  make Core's create fail. The vault path (item 13 and `mint_rewards(13)`) moves those lamports to the treasury first
+  (the program signs for its PDA), so a pre-fund does not block it. The human Crown path (live code, unchanged for
+  the byte-identity rule) still skips a pre-funded PDA in the action (`still_owed` = false) and its retry fails:
+  a known live-build issue, reported, not fixed here.
+- **Keeper / bridge retry:** for a receipt with xflag VAULT, retry `mint_rewards` with **what = 13, owner = the vault
+  PDA**, never what = 0 to the claim key (`tools/keeper/econ.ts` `mintRewards`, arena build only).
+- **Cluster byte:** 0 = the `localnet` build, 1 = every other build (devnet). A mainnet build (none exists; needs
+  Akash's OK) must use **2** behind its own feature, so a devnet claim signature can never be replayed on mainnet.
 - **Trust (disclose):** the claim key is bound by the arena authority at `join_agent` (from the agent's registration
   with the gateway). The binding is public on chain (`receipt.wallets[slot]` of every Match) but not signed by the
-  agent: an operator could bind its own key. Options to close this are a decision (A4 §7, "Decisions").
+  agent: an operator could bind its own key. Whether to add an owner-signed binding (xflag BOUND, `[228..288]`) or a
+  registry is Akash's decision; not built.
 - **Aborted match:** no Crown; markets refund every stake (§5 abort procedure).
 
 ## 13. Known properties of the decision rule (P11; not bugs, tuning candidates)
@@ -411,6 +449,52 @@ League); gated no-op crank 10,833. Transaction sizes: commit 282 B, reveal 267 B
 - **Proposed mitigation (not built; needs Akash's OK):** a short reveal window after the last commit (e.g. reveals
   open at `max(last commit, gate) `and close `reveal_slots` later; a seat that has not revealed by then is AUTO), and
   a shorter commit window than the full decision window, so a silent seat costs at most commit + reveal windows.
+
+## 14. Bridge questions answered (v1.2 DRAFT, 2026-11-27)
+
+1. **Crank budget and the gate World.** `crank(budget)` clamps the budget to `[SLICE_WORK, CRANK_MAX_WORK]` =
+   `[1000, 6000]` (`sim::crank`) and `step_slice` gives the same World for any budget sequence (§6: the result does
+   not depend on it). So `budget − (nonce % 32)` for unique signatures is fine: values below 1000 are **accepted and
+   run as 1000** (the instruction data still differs, so the signature is unique), values above 6000 run as 6000.
+   Test: `v12_gate_world_independent_of_crank_budgets` (keeper ladder vs bridge-style budgets incl. < 1000: equal
+   World bytes and `gate_tick` at every gate of a `final_only` match). `tick()` (no argument) is the realtime
+   instruction: do not use it in gated mode.
+2. **Match / Receipt layout:** unchanged in v1.2-P (no Match field added or moved): `status` at account offset 26,
+   `vrf_seed` 170, `champion_slot` 294 (as `tests/gated.rs`). The v1.2-W3c sketch writes only inside
+   `Receipt._reserved` (no offset moves either).
+3. **`end_sim` after `over = 1`:** still required. `over = 1` only closes commit / reveal / advance; the arena stays
+   RUNNING (cranks are `GATED` no-ops) until `end_sim` sets it DONE (`end_sim` needs World phase ≥ DONE), and
+   `open_lobby` refuses a RUNNING arena.
+4. **`finalize_match` on an Aborted gated Match before its markets are settled:** the program allows it (only a
+   *Completed* match with markets needs the receipt). **Do not:** `settle` reads the Match, and after finalize it is
+   undelegated (back on Solana), so settling afterwards depends on the rollup reading a non-delegated account
+   (not tested here). Bridge rule: abort (one tx, §5) → settle all 5 markets (Aborted = every stake refunded) →
+   `finalize_match`.
+5. **`join_agent` in v1.2-W3c (built on `cp/e-settle`):** `join_agent(slot: u8, wallet: Pubkey, callsign:
+   [u8; 32])` (data: discriminator ‖ slot ‖ wallet 32 B ‖ callsign 32 B), accounts in order: `authority` (signer),
+   `arena` (mut), `input` (mut), `seat`, `session_token` (optional: the program id for none), **`match_account`
+   (mut, last)**. `wallet ≠ 0` needs a non-zero callsign (else `GateBadArg`). In v1.2-P it stays `join_agent(slot,
+   wallet)` with the first five accounts.
+
+### CP-07 (v1.2, decided 2026-11-27; markets.md §10.1 / §10.2 with the lead's corrections)
+- **Champion lock on a GATED arena:** a Champion bet (plain or sealed commit) is refused `MarketClosed` while the
+  World is in RUSH **or the open beat has any reveal** (`reveal_mask ≠ 0`). The reveal clause is belt-and-braces: a
+  beat whose gate World is not in RUSH (e.g. COUNTDOWN) is all AUTO (`advance_beat` applies intents only to `live`
+  seats, which needs round phase RUSH), so its reveals carry no information that acts on the game; the lock only keeps
+  a bettor from reading revealed intents before betting. The lock does **not** apply to the permissionless sealed-escrow
+  close (`p6` CLOSE keys on the Champion market's own window; review M-A). Arena build only (`FinalView.gated_lock` under `cfg(arena)` on existing lines;
+  the live `.so` is byte-identical).
+- **One-beat drop lag:** `drop_next` (1467), rule above.
+- **Drop cut-off:** `buy_drop` on a GATED arena is refused `DropClosed` once `over ≠ 0` (no advance can follow, so the
+  drop could never land). Measured: in a `final_only` match **advances always follow the last RUSH beat** (9 more
+  gates through round result to DONE), so a drop announced at the last RUSH advance is cut at the next one and enters
+  the World **after** RUSH (no game effect). The end of the Final is not known at purchase time (it ends when one
+  finalist is left), so a purchase in the Final's last RUSH beat (or two) can still be lost: a refund rule is
+  markets.md §10.3 (Akash's call).
+- **Finalize (question from F):** on the W3c build a *Completed* gated match needs a WRITTEN receipt to finalize on
+  both paths, with or without `MATCH_ECON`; `write_receipt` needs the DropQueue + 5 Markets to exist, which the gated
+  start now requires (review M2), so every gated match that starts can get its receipt. A bridge that finalizes
+  without `write_receipt` fails `ReceiptNotReady`; an Aborted gated match needs no receipt.
 
 ## Changelog
 - v0 (2026-11-25): draft.
@@ -432,16 +516,20 @@ separate fee payer). On the local MagicBlock stack (50 ms slots) a beat's decisi
 - **v1.2 DRAFT (2026-11-27, `cp/b-program`; started on `arena-p2`):** review fixes (v1.2-P) and the W3c sketch.
   - P1: a crank at the beat's first tick with `drop_cut` ahead of the World's drops needs the DropQueue (else no-op).
   - P2: `advance_beat` requires the DropQueue PDA (`BadDropQueue` 6114).
-  - P3: the crank needs World / EventLog / Match writable (gated and, in the Arena build, realtime).
+  - P3: the crank needs World / EventLog / Match writable and the arena's own EventLog (gated and, in the Arena build,
+    realtime; the EventLog identity check added after review M1).
   - P4: `beat_deadline_slot = max(deadline, now + window_slots)` at the gate.
   - P5: `join_agent` zeroes the seat's ring.
   - P6: `over` (account offset 1560): `MatchOver` for commit / reveal / advance after DONE or after a crank saw the
     Match Aborted; abort procedure rewritten (§5).
   - P7: `set_gate(REALTIME)` refused while agents are seated. P8: no human in a GATED arena (`join_lobby`,
     `set_gate(GATED)`, gated starts).
-  - P9 / W3c (**sketch, not built in v1.2-P**; lands on `cp/e-settle` after the design debate): `join_agent(slot,
-    wallet, callsign)` + the Match account; receipt extension; vault Crown item 13; `claim_crown`; errors 6115
-    `BadClaim`, 6116 `AlreadyClaimed`; event `CrownClaimed` (§12).
+  - Review M2 / L4 (W3c): the gated start needs `drop_queue, market_0 … market_4` as remaining accounts (6114); a
+    pre-funded Crown PDA is drained, not a blocker.
+  - P9 / W3c (built on `cp/e-settle`, ruling CP-02; not in `cp/b-program`): `join_agent(slot, wallet, callsign)` +
+    the Match account (last); a wallet needs a callsign; receipt extension (xflags VAULT / CLAIMED / BOUND reserved /
+    GATED, `[228..288]` free); VAULT only with an id16; finalize of a Completed gated match needs the receipt; vault
+    Crown item 13 (+30k CU); `claim_crown`; errors 6115 `BadClaim`, 6116 `AlreadyClaimed`; event `CrownClaimed` (§12).
   - P11 documented (§13). Batching rule unified (§5: 5 commits per tx with a separate payer, reveals ≤ 12, advance
     alone).
   - Unchanged: every v1.1 account offset, event layout and error code; the live build (required byte-identical to the

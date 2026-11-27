@@ -138,16 +138,18 @@ fallback. Commit / reveal / advance are far under any limit (≈ 19 small transa
 2. `tools/keeper/lib.ts`: program switch by env (`FR_PROGRAM=arena` → id `7KUt…gwv4` + `fall_rush_arena.json`;
    default = today). Shared with W4; live default unchanged.
 3. A small gated driver `tools/arena-w3/run-gated.ts` (create → delegate → deal → open_lobby → set_gate →
-   join_agent ×6 → start_sim → per beat commit / reveal / advance + adaptive crank → end_sim → finalize), random
+   join_agent ×12 (4 per tx) → start_sim → per beat commit / reveal / advance + adaptive crank → end_sim → finalize), random
    intents, writes each gate's World bytes for an offline native replay (the §5.2 check, from chain data).
 4. Run it on the **local MagicBlock stack** (`scripts/p2-local.sh` pattern, under heavy-lock): 3 full gated matches,
-   replay equal at every gate; measure the local slot time.
+   replay equal at every gate; measure the local slot time. **Done in R4 (§9).** Steps 1–3 done (IDL committed,
+   `FR_PROGRAM=arena` switch, `run-gated.ts`). (Refreshed 2026-11-27, Phase 2: 12 agent seats; sizes below are the
+   v1.2-P arena build, §10.3.)
 
 **Devnet (needs OK):**
 
 | Step | Command / action | Cost (devnet SOL) |
 |---|---|---|
-| Deploy | `solana program deploy programs/target/deploy/fall_rush_arena.so --program-id programs/target/deploy/fall_rush_arena-keypair.json --max-len 1500000 -u devnet -k <deployer>` | program data ≈ **10.44** locked (1.5 MB max-len, room for W3c); the buffer (≈ 9.15 for 1,313,896 B) is refunded after the deploy, so ≈ **19.6 needed at the peak** |
+| Deploy | `solana program deploy programs/target/deploy/fall_rush_arena.so --program-id programs/target/deploy/fall_rush_arena-keypair.json --max-len 1500000 -u devnet -k <deployer>` | program data ≈ **10.44** locked (1.5 MB max-len, room for W3c); the buffer (≈ 9.41 for the v1.2-P arena `.so` of 1,351,552 B; W3c adds to it, §11) is refunded after the deploy, so ≈ **19.9 needed at the peak** |
 | Config | `initialize_config` (upgrade authority = deployer; game authority = the bridge wallet) | ≈ 0.002 |
 | Arena | `init_arena(id 1)`, 12 × `init_input`, 5 map blobs uploaded + sealed (`tools/keeper/setup.ts` with the switch), `set_arena(slot_ms = measured)` | maps ≈ 0.99, arena / world / event log / inputs ≈ 0.13 |
 | Delegate | `delegate_sim` kinds 0–3 to devnet-as | ≈ 0.05 (delegation records) |
@@ -217,7 +219,8 @@ Every match below: chain World = native at the start and at **every** gate; `eli
 decoded and checked; at DONE the Match is Completed with the champion at placement 1, cranks are no-ops,
 `advance_beat` = `MatchOver`, `end_sim` → `NOT_RUNNING`. The dumps were then replayed by **W2's preview engine**
 (`services/arena-gateway` `Sim` at `arena-w2` `f2e2132`, read-only, `scripts/w3-preview-check.sh`): **preview =
-chain at every gate in all 13 matches (1,833 gates)**, `docs/proof/a3/preview-w3.txt`.
+chain at every gate in all 13 matches (1,833 gates)**, `docs/proof/a3/preview-w3.txt`. **Correction (E1, §10.2):
+`preview-w3.txt` holds 13 dumps with 1,935 gates in total, and they are not the 13 rows below.**
 
 | Match | Roster / intents | Ticks | Champion | Hash | Gates | Result |
 |---|---|---|---|---|---|---|
@@ -238,7 +241,8 @@ the gate, non-agent / taken seat, eliminated seat (`SlotOut`), human slot (6102)
 expired session → AUTO, reveal without a commit (`NoCommit` 6106), aborted match never ticks, gated tick past the gate = no-op, `MatchOver` after DONE, bad
 `start_final` slots: all pass.
 
-Upstream suites on **both** builds (`docs/proof/a3/upstream-w3.txt`): econ 8 / 8 (needs the Magic stand-in
+Upstream suites on **both** builds (`docs/proof/a3/upstream-w3.txt`): econ 8 / 8 (**correction, E4: the committed
+file shows 7 / 8 on both builds; the re-run is in §10.3**; needs the Magic stand-in
 `crates/target/deploy/rush_core_sbf_check.so`; without it `early_champion_refunds_unplayed_qualify` cannot load and
 fails on both builds), p6 4 / 4, harden 1 / 1, `cargo test -p fall_rush` 22 / 22 with and without `--features arena`.
 
@@ -309,3 +313,166 @@ Found on the way: 6 commits + a separate fee payer is 1,318 B > 1,232 B, so the 
 `tools/keeper/setup.ts` needs `tsx` (`packages/shared` uses extensionless imports), so the commands run
 `node --import tsx`. The keeper switch leaves the live default unchanged (`FR_PROGRAM` unset = program `4yeh…`,
 `programs/target/idl/fall_rush.json`, keys unprefixed).
+
+## 10. Phase 2 (doc 18 R3 / R6): review fixes P1–P8 and evidence fixes E1–E8, 2026-11-27
+
+Started on `arena-p2` (`6485444`, uncommitted), imported, built and verified on `cp/b-program` (from `arena` `54ea903`;
+worktree `~/Downloads/cp-b-program`). Interface **v1.2 DRAFT** (v1.2-P = these fixes; v1.2-W3c = §11, not on this branch)
+(`docs/arena/interfaces/program-gated.md`, changelog). Every result below is tied to a clean commit in
+`docs/proof/a3/p2/` (written by `scripts/p2-suites.sh`, which refuses a dirty tree).
+
+### 10.1 Program fixes (each with its LiteSVM test in `crates/rush-core-sbf-check/tests/gated.rs`)
+
+| ID | Fix | Test |
+|---|---|---|
+| P1 | crank at the beat's first tick with `drop_cut` ahead of the World's drops and no valid DropQueue = no-op `BAD_ACCOUNTS` (World unchanged) | `v12_crank_refuses_a_wrong_drop_queue` (another arena's or an old match's DropQueue look-alike: refused, review L2); and `v12_drops_need_the_drop_queue_and_a_writable_match` |
+| P2 | `advance_beat` requires the DropQueue PDA (`BadDropQueue` 6114 when left out or replaced, also by another program account) | same |
+| P3 | gated crank needs Arena, World, EventLog, Match writable and the arena's own EventLog (review M1); the Arena build's realtime tick checks the same (behind `arena`, so the live build is unchanged) | `v12_crank_needs_the_arenas_own_event_log` (another arena's EventLog, the World in its place, a read-only realtime Match: all `BAD_ACCOUNTS`, nothing written); and same: a read-only-Match crank before **every** crank of a `final_only` match (incl. the DONE tick) is refused, the Match ends Completed; read-only EventLog / World refused |
+| P4 | at the gate `beat_deadline_slot = max(deadline, now + window_slots)` (`min_post_gate_slots` = `window_slots`, no config field) | `v12_deadline_runs_from_the_gate`: the clock passes the advance-time deadline mid-beat; crank-to-gate + advance never lands; full window after the gate; a commit lands, advance = `DecisionOpen` |
+| P5 | `join_agent` zeroes the seat's ring (picked over "open_lobby needs all 12" (an account-list change for every lobby) and "tag records with matches_run" (a layout change): no account or layout change, and every seat that can commit passes `join_agent` in its lobby; red-teamed and kept, ruling CP-01) | `v12_no_old_intent_record_in_a_new_match`: open_lobby without slot 0's InputBuf, the old revealed record is there, join_agent clears it, the new match's beat-0 commit lands; `v12_stale_ring_on_a_seat_that_never_joined` (CP-01): a seat left out of open_lobby and never joined keeps its old record, cannot commit (6102) or re-reveal (6109), never enters `cur_intents` / `live_mask`, and every gate's World equals the same match on a clean arena |
+| P6 | `over` byte (1560): DONE / Aborted → commit / reveal / advance `MatchOver`; a crank that sees the Match Aborted sets it, and (lead decision) `abort_arena` on a GATED arena sets it; abort procedure = `abort_match` + `abort_arena` in one transaction (interface §5) | `v12_nothing_after_abort_match` (after one crank, before `abort_arena`); `v12_abort_in_one_transaction` (`over = 2` and 6100 right after `[abort_match, abort_arena]`; the bridge's `[abort_match, crank, abort_arena]` also gives `over = 2`: 38,735 CU, 935 B); after DONE in the P1 test |
+| P7 | `set_gate(REALTIME)` refused while `agent_mask ≠ 0` | `v12_no_realtime_switch_with_agents_seated` |
+| P8 | GATED arena: `join_lobby` refused; `set_gate(GATED)` refused with humans seated; gated starts require `human_mask == 0` | `v12_humans_never_in_a_gated_match`, `seat_rules`, `invalid_intent_auto_and_human_slot` |
+| P9 | W3c, §11: **not on this branch** (moved to `cp/e-settle`) | — |
+| (D) | bridge question: the gate World does not depend on the crank budgets (interface §14) | `v12_gate_world_independent_of_crank_budgets`: keeper ladder vs bridge-style `b − nonce % 32` budgets (some < 1000, clamped to 1000), equal World + `gate_tick` at every gate |
+| P10 | unchanged rule: never deploy the live id from this repo | — |
+| P11 | documented as known properties + proposed mitigation (interface §13), not built | — |
+
+### 10.2 Evidence fixes
+
+| ID | What | Now |
+|---|---|---|
+| E1 | §8.4 said "13 matches, 1,833 gates" | `preview-w3.txt` sums to **1,935 gates over 13 dumps**: final-drop 31, final-nodrop 31, mixed6 179, random12 s1–s6 193 / 194 / 178 / 180 / 183 / 161, w2-mixed-seed1 145, w2-seed2 110, w2-seed3 182, w2-seed4 168. They are not §8.4's 13 rows: the table counts the two stalled matches (W2 pin seed 1, random seed 7: no dump) and leaves out final-nodrop. §8.4's "1,833" is wrong; read 1,935 over these 13 dumps. |
+| E2 | `docs/proof/a3/local/r4-local.log` not committed | committed, copied unchanged from `~/Downloads/fall-rush-arena-w3/docs/proof/a3/local/` (byte-identical to the `arena-p2` copy; only public keys / PDAs and counts in it, no secret) |
+| E3 | LiteSVM preview dumps not committed | the Phase 2 suite rewrites them; committed gzip'd in `docs/proof/a3/p2/dumps/` with `dumps.sha256`; the Phase 1 dumps no longer exist on disk |
+| E4 | "econ 8/8 with the Magic stand-in" (the file showed 7/8) | the stand-in is built by `p2-suites.sh`; result in §10.3 as the file shows it |
+| E5 | `+dirty` runs | `p2-suites.sh` refuses a dirty tree; every report carries the commit |
+| E6 | the line-masking identity checker | replaced by a byte-identity check (§12) |
+| E7 | `heavy_slice_scan` / `stall_replay` counted as passes; random seed 7 left out silently | both `#[ignore]` with a reason: env-gated **diagnostics**, reported as ignored, never as passes; `gate_random_12_agent_league` runs seeds 1–6 only and says so: **random seed 7 stalls (tick 1,408) until core's C1 lands**; the W2 pins run one seed per process so seed 1's stall (tick 1,249) is reported as a failure |
+| E8 | "AUTO 79 µs" in `stall-core-request.md` | corrected there: AUTO 34–39 µs, the intents 50–56 µs (the intents tip it) |
+
+### 10.3 Suite results at the clean commit
+
+All at `66db6dd` (clean tree; `bash scripts/p2-suites.sh`), files in `docs/proof/a3/p2/`:
+
+| What | Result | File |
+|---|---|---|
+| sBPF builds | live `fall_rush.so` 1,255,376 B (`01e71c89…`), arena `fall_rush_arena.so` **1,351,552 B** (`0e348082…`; 148,448 B under `--max-len 1500000`) | `builds.txt` |
+| E6 strict identity | live build **byte-identical** to the `3638c6b` baseline (`ace4dcef…`, both), and the `localnet` build too; baseline built twice = identical; the `CRANK_MAX_WORK` 6000 → 6001 mutant differs (2 bytes) | `identity.txt` |
+| P-fix tests are real | each fix undone alone → its test **fails**: 14/14 (P1–P8; P1b DropQueue filter, P3b/P3d EventLog identity gated/realtime, P3c realtime writable Match, P6b `abort_arena` sets `over`, P6c advance's `over` check) | `mutants.txt` |
+| gated suite (arena) | **26 passed, 0 failed, 2 ignored** (`heavy_slice_scan`, `stall_replay`: env-gated diagnostics, not passes); `w2_pins_all_agent_league` run one seed per process: seeds 2, 3, 4 pass; **seed 1 fails** (the crank fails at budget 1000 at tick 1,248, C1); `gate_random_12_agent_league` runs seeds 1–6 only (**seed 7 stalls**, C1) | `gated.txt` |
+| upstream, live build | econ **8/8** (incl. `early_champion_refunds_unplayed_qualify`, with the Magic stand-in and the devnet fixtures by hash), p6 4/4, harden 1/1 | `upstream.txt` |
+| upstream, arena build | econ 8/8, p6 4/4, harden 1/1 | `upstream.txt` |
+| `cargo test -p fall_rush` | 22/22 (17 + 5) without and with `--features arena` | `host.txt` |
+| W2 preview replay (gateway `arena-w2` `6734964`) | **13 dumps, 1,935 gates**: preview = chain at the start and at every gate (stall snapshots excluded: not gate dumps) | `preview.txt` |
+| dumps (E3) | the 13 gate dumps gzip'd (408 KB) + `dumps.sha256` | `dumps/` |
+| CU / sizes | `commit_intent` 8,360 · `reveal_intent` 7,884 · `advance_beat` 38,594 (rules test; 30.6–31.1k in the `final_only` match) · gated no-op crank 10,638 · realtime crank(6000) 161,404 · `final_only` crank max 302,146 (avg 132,410); commit 282 B, reveal 267 B, crank 874 B; 12 reveals in one tx 1,026 B (94,608 CU); 12 reveals + advance 1,286 B (over 1,232: send apart) | `cu.txt` |
+
+Diagnostics run during the work (not evidence): a first identity run built the three trees at three paths and
+differed (4,436 bytes: function layout); a bisect at one path showed baseline and HEAD identical there, so the cause
+is the path (§12), and the script now builds at one path. An earlier suite run at `c073108` had econ / p6 fail
+for a missing gitignored fixture (`tests/fixtures/mpl_core.so`, devnet dump); the suite now checks the fixtures and
+prints their hashes.
+
+## 11. W3c: Crown → ArenaVault, `claim_crown` (`cp/e-settle`, ruling CP-02)
+
+Built from the `arena-p2` sketch (`vault.rs`) with the lead's ruling CP-02: a **data-less vault PDA**
+`["vault", arena]` (Metaplex Core owner of agent Crowns; never created, never committed), the **record in the
+receipt extension** of the Match (`Receipt._reserved`), the **claim key = `join_agent`'s `wallet`**
+(authority-bound and disclosed; an owner-signed binding or registry is Akash's later decision, not built).
+Interface v1.2 §12.
+
+CP-02 mandatory fixes and their tests (`crates/rush-core-sbf-check/tests/gated.rs`):
+
+| Fix | Test |
+|---|---|
+| (1) `join_agent` refuses a wallet without a callsign; VAULT only with a non-zero id16 (no stranded Crown) | `w3c_no_stranded_crown` (6113 at join; with id16 zeroed the receipt is NO_CROWN, no VAULT, nothing to mint) |
+| (2) GATED xflag at the gated start; both finalize paths refuse a Completed gated match without a WRITTEN receipt | `w3c_gated_finalize_needs_the_receipt` (`ReceiptNotReady` on `finalize_match` and `finalize_match_action`; an Aborted one passes the program's checks) |
+| (3) item 13 CU: `mint_rewards(13)` **82,011 CU**; action budget +30,000 for item 13 (140,000) | measured in `w3c_agent_crown_to_the_vault_and_claim` |
+| (4) docs: `wallets[slot]` is written in W3c (interface §4, `gate.rs`) | — |
+| (5) xflag BOUND = 4 reserved, `_reserved[228..288]` free | documented (interface §12, `vault.rs`) |
+| (6) cluster byte: a mainnet build needs 2 | documented |
+
+Settlement gate: `w3c_agent_crown_to_the_vault_and_claim`: an all-agent `final_only` match (72 beats) settles: markets
+settled, receipt written (agent mask, arena, claim key, id16, VAULT), the human Crown path refuses, the vault Crown
+mints only to the vault (Core owner = vault), no second mint; `claim_crown` refuses a wrong key, a wrong domain
+(cluster byte), a wrong domain tag, a wrong callsign, a front-run (another claimant sending the signed claim), Ed25519
+offsets pointing outside the instruction, then succeeds (**44,125 CU**, the claimant owns the Crown, CLAIMED) and a
+replay fails `AlreadyClaimed`. `w3c_aborted_gated_match_refunds`: an aborted gated match refunds the stake in full and
+owes no Crown. The Ed25519 precompile runs in LiteSVM through litesvm's `precompiles` feature (added to
+`rush-core-sbf-check`; it changes `crates/Cargo.lock`).
+
+Not verified: whether a failing post-undelegate Magic Action still leaves the Match undelegated (LiteSVM has no Magic
+program: devnet-unverified); the Magic Action itself (only `mint_rewards(13)`, which it runs, is measured).
+
+Review fixes on `cp/e-settle` (lead's review M2–M4, L3, L4), each with a test and a mutant:
+M2 `w3c_gated_start_needs_the_econ_accounts` (the gated start takes `drop_queue, market_0 … market_4`, 6114 when
+missing / swapped / a look-alike); M4 `w3c_magic_action_item_13` (the handler `mint_rewards_action([13])` called as the
+validator calls it: escrow PDA as signer with LiteSVM sigverify off; **102,442 CU** with a pre-funded Crown PDA to
+drain, 22,879 CU as a no-op; the treasury receives the drained pre-fund, asserted). **Not proven by it (devnet
+run):** the Magic program's CallHandler account injection and ordering (the test builds the account list itself, in the
+order `finalize_match_action` declares), the real CU charged on the validator, and the commit + undelegate that the
+action rides with; L4
+`w3c_prefunded_crown_pda_does_not_block` (a pre-funded `["crown", match]` is drained to the treasury; the human Crown
+path in live code keeps the issue: reported, not changed); L3 `w3c_claim_introspection_rules` (two signatures,
+precompile not immediately before, claim at index 0, offsets into another instruction carrying a valid signature:
+all `BadClaim` 6115; replay `AlreadyClaimed` 6116). M3 (tools, not run here): `tools/arena-w3/run-gated.ts` now sets up
+econ, passes the econ accounts to the gated start, writes the receipt, finalizes with `finalize_match_action` and runs
+the mint retry; `tools/keeper/econ.ts` `mintRewards` retries `what = 13` to the vault for a VAULT receipt
+(`FR_PROGRAM=arena` only; the live path unchanged). Mutants W1–W9 (CLAIMED, the u16::MAX rule, one signature, the
+previous-instruction index, VAULT needs id16, the GATED receipt rule, econ at the gated start, wallet needs a
+callsign, the pre-fund drain): each caught.
+
+**CP-07** (markets.md §10.1 / §10.2 with the lead's corrections; interface "CP-07"): Champion bets refused on a GATED
+arena while RUSH or the open beat has reveals (`cp07_champion_locked_while_reveals_or_rush`); one-beat drop lag,
+`drop_next` at 1467 (`v12_drops_need_the_drop_queue_and_a_writable_match`, `v12_crank_refuses_a_wrong_drop_queue`,
+`gate_final_only_with_chaos_drop` updated); `buy_drop` refused once `over ≠ 0` (`cp07_drop_refused_when_it_cannot_land`);
+`cp07_gates_after_the_last_rush_beat`: 9 gates follow the last RUSH gate of a `final_only` match (an advance always
+follows it). Mutants C1–C4. All arena-only; the live build stays byte-identical (below).
+
+**On `arena-cp` with core's C1 (`cp/e-settle` rebased onto `198ccd8`), suite at `f746af6`** (clean,
+`P2_DIR=docs/proof/a3/w3c W2_GATEWAY=services/arena-gateway`; files in `docs/proof/a3/w3c/`):
+- identity: live and `localnet` builds **byte-identical** to the baseline = `3638c6b`'s `programs/` + HEAD's
+  `crates/rush-core` (C1 changed rush-core: the check isolates the program's own changes); mutant detected;
+- mutants **27/27** caught (P1–P8 + P1b/P3b/P3c/P3d/P6b/P6c + W1–W9 + C1–C4);
+- gated **37 passed, 0 failed, 2 ignored** (diagnostics); `gate_random_12_agent_league` runs **seeds 1–7: seed 7
+  finishes**; W2 pins seeds **1, 2, 3, 4 all pass (seed 1 finishes with C1)**;
+- econ 8/8, p6 4/4, harden 1/1 on both builds; `cargo test -p fall_rush` 22/22 both;
+- preview with the in-tree gateway (`services/arena-gateway`): **15 dumps, 2,271 gates**, preview = chain at every
+  gate (its "+dirty" label is this report directory being rewritten during the run);
+- `.so`: live 1,262,144 B (rush-core grew), arena **1,405,088 B** (94,912 B under `--max-len 1500000`).
+(An earlier run at `82bd24f`, before CP-07, gave the same pattern: 34/0/2, 23/23 mutants, 1,403,144 B.)
+
+## 12. The live build is byte-identical (E6)
+
+**rush-core (review L-1):** C1 changed `crates/rush-core`; that the new rush-core gives identical results is Track A's
+proof (A1 §9: vectors, fuzz, replays, the sBPF bound), not this script's: here the baseline takes HEAD's rush-core,
+so this check covers only the program's own changes. Builds use `--locked`.
+
+**What the baseline is (review L6):** `3638c6b` = the `arena` tree right before W3 (A3 §8.2): the harden fixes plus
+W1's rush-core (`VERSION = 3`). It is **not** FallRush `main` / the deployed live `.so` (that carries rush-core
+VERSION 2): by design, the check proves that W3 + Phase 2 add nothing to the feature-off build of *this* repo, not
+that this repo's live build equals the deployed program (P10: the live id is never deployed from this repo). The
+`localnet` build (live id, local VRF test queue) is checked the same way. When core's C1 changes `crates/rush-core`,
+the baseline must become `3638c6b` with that rush-core, or the check fails by construction.
+
+`scripts/p2-identity.sh` takes the baseline `3638c6b` (A3 §8.2: `arena` before W3) and HEAD as `git archive`s and
+builds, in **one** source directory with **one** target directory, one after the other: baseline, HEAD, HEAD with one
+u32 constant argument changed (`CRANK_MAX_WORK` 6000 → 6001, the `clamp` bound in `crank`), baseline again. It
+requires baseline == HEAD byte for byte (no masking, no normalisation), baseline (first) == baseline (last), and
+HEAD ≠ mutant. Paths are also remapped (`--remap-path-prefix`), and no build path may appear in the binary.
+
+Why one directory: cargo's package id of a path dependency carries its absolute path, and it feeds `-C metadata`
+(symbol hashes, hence function layout). Identical sources built at two paths gave .so files that differ in
+4,436 bytes (`.text` 4,397, `.rodata` 16, `.rel.dyn` 23; same size), remapping or not; at one path, every step of a
+bisect from the baseline to HEAD gave the same file.
+
+Why it can hold: every Arena-only addition to a live-compiled file (`lib.rs`, `sim.rs`) sits on an existing line or
+after the file's last live line, so no line number (panic `Location`s, Anchor `source!()` in `require!`) moves
+(`git diff -U0 3638c6b -- programs/fall_rush/src/{lib,sim,econ}.rs` shows only `-N +N` hunks and end-of-file
+additions); `gate.rs` is not compiled in the live build.
+
+Result at `66db6dd` (`docs/proof/a3/p2/identity.txt`): baseline and HEAD both `ace4dcef…`, 1,255,376 B:
+**BYTE-IDENTICAL**; the baseline twice: identical; the mutant `e8143f5e…`: **detected** (2 bytes differ).
+`scripts/w3-identity.py` (the masking checker) is retired. Note: these hashes differ from `builds.txt`'s
+(`01e71c89…`), which is built in the worktree's own path: compare like with like.

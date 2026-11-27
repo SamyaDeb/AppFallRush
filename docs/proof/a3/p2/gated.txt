@@ -1,0 +1,44 @@
+# gated suite (arena build) 2026-11-27T14:33:26Z @ 66db6dd (clean)
+test a_gated_tick_beyond_the_gate_is_a_no_op_and_beats_end_by_the_program ... ok
+test aborted_gated_match_never_ticks ... ok
+test account_sizes_and_core_version ... ok
+test batched_commit_reveal_advance ... ok
+test commit_reveal_advance_rules ... ok
+test gate_final_only_with_chaos_drop ... ok
+test gate_mixed_6_agents_6_bots ... ok
+test gate_random_12_agent_league ... ok
+test gated_start_pauses_the_world_at_beat_0 ... ok
+test heavy_slice_scan ... ignored, diagnostic, not a pass: needs W3_SCAN=<seeds> (run with --ignored)
+test invalid_intent_auto_and_human_slot ... ok
+test realtime_mode_in_the_arena_build_still_ticks ... ok
+test reveal_without_commit ... ok
+test rosters_twelve_mixed_and_four ... ok
+test seat_rules ... ok
+test session_seat_revoked_plays_auto ... ok
+test stall_replay ... ignored, diagnostic, not a pass: needs W3_STALL=<file> (run with --ignored)
+test v12_abort_in_one_transaction ... ok
+test v12_crank_needs_the_arenas_own_event_log ... ok
+test v12_crank_refuses_a_wrong_drop_queue ... ok
+test v12_deadline_runs_from_the_gate ... ok
+test v12_drops_need_the_drop_queue_and_a_writable_match ... ok
+test v12_gate_world_independent_of_crank_budgets ... ok
+test v12_humans_never_in_a_gated_match ... ok
+test v12_no_old_intent_record_in_a_new_match ... ok
+test v12_no_realtime_switch_with_agents_seated ... ok
+test v12_nothing_after_abort_match ... ok
+test v12_stale_ring_on_a_seat_that_never_joined ... ok
+test result: ok. 26 passed; 0 failed; 2 ignored; 0 measured; 1 filtered out; finished in 310.15s
+=== w2_pins_all_agent_league W3_PIN=1
+test w2_pins_all_agent_league ... FAILED
+thread 'w2_pins_all_agent_league' (9190627) panicked at rush-core-sbf-check/tests/gated.rs:505:25:
+crank fails at the lowest budget (1000): tick 1248 part 0 phase 6; error InstructionError(0, ProgramFailedToComplete) Program 7KUtUjMqAB2dy5e15DDdcSPkXCtSNuxX7d3Ef6aGgwv4 invoke [1] | Program log: Instruction: Crank | Program 7KUtUjMqAB2dy5e15DDdcSPkXCtSNuxX7d3Ef6aGgwv4 consumed 1400000 of 1400000 compute units | Program 7KUtUjMqAB2dy5e15DDdcSPkXCtSNuxX7d3Ef6aGgwv4 failed: exceeded CUs meter at BPF instruction
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 28 filtered out; finished in 8.52s
+=== w2_pins_all_agent_league W3_PIN=2
+test w2_pins_all_agent_league ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 28 filtered out; finished in 18.08s
+=== w2_pins_all_agent_league W3_PIN=3
+test w2_pins_all_agent_league ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 28 filtered out; finished in 26.02s
+=== w2_pins_all_agent_league W3_PIN=4
+test w2_pins_all_agent_league ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 28 filtered out; finished in 25.54s

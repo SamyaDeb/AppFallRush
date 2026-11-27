@@ -51,16 +51,6 @@ pub const INPUT_LEAD_MAX: u32 = (RING as u32) - INPUT_BATCH as u32;
 
 /// `Match::flags` bit set by `start_sim` (bits 1..=4 are `commit_round`'s per-round marks, bit 0 = unranked).
 pub const MATCH_SIM_STARTED: u8 = 0x20;
-
-/// Account sizes for `init_arena` / `init_input`: the arena build adds the gated tails (interface program-gated.md §2).
-#[cfg(not(feature = "arena"))]
-pub const ARENA_SPACE: usize = 8 + core::mem::size_of::<Arena>();
-#[cfg(feature = "arena")]
-pub const ARENA_SPACE: usize = crate::gate::ARENA_TAIL_END;
-#[cfg(not(feature = "arena"))]
-pub const INPUT_SPACE: usize = 8 + core::mem::size_of::<InputBuf>();
-#[cfg(feature = "arena")]
-pub const INPUT_SPACE: usize = crate::gate::RING_END;
 /// `Match::flags` bit: the match's Final runs on-chain after Classic rounds 1–3 (`start_final`, doc 15 OC-11).
 pub const MATCH_FINAL_MODE: u8 = 0x40;
 
@@ -301,11 +291,7 @@ pub fn crank(accs: &[AccountInfo], budget: u32) -> Result<()> {
     tick_with(accs, budget.clamp(rush_core::world::SLICE_WORK, CRANK_MAX_WORK))
 }
 
-fn tick_with(accs: &[AccountInfo], budget: u32) -> Result<()> {
-    #[cfg(feature = "arena")]
-    if crate::gate::is_gated(accs) {
-        return crate::gate::tick_gated(accs, budget);
-    }
+fn tick_with(accs: &[AccountInfo], budget: u32) -> Result<()> { #[cfg(feature = "arena")] if crate::gate::is_gated(accs) { return crate::gate::tick_gated(accs, budget); }
     let code = tick_inner(accs, budget);
     if let Some(w) = accs.get(1).and_then(zero_copy_mut::<WorldAcc>) {
         let mut w = w;
@@ -325,7 +311,7 @@ fn tick_with(accs: &[AccountInfo], budget: u32) -> Result<()> {
 fn tick_inner(accs: &[AccountInfo], budget: u32) -> u8 {
     if accs.len() < 9 + N {
         return tick_code::BAD_ACCOUNTS;
-    }
+    } #[cfg(feature = "arena")] if !(accs[1].is_writable && accs[2].is_writable && accs[3].is_writable) || !crate::gate::evlog_of(&accs[2], &accs[0]) { return tick_code::BAD_ACCOUNTS; } // Arena v1.2 (P3): World, EventLog, Match writable; the arena's own EventLog
     let arena = match zero_copy_ref::<Arena>(&accs[0]) {
         Some(a) => a,
         None => return tick_code::BAD_ACCOUNTS,
@@ -938,3 +924,13 @@ mod tests {
         assert!(submit_input(&mut ib, &Pubkey::new_unique(), 100, 13, 101, &late).is_err());
     }
 }
+
+/// (Arena W3; at the end of the file so the live build's lines never move.) Account sizes for `init_arena` / `init_input`: the arena build adds the gated tails (interface program-gated.md §2).
+#[cfg(not(feature = "arena"))]
+pub const ARENA_SPACE: usize = 8 + core::mem::size_of::<Arena>();
+#[cfg(feature = "arena")]
+pub const ARENA_SPACE: usize = crate::gate::ARENA_TAIL_END;
+#[cfg(not(feature = "arena"))]
+pub const INPUT_SPACE: usize = 8 + core::mem::size_of::<InputBuf>();
+#[cfg(feature = "arena")]
+pub const INPUT_SPACE: usize = crate::gate::RING_END;

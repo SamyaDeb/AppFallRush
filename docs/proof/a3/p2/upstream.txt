@@ -1,0 +1,41 @@
+# upstream suites, both builds 2026-11-27T14:40:05Z @ 66db6dd (clean)
+7e033fd24ce189d9e7dc2600152c6c88ce80d662deeeb7ecc64f0c8437867cf7  fixture mpl_core.so
+bc2209916d7a5e39738359a9891e00de89af4c254d8f288c5ec9752e64fee449  fixture session_keys.so
+=== econ (off)
+test cashout_mints_committed_spl_once ... ok
+test chaos_drop_purchases ... ok
+test chips_faucet_and_session_keys ... ok
+test early_champion_refunds_unplayed_qualify ... ok
+test markets_windows_payouts_refunds ... ok
+test qualify_bet_needs_two_alive ... ok
+test receipt_and_core_rewards ... ok
+test submit_input_past_ticks_skipped ... ok
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.11s
+=== p6 (off)
+test sealed_champion_bets_happy_path_tampering_forfeits ... ok
+test sealed_refunds_on_abort_and_book_pick ... ok
+test seasons_record_achievements_trophy ... ok
+test start_final_round_phase_keeps_final_window_open ... ok
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+=== harden (off)
+test start_sim_round_phase_and_aborted_match_never_ticks ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.34s
+=== econ (arena)
+test cashout_mints_committed_spl_once ... ok
+test chaos_drop_purchases ... ok
+test chips_faucet_and_session_keys ... ok
+test early_champion_refunds_unplayed_qualify ... ok
+test markets_windows_payouts_refunds ... ok
+test qualify_bet_needs_two_alive ... ok
+test receipt_and_core_rewards ... ok
+test submit_input_past_ticks_skipped ... ok
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.11s
+=== p6 (arena)
+test sealed_champion_bets_happy_path_tampering_forfeits ... ok
+test sealed_refunds_on_abort_and_book_pick ... ok
+test seasons_record_achievements_trophy ... ok
+test start_final_round_phase_keeps_final_window_open ... ok
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.07s
+=== harden (arena)
+test start_sim_round_phase_and_aborted_match_never_ticks ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.34s

@@ -29,9 +29,7 @@ pub mod errors;
 pub mod events;
 pub mod magic;
 pub mod p6;
-pub mod sim;
-#[cfg(feature = "arena")]
-pub mod gate;
+pub mod sim; #[cfg(feature = "arena")] pub mod gate; #[cfg(feature = "arena")] pub mod vault;
 pub mod state;
 
 #[cfg(target_os = "solana")]
@@ -41,12 +39,7 @@ use errors::FallRushError;
 use events::*;
 use state::*;
 
-#[cfg(not(feature = "arena"))]
-declare_id!("4yehffTS5zxw9vqHpmiAgxoqqUDBVgrCTyH5eyL4Dsk4");
-// Arena build (W3): its own program id (interface program-gated.md §1). Do not run `anchor keys sync` (it rewrites
-// declare_id!); the keypair is programs/target/deploy/fall_rush_arena-keypair.json.
-#[cfg(feature = "arena")]
-declare_id!("7KUtUjMqAB2dy5e15DDdcSPkXCtSNuxX7d3Ef6aGgwv4");
+#[cfg(not(feature = "arena"))] declare_id!("4yehffTS5zxw9vqHpmiAgxoqqUDBVgrCTyH5eyL4Dsk4"); #[cfg(feature = "arena")] declare_id!("7KUtUjMqAB2dy5e15DDdcSPkXCtSNuxX7d3Ef6aGgwv4"); // Arena build: own id (program-gated.md §1); never run `anchor keys sync`; one line so the live build's lines never move (A3 §2)
 
 /// Request signer for VRF draws: `PDA(["identity"], crate::ID)`, derived at compile time
 /// (SDK 0.18; replaces the runtime lookup inside the removed `create_request_scoped_randomness_ix`).
@@ -541,21 +534,14 @@ pub mod fall_rush {
             ib.token = Pubkey::default();
             ib.ring = [sim::InEntry { tick: 0, input: [0; 4] }; sim::RING];
             ib.latest = 0;
-        }
-        #[cfg(feature = "arena")]
-        {
-            drop(a);
-            gate::on_open_lobby(&ctx.accounts.arena.to_account_info(), ctx.remaining_accounts)?;
-        }
+        } #[cfg(feature = "arena")] { drop(a); gate::on_open_lobby(&ctx.accounts.arena.to_account_info(), ctx.remaining_accounts)?; }
         Ok(())
     }
 
     /// ER. A player takes `slot`: arena in Lobby, slot free, one slot per wallet. The signer is either the wallet
     /// itself or a session signer with a valid `SessionTokenV2` (authority = `wallet`, target = this program, not
     /// expired; seeds checked). The signer becomes the slot's InputBuf writer, the wallet its roster identity.
-    pub fn join_lobby(ctx: Context<JoinLobby>, slot: u8, cosmetic: u8, wallet: Pubkey) -> Result<()> {
-        #[cfg(feature = "arena")]
-        gate::require_not_agent(&ctx.accounts.arena.to_account_info(), slot)?;
+    pub fn join_lobby(ctx: Context<JoinLobby>, slot: u8, cosmetic: u8, wallet: Pubkey) -> Result<()> { #[cfg(feature = "arena")] gate::require_human_join(&ctx.accounts.arena.to_account_info(), slot)?;
         let me = ctx.accounts.player.key();
         let token_key = match &ctx.accounts.session_token {
             Some(t) => {
@@ -586,12 +572,7 @@ pub mod fall_rush {
 
     /// ER. The Final on-chain after Classic rounds 1–3 (doc 15 OC-11): game authority; the `Match` after round 3 with
     /// exactly `slots` alive. Then the keeper schedules ticks.
-    pub fn start_final(ctx: Context<StartSim>, slots: [u8; 3]) -> Result<()> {
-        // Arena build: a gated arena starts a `final_only` match (interface v1.1)
-        #[cfg(feature = "arena")]
-        if gate::is_gated(&[ctx.accounts.arena.to_account_info()]) {
-            return gate::start_final_gated(ctx, slots);
-        }
+    pub fn start_final(ctx: Context<StartSim>, slots: [u8; 3]) -> Result<()> { #[cfg(feature = "arena")] if gate::is_gated(&[ctx.accounts.arena.to_account_info()]) { return gate::start_final_gated(ctx, slots); } // Arena: a gated arena starts a `final_only` match (v1.1)
         let mut a = ctx.accounts.arena.load_mut()?;
         keq!(a.authority, ctx.accounts.authority.key(), FallRushError::Unauthorized);
         require!(a.status == sim::arena_status::LOBBY, FallRushError::BadArenaState);
@@ -608,11 +589,7 @@ pub mod fall_rush {
     }
 
     /// ER. Roster lock + start: free slots become bots, the director starts from the match's VRF seed.
-    pub fn start_sim(ctx: Context<StartSim>) -> Result<()> {
-        #[cfg(feature = "arena")]
-        if gate::is_gated(&[ctx.accounts.arena.to_account_info()]) {
-            return gate::start_sim_gated(ctx);
-        }
+    pub fn start_sim(ctx: Context<StartSim>) -> Result<()> { #[cfg(feature = "arena")] if gate::is_gated(&[ctx.accounts.arena.to_account_info()]) { return gate::start_sim_gated(ctx); }
         let mut a = ctx.accounts.arena.load_mut()?;
         keq!(a.authority, ctx.accounts.authority.key(), FallRushError::Unauthorized);
         require!(a.status == sim::arena_status::LOBBY, FallRushError::BadArenaState);
@@ -628,37 +605,6 @@ pub mod fall_rush {
         require!(m.flags & sim::MATCH_SIM_STARTED == 0, FallRushError::InvalidStatus);
         m.flags |= sim::MATCH_SIM_STARTED;
         sim::start_sim(&mut a, &mut w, m, lobby)
-    }
-
-    /// Arena build (W3). Authority, arena not running: gated mode on / off and the decision window (0 = 10 s).
-    #[cfg(feature = "arena")]
-    pub fn set_gate(ctx: Context<GateAuth>, gate_mode: u8, window_ms: u32) -> Result<()> {
-        gate::set_gate(ctx, gate_mode, window_ms)
-    }
-
-    /// Arena build (W3). Authority, lobby: seats an agent at `slot` with the seat key `seat` (interface §4).
-    #[cfg(feature = "arena")]
-    pub fn join_agent(ctx: Context<JoinAgent>, slot: u8, wallet: Pubkey) -> Result<()> {
-        gate::join_agent(ctx, slot, wallet)
-    }
-
-    /// Arena build (W3). The seat key commits its intent for the open beat (interface §3, §4).
-    #[cfg(feature = "arena")]
-    pub fn commit_intent(ctx: Context<CommitIntent>, slot: u8, beat: u32, commit: [u8; 32]) -> Result<()> {
-        gate::commit_intent(ctx, slot, beat, commit)
-    }
-
-    /// Arena build (W3). Any payer reveals a committed intent once reveals are open.
-    #[cfg(feature = "arena")]
-    pub fn reveal_intent(ctx: Context<RevealIntent>, slot: u8, beat: u32, code: u8, arg: i8, salt: [u8; 16]) -> Result<()> {
-        gate::reveal_intent(ctx, slot, beat, code, arg, salt)
-    }
-
-    /// Arena build (W3). Permissionless: applies the open beat's intents and lets the World run to the next boundary.
-    /// remaining_accounts: map_0 … map_3, map_lobby, input_0 … input_11, (drop_queue).
-    #[cfg(feature = "arena")]
-    pub fn advance_beat<'info>(ctx: Context<'info, AdvanceBeat<'info>>, beat: u32) -> Result<()> {
-        gate::advance_beat(ctx, beat)
     }
 
     /// ER. The hot tick (see `sim::tick`). Accounts: arena, world, event log, match, 5 maps, 12 InputBufs — all in
@@ -700,9 +646,7 @@ pub mod fall_rush {
 
     /// ER. Schedules the timed task driving `tick()` (any payer: the keeper is permissionless). The task id comes
     /// from the arena's next nonce. remaining_accounts = the tick account list.
-    pub fn schedule_ticks<'info>(ctx: Context<'info, ScheduleTicks<'info>>, interval_ms: i64, iterations: i64) -> Result<()> {
-        #[cfg(feature = "arena")]
-        gate::require_realtime(&ctx.accounts.arena.to_account_info())?;
+    pub fn schedule_ticks<'info>(ctx: Context<'info, ScheduleTicks<'info>>, interval_ms: i64, iterations: i64) -> Result<()> { #[cfg(feature = "arena")] gate::require_realtime(&ctx.accounts.arena.to_account_info())?;
         let world = ctx.remaining_accounts.get(1).ok_or(error!(FallRushError::BadTask))?.key();
         let tid = {
             let mut a = ctx.accounts.arena.load_mut()?;
@@ -752,7 +696,7 @@ pub mod fall_rush {
     pub fn abort_arena(ctx: Context<ArenaAuth>) -> Result<()> {
         let mut a = ctx.accounts.arena.load_mut()?;
         keq!(a.authority, ctx.accounts.authority.key(), FallRushError::Unauthorized);
-        a.status = sim::arena_status::ABORTED;
+        a.status = sim::arena_status::ABORTED; #[cfg(feature = "arena")] { drop(a); gate::on_abort_arena(&ctx.accounts.arena.to_account_info())?; } // Arena v1.2 (P6): over = ABORTED
         Ok(())
     }
 
@@ -770,7 +714,7 @@ pub mod fall_rush {
         // settle and finalize can never strand unpaid bets (the receipt requires every market PAID)
         if (m.flags & sim::MATCH_FINAL_MODE != 0 || m.flags & sim::MATCH_ECON != 0) && status == MatchStatus::Completed {
             require!(m.receipt.flags & econ::rflag::WRITTEN != 0, FallRushError::ReceiptNotReady);
-        }
+        } #[cfg(feature = "arena")] vault::require_receipt(m)?; // Arena W3c (CP-02 (2)): a Completed gated match needs its receipt
         ctx.accounts.match_account.exit(&crate::ID)?;
         magic::commit(&ctx.accounts.authority.to_account_info(), &ctx.accounts.magic_context.to_account_info(), &ctx.accounts.magic_program.to_account_info(), &[ctx.accounts.match_account.to_account_info()], true)?;
         Ok(())
@@ -786,7 +730,7 @@ pub mod fall_rush {
         let m = &ctx.accounts.match_account;
         if (m.flags & sim::MATCH_FINAL_MODE != 0 || m.flags & sim::MATCH_ECON != 0) && status == MatchStatus::Completed {
             require!(m.receipt.flags & econ::rflag::WRITTEN != 0, FallRushError::ReceiptNotReady);
-        }
+        } #[cfg(feature = "arena")] vault::require_receipt(m)?; // Arena W3c (CP-02 (2))
         let mk = m.key();
         let (f, h) = (m.receipt.flags, m.receipt.human_mask);
         let mut whats: Vec<u8> = Vec::with_capacity(econ::ACTION_MAX_ITEMS);
@@ -808,7 +752,7 @@ pub mod fall_rush {
             let slot = if w == 0 { m.champion_slot } else { w - 1 };
             let asset = if w == 0 { econ::pda(&[econ::CROWN_SEED, mk.as_ref()]).0 } else { econ::pda(&[econ::CAPSULE_SEED, mk.as_ref(), &[slot]]).0 };
             metas.extend_from_slice(&[(mk, true), (asset, true), (m.receipt.wallets[slot as usize], false), (tre, true), (assets, false), (econ::MPL_CORE, false), (anchor_lang::solana_program::system_program::ID, false)]);
-        }
+        } #[cfg(feature = "arena")] vault::action_item(m, &mk, &mut whats, &mut metas); // Arena W3c: the vault Crown item
         ctx.accounts.match_account.exit(&crate::ID)?;
         let (payer, mc, mp, ma) = (ctx.accounts.authority.to_account_info(), ctx.accounts.magic_context.to_account_info(), ctx.accounts.magic_program.to_account_info(), ctx.accounts.match_account.to_account_info());
         if whats.is_empty() {
@@ -817,7 +761,7 @@ pub mod fall_rush {
         let mut data = instruction::MintRewardsAction::DISCRIMINATOR.to_vec();
         data.extend_from_slice(&(whats.len() as u32).to_le_bytes());
         data.extend_from_slice(&whats);
-        let cu = 40_000 + 110_000 * whats.len() as u32;
+        let cu = 40_000 + 110_000 * whats.len() as u32; #[cfg(feature = "arena")] let cu = cu + vault::action_extra_cu(&whats); // Arena W3c: item 13 headroom
         let bump = [ctx.bumps.escrow_auth];
         let seeds: [&[u8]; 2] = [econ::ESCROW_AUTH_SEED, &bump];
         magic::commit_undelegate_with_action(&payer, &mc, &mp, &[ma], &ctx.accounts.escrow_auth.to_account_info(), &seeds, econ::ESCROW_INDEX, cu, &metas, &data)
@@ -895,7 +839,7 @@ pub mod fall_rush {
             seq
         });
         Ok(())
-    }
+    } #[doc = "Arena build (W3). Authority, arena not running: gated mode on / off and the decision window (0 = 10 s)."] #[cfg(feature = "arena")] pub fn set_gate(ctx: Context<GateAuth>, gate_mode: u8, window_ms: u32) -> Result<()> { gate::set_gate(ctx, gate_mode, window_ms) } #[doc = "Arena build (W3). Authority, lobby: seats an agent at `slot` with the seat key `seat` (interface §4)."] #[cfg(feature = "arena")] pub fn join_agent(ctx: Context<JoinAgent>, slot: u8, wallet: Pubkey, callsign: [u8; 32]) -> Result<()> { gate::join_agent(ctx, slot, wallet, callsign) } #[doc = "Arena build (W3). The seat key commits its intent for the open beat (interface §3, §4)."] #[cfg(feature = "arena")] pub fn commit_intent(ctx: Context<CommitIntent>, slot: u8, beat: u32, commit: [u8; 32]) -> Result<()> { gate::commit_intent(ctx, slot, beat, commit) } #[doc = "Arena build (W3). Any payer reveals a committed intent once reveals are open."] #[cfg(feature = "arena")] pub fn reveal_intent(ctx: Context<RevealIntent>, slot: u8, beat: u32, code: u8, arg: i8, salt: [u8; 16]) -> Result<()> { gate::reveal_intent(ctx, slot, beat, code, arg, salt) } #[doc = "Arena build (W3). Permissionless: applies the open beat's intents and lets the World run to the next boundary. remaining_accounts: map_0 … map_3, map_lobby, input_0 … input_11, drop_queue (v1.2: required, the PDA [\"drops\", arena])."] #[cfg(feature = "arena")] pub fn advance_beat<'info>(ctx: Context<'info, AdvanceBeat<'info>>, beat: u32) -> Result<()> { gate::advance_beat(ctx, beat) } #[doc = "Arena W3c. On Solana: the champion agent's claim key (Ed25519 precompile instruction right before) moves the ArenaVault Crown to the claimant (vault.rs)."] #[cfg(feature = "arena")] pub fn claim_crown(ctx: Context<ClaimCrown>, callsign: [u8; 32]) -> Result<()> { vault::claim_crown(ctx, callsign) } // Arena W3 gated mode (gate.rs): one line, so no live-build line moves (strict identity, A3 §2)
 }
 
 #[derive(Accounts)]
@@ -1258,6 +1202,9 @@ pub struct JoinAgent<'info> {
     pub seat: UncheckedAccount<'info>,
     /// With a session token: `session_signer == seat`, `authority == wallet` (join_lobby checks).
     pub session_token: Option<Box<Account<'info, session_keys::SessionTokenV2>>>,
+    /// W3c: the lobby's Match (`Arena.match_account`): the agent's identity hash goes into its receipt extension.
+    #[account(mut)]
+    pub match_account: Box<Account<'info, Match>>,
 }
 
 #[cfg(feature = "arena")]
@@ -1289,4 +1236,25 @@ pub struct AdvanceBeat<'info> {
     #[account(mut)]
     pub arena: AccountLoader<'info, sim::Arena>,
     pub world: AccountLoader<'info, sim::WorldAcc>,
+}
+
+/// Arena W3c (vault.rs): `claim_crown` on Solana.
+#[cfg(feature = "arena")]
+#[derive(Accounts)]
+pub struct ClaimCrown<'info> {
+    #[account(mut)]
+    pub claimant: Signer<'info>,
+    #[account(mut, seeds = [MATCH_SEED, &match_account.match_id], bump = match_account.bump)]
+    pub match_account: Box<Account<'info, Match>>,
+    /// CHECK: the Crown asset (= `receipt.crown`, checked), a Metaplex Core account
+    #[account(mut)]
+    pub asset: UncheckedAccount<'info>,
+    /// CHECK: the ArenaVault PDA `["vault", arena]` (checked by hand: the arena comes from the receipt)
+    pub vault: UncheckedAccount<'info>,
+    /// CHECK: Metaplex Core
+    #[account(address = econ::MPL_CORE)]
+    pub core: UncheckedAccount<'info>,
+    pub system_program: Program<'info, System>,
+    /// CHECK: the instructions sysvar (address checked in vault.rs)
+    pub instructions: UncheckedAccount<'info>,
 }

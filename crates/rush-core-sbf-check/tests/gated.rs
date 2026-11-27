@@ -142,7 +142,21 @@ impl T {
         }
         data.extend_from_slice(&[1, 10]); // parts 1, slot_ms 10 (devnet-as)
         t.auth_ix(data, vec![ro(t.auth.pubkey()), ro(config), w(arena)]).unwrap();
+        // W3c (review M2): a gated start needs the arena's econ accounts (DropQueue + 5 Markets), so every test arena
+        // has them (created only; `econ_setup` opens the markets for a match)
+        let a = t.auth.insecure_clone();
+        for k in 0..6u64 {
+            let target = if k < 5 { pda(&[b"market", &[ARENA_ID], &[k as u8]]) } else { pda(&[b"drops", arena.as_ref()]) };
+            t.econ(&a, 5, ARENA_ID as u64, k, vec![ro(config), ro(arena), w(target), ro(SYS)]).unwrap();
+        }
         t
+    }
+
+    /// The gated start's remaining accounts (review M2): drop_queue, market_0 … market_4.
+    pub fn econ_metas(&self) -> Vec<AccountMeta> {
+        let mut v = vec![ro(pda(&[b"drops", self.arena.as_ref()]))];
+        v.extend((0..5u8).map(|k| ro(pda(&[b"market", &[ARENA_ID], &[k]]))));
+        v
     }
 
     pub fn send(&mut self, ixs: &[Instruction], signers: &[&Keypair]) -> Result<(u64, Vec<String>), String> {
@@ -201,17 +215,27 @@ impl T {
     }
 
     pub fn join_agent(&mut self, slot: u8, seat: &Pubkey) -> Result<(u64, Vec<String>), String> {
+        self.join_agent_as(slot, seat, &Pubkey::default(), b"")
+    }
+
+    /// W3c: `join_agent(slot, wallet = the agent's claim key, callsign)` + the lobby's Match (last account).
+    pub fn join_agent_as(&mut self, slot: u8, seat: &Pubkey, wallet: &Pubkey, callsign: &[u8]) -> Result<(u64, Vec<String>), String> {
         let mut data = d8("global", "join_agent").to_vec();
         data.push(slot);
-        data.extend_from_slice(seat.as_ref());
-        let auth = self.auth.pubkey();
+        data.extend_from_slice(wallet.as_ref());
+        let mut cs = [0u8; 32];
+        cs[..callsign.len()].copy_from_slice(callsign);
+        data.extend_from_slice(&cs);
+        let (auth, m) = (self.auth.pubkey(), self.m);
         // optional session_token = None (the program id)
-        self.auth_ix(data, vec![ro(auth), w(self.arena), w(self.inputs[slot as usize]), ro(*seat), ro(PID)])
+        self.auth_ix(data, vec![ro(auth), w(self.arena), w(self.inputs[slot as usize]), ro(*seat), ro(PID), w(m)])
     }
 
     pub fn start_sim(&mut self) -> Result<(u64, Vec<String>), String> {
         let auth = self.auth.pubkey();
-        self.auth_ix(d8("global", "start_sim").to_vec(), vec![ro(auth), w(self.arena), w(self.world), w(self.m), ro(self.maps[4])])
+        let mut metas = vec![ro(auth), w(self.arena), w(self.world), w(self.m), ro(self.maps[4])];
+        metas.extend(self.econ_metas());
+        self.auth_ix(d8("global", "start_sim").to_vec(), metas)
     }
 
     /// `start_final(slots)` (same accounts as `start_sim`): on a gated arena the v1.1 `final_only` start.
@@ -219,7 +243,9 @@ impl T {
         let auth = self.auth.pubkey();
         let mut data = d8("global", "start_final").to_vec();
         data.extend_from_slice(&slots);
-        self.auth_ix(data, vec![ro(auth), w(self.arena), w(self.world), w(self.m), ro(self.maps[4])])
+        let mut metas = vec![ro(auth), w(self.arena), w(self.world), w(self.m), ro(self.maps[4])];
+        metas.extend(self.econ_metas());
+        self.auth_ix(data, metas)
     }
 
     pub fn tick_metas(&self, arena_writable: bool) -> Vec<AccountMeta> {
@@ -356,7 +382,7 @@ fn seat_rules() {
     // the same slot twice, the same seat key twice
     assert!(t.join_agent(0, &Keypair::new().pubkey()).unwrap_err().contains("Custom(6102)"));
     assert!(t.join_agent(1, &seat.pubkey()).is_err());
-    // a human cannot take an agent seat (SlotTaken)
+    // v1.2 (P8): a human cannot join a gated arena at all (GateBadArg; v1.1 refused only agent seats, SlotTaken)
     let human = Keypair::new();
     t.svm.airdrop(&human.pubkey(), 1_000_000_000).unwrap();
     let mut data = d8("global", "join_lobby").to_vec();
@@ -364,7 +390,7 @@ fn seat_rules() {
     data.extend_from_slice(human.pubkey().as_ref());
     let ix = Instruction { program_id: PID, accounts: vec![AccountMeta::new_readonly(human.pubkey(), true), w(t.arena), w(t.inputs[0]), ro(PID)], data };
     let e = t.send(&[ix], &[&human]).unwrap_err();
-    assert!(e.contains("Custom(6023)"), "SlotTaken: {e}");
+    assert!(e.contains("Custom(6113)"), "GateBadArg: {e}");
     // start needs agents; then set_gate is refused while running
     t.join_agent(1, &Keypair::new().pubkey()).unwrap();
     t.start_sim().unwrap();
@@ -432,10 +458,14 @@ impl T {
         let mut metas = vec![ro(auth), w(self.arena), ro(self.world)];
         metas.extend(self.maps.iter().map(|k| ro(*k)));
         metas.extend(self.inputs.iter().map(|k| ro(*k)));
-        if let Some(dq) = self.dq {
-            metas.push(ro(dq));
-        }
+        // v1.2 (P2): the DropQueue PDA is always required, whether or not it exists
+        metas.push(ro(self.dq_key()));
         self.auth_ix(data, metas)
+    }
+
+    /// The arena's DropQueue PDA (`["drops", arena]`).
+    pub fn dq_key(&self) -> Pubkey {
+        pda(&[b"drops", self.arena.as_ref()])
     }
 
     pub fn beat(&self) -> u32 {
@@ -860,10 +890,14 @@ fn session_seat_revoked_plays_auto() {
     let mut data = d8("global", "join_agent").to_vec();
     data.push(0);
     data.extend_from_slice(wallet.as_ref());
-    let auth = t.auth.pubkey();
-    let bad = t.auth_ix(data.clone(), vec![ro(auth), w(t.arena), w(t.inputs[0]), ro(Pubkey::new_unique()), ro(tok)]);
+    // W3c: a wallet (here the token's authority) needs a callsign (CP-02); the Match is the last account
+    let mut cs = [0u8; 32];
+    cs[..4].copy_from_slice(b"sess");
+    data.extend_from_slice(&cs);
+    let (auth, m) = (t.auth.pubkey(), t.m);
+    let bad = t.auth_ix(data.clone(), vec![ro(auth), w(t.arena), w(t.inputs[0]), ro(Pubkey::new_unique()), ro(tok), w(m)]);
     assert!(bad.is_err(), "token of another signer");
-    t.auth_ix(data, vec![ro(auth), w(t.arena), w(t.inputs[0]), ro(seat.pubkey()), ro(tok)]).unwrap();
+    t.auth_ix(data, vec![ro(auth), w(t.arena), w(t.inputs[0]), ro(seat.pubkey()), ro(tok), w(m)]).unwrap();
     let other = Keypair::new();
     t.join_agent(1, &other.pubkey()).unwrap();
     t.svm.airdrop(&other.pubkey(), 1_000_000_000).unwrap();
@@ -927,6 +961,7 @@ const ST_ABORTED: u8 = 6;
 const W_PHASE: usize = 138;
 const W_ROUND_PHASE: usize = 199;
 const G_DROP_CUT: usize = GATE + 34;
+const G_DROP_NEXT: usize = GATE + 35;
 const DP_DONE: u8 = rush_core::rules::director::phase::DONE;
 // tick codes
 const TC_NOT_RUNNING: u8 = 2;
@@ -989,7 +1024,11 @@ mod op {
     pub const FAUCET: u8 = 2;
     pub const INIT_ECON: u8 = 5;
     pub const OPEN_MARKETS: u8 = 6;
+    pub const PLACE_BET: u8 = 7;
+    pub const SETTLE: u8 = 8;
     pub const BUY_DROP: u8 = 9;
+    pub const WRITE_RECEIPT: u8 = 10;
+    pub const MINT_REWARDS: u8 = 11;
 }
 
 fn chips_of(k: &Pubkey) -> Pubkey {
@@ -1013,11 +1052,7 @@ impl T {
         let dq = pda(&[b"drops", self.arena.as_ref()]);
         let markets: [Pubkey; 5] = core::array::from_fn(|k| pda(&[b"market", &[ARENA_ID], &[k as u8]]));
         let a = self.auth.insecure_clone();
-        for k in 0..6u64 {
-            let target = if k < 5 { markets[k as usize] } else { dq };
-            let (cfg, arena) = (self.config, self.arena);
-            self.econ(&a, op::INIT_ECON, ARENA_ID as u64, k, vec![ro(cfg), ro(arena), w(target), ro(SYS)]).unwrap();
-        }
+        // (INIT_ECON ×6 already ran in T::new)
         let mut accs = vec![ro(self.arena), w(dq)];
         accs.extend(markets.iter().map(|k| w(*k)));
         accs.push(w(self.m));
@@ -1249,7 +1284,7 @@ fn play(p: &Play) -> (T, Report) {
             if let (Some(buyer), true, None) = (&buyer, final_rush == 3, r.drop) {
                 let bk = buyer.insecure_clone();
                 t.buy_drop(&bk, p.drop_kind).unwrap();
-                r.drop = Some((p.drop_kind, nat.tick + 1 + rush_core::drops::TELEGRAPH));
+                r.drop = Some((p.drop_kind, 0)); // trigger set at the advance whose cut takes it (CP-07: one beat later)
             }
         }
         let (cur, live, auto) = native_intents(&nat, p.mask, &revealed);
@@ -1273,6 +1308,11 @@ fn play(p: &Play) -> (T, Report) {
         r.auto += auto.count_ones();
         let kinds = t.drop_kinds();
         let cut = a[G_DROP_CUT] as usize;
+        if let Some((k, 0)) = r.drop {
+            if cut >= 1 {
+                r.drop = Some((k, nat.tick + 1 + rush_core::drops::TELEGRAPH));
+            }
+        }
         let start_tick = nat.tick;
         native_beat(&t, &mut nat, &cur, 1000, &kinds, cut);
         let (_, clogs) = t.run_gate(&mut r.cranks);
@@ -1396,11 +1436,11 @@ fn rosters_twelve_mixed_and_four() {
 /// native at every gate; the dump is replayed by the gateway's preview engine (`scripts/w3-preview-check.sh`).
 #[test]
 fn gate_random_12_agent_league() {
-    // seeds 1..=6 (W3_SEED=n for one). Seed 7 stops at tick 1,408: a tick no crank can finish (rush-core route
-    // planning off the work meter, A3 §8.5, docs/proof/a3/stall-core-request.md), as W2 seed 1 does at 1,249.
+    // seeds 1..=7 (with core's C1 bound, arena-cp 198ccd8; before it seed 7 stopped at tick 1,408, a tick no crank
+    // could finish, and was left out: E7). W3_SEED=n for one.
     let seeds: Vec<u64> = match std::env::var("W3_SEED").ok().and_then(|v| v.parse::<u64>().ok()) {
         Some(s) => vec![s],
-        None => (1..=6).collect(),
+        None => (1..=7).collect(),
     };
     for seed in seeds {
         let name: &'static str = Box::leak(format!("random12-s{seed}").into_boxed_str());
@@ -1499,19 +1539,13 @@ fn invalid_intent_auto_and_human_slot() {
     let a = t.arena_data();
     assert_eq!(u16at(&a, G_AUTO) & 1, 1, "invalid intent → AUTO");
     assert_eq!(&a[G_INTENTS..G_INTENTS + 2], &[0, 0xFF]);
-    // join_agent on a human's slot → NotAgentSeat
+    // v1.2 (P8): a lobby with a human cannot switch to gated (and a gated lobby refuses humans: seat_rules,
+    // humans_never_in_a_gated_match)
     let mut t = T::new();
     t.new_match([4; 32]);
-    t.set_gate(1, 0).unwrap();
-    let human = Keypair::new();
-    t.svm.airdrop(&human.pubkey(), 1_000_000_000).unwrap();
-    let mut data = d8("global", "join_lobby").to_vec();
-    data.extend_from_slice(&[3, 0]);
-    data.extend_from_slice(human.pubkey().as_ref());
-    let ix = Instruction { program_id: PID, accounts: vec![AccountMeta::new_readonly(human.pubkey(), true), w(t.arena), w(t.inputs[3]), ro(PID)], data };
-    t.send(&[ix], &[&human]).unwrap();
-    assert!(custom(&t.join_agent(3, &Keypair::new().pubkey()).unwrap_err(), 6102), "human slot");
-    println!("invalid intent {bad:?} → AUTO; join_agent on a human slot → 6102");
+    t.human_join(3).unwrap();
+    assert!(custom(&t.set_gate(1, 0).unwrap_err(), 6113), "set_gate(GATED) with a human seated");
+    println!("invalid intent {bad:?} → AUTO; set_gate(GATED) with a human → 6113");
 }
 
 /// Wire size of a legacy transaction (≤ 1,232 B): shortvec(signatures) + 64 × signatures + message.
@@ -1582,6 +1616,7 @@ fn batched_commit_reveal_advance() {
     let mut am = vec![AccountMeta::new_readonly(t.auth.pubkey(), true), w(t.arena), ro(t.world)];
     am.extend(t.maps.iter().map(|k| ro(*k)));
     am.extend(t.inputs.iter().map(|k| ro(*k)));
+    am.push(ro(t.dq_key()));
     let adv = Instruction { program_id: PID, accounts: am, data: adv_data };
     let reveal_size = tx_size(&reveals, &t.auth.pubkey());
     let mut with_adv = reveals.clone();
@@ -1624,6 +1659,7 @@ fn batched_commit_reveal_advance() {
 /// Offline: the stalled tick saved by `stall_probe` (W3_STALL=<file>). Times slot `W3_SLOT`'s bot brain with its
 /// intent and with every other intent code, then loops it (W3_LOOP) so a profiler can see the hot path.
 #[test]
+#[ignore = "diagnostic, not a pass: needs W3_STALL=<file> (run with --ignored)"]
 fn stall_replay() {
     use rush_core::bots::intent::Intent;
     use rush_core::world::BOT_WORK;
@@ -1677,6 +1713,7 @@ fn stall_replay() {
 /// often one slice is heavy enough (> W3_SCAN_US µs natively, default 40 ≈ 1M CU) that no crank can finish it.
 /// Two rosters per seed: all bots (the live game) and 12 agent seats on AUTO (gated, tier GOOD).
 #[test]
+#[ignore = "diagnostic, not a pass: needs W3_SCAN=<seeds> (run with --ignored)"]
 fn heavy_slice_scan() {
     let Ok(n) = std::env::var("W3_SCAN") else { return };
     let n: u64 = n.parse().unwrap();
@@ -1737,4 +1774,1255 @@ fn heavy_slice_scan() {
         }
         println!("{name}: {hit_seeds}/{n} seeds with a slice > {lim}µs");
     }
+}
+
+// ================================================================== Phase 2: program-gated.md v1.2 fixes (P1–P8)
+
+const G_OVER: usize = GATE + 128;
+const A_HUMAN_MASK: usize = 1412;
+const TC_BAD_ACCOUNTS: u8 = 3;
+
+impl T {
+    /// A human `join_lobby` on `slot` (a fresh funded wallet).
+    fn human_join(&mut self, slot: u8) -> Result<(u64, Vec<String>), String> {
+        let human = Keypair::new();
+        self.svm.airdrop(&human.pubkey(), 1_000_000_000).unwrap();
+        let mut data = d8("global", "join_lobby").to_vec();
+        data.extend_from_slice(&[slot, 0]);
+        data.extend_from_slice(human.pubkey().as_ref());
+        let ix = Instruction { program_id: PID, accounts: vec![AccountMeta::new_readonly(human.pubkey(), true), w(self.arena), w(self.inputs[slot as usize]), ro(PID)], data };
+        self.send(&[ix], &[&human])
+    }
+
+    fn crank_ix(&self, budget: u32, metas: Vec<AccountMeta>) -> Instruction {
+        let mut data = d8("global", "crank").to_vec();
+        data.extend_from_slice(&budget.to_le_bytes());
+        Instruction { program_id: PID, accounts: metas, data }
+    }
+
+    /// `advance_beat` with the trailing DropQueue slot chosen by the caller (`None` = left out).
+    fn advance_with(&mut self, beat: u32, dq: Option<Pubkey>) -> Result<(u64, Vec<String>), String> {
+        let mut data = d8("global", "advance_beat").to_vec();
+        data.extend_from_slice(&beat.to_le_bytes());
+        let auth = self.auth.pubkey();
+        let mut metas = vec![ro(auth), w(self.arena), ro(self.world)];
+        metas.extend(self.maps.iter().map(|k| ro(*k)));
+        metas.extend(self.inputs.iter().map(|k| ro(*k)));
+        if let Some(k) = dq {
+            metas.push(ro(k));
+        }
+        self.auth_ix(data, metas)
+    }
+
+    /// One landed crank with the keeper's ladder (6000 → 4500 → 2250 → 1000 on a CU failure).
+    fn crank_ladder(&mut self) -> (u64, Vec<String>) {
+        for b in [6000u32, 4500, 2250, 1000] {
+            let ix = self.crank_ix(b, self.tick_metas(true));
+            let a = self.auth.insecure_clone();
+            if let Ok(r) = self.send(&[ix], &[&a]) {
+                return r;
+            }
+        }
+        panic!("crank fails at every budget");
+    }
+}
+
+/// P1 / P2 / P3 / P6 (after DONE) in one `final_only` match with a Chaos Drop:
+/// - P2: `advance_beat` without the DropQueue, or with another key in its place, is refused (`BadDropQueue` 6114);
+/// - P1: at the beat's first tick, with a purchase inside `drop_cut` not yet in the World, a crank without the
+///   DropQueue is a no-op (BAD_ACCOUNTS, World bytes unchanged), so the purchase cannot be skipped;
+/// - P3: before **every** crank of the match a crank with a read-only Match is a no-op (BAD_ACCOUNTS, World unchanged),
+///   including the DONE tick; the Match ends Completed (mirrored by the writable crank);
+/// - P6: after DONE, commit / reveal / advance are `MatchOver` (6112) and `over` = DONE.
+#[test]
+fn v12_drops_need_the_drop_queue_and_a_writable_match() {
+    let mut t = T::new();
+    t.create_dealt(seed32(8));
+    t.open_lobby();
+    let buyer = t.econ_setup();
+    t.set_gate(1, 0).unwrap();
+    let seats: Vec<Keypair> = (0..12).map(|_| Keypair::new()).collect();
+    for s in 0..12u8 {
+        t.svm.airdrop(&seats[s as usize].pubkey(), 1_000_000_000).unwrap();
+        t.join_agent(s, &seats[s as usize].pubkey()).unwrap();
+    }
+    t.start_final([2, 5, 9]).unwrap();
+    // P3 on the other accounts once: a read-only EventLog / World is refused too
+    t.advance(0).unwrap();
+    let before = t.world_data();
+    let mut m = t.tick_metas(true);
+    m[2] = ro(t.evlog);
+    let a = t.auth.insecure_clone();
+    t.send(&[t.crank_ix(6000, m)], &[&a]).unwrap();
+    assert_eq!((t.world_data()[W_LAST_CODE], &t.world_data()[W_WORLD..]), (TC_BAD_ACCOUNTS, &before[W_WORLD..]), "read-only EventLog");
+    let mut m = t.tick_metas(true);
+    m[1] = ro(t.world);
+    t.send(&[t.crank_ix(6000, m)], &[&a]).unwrap();
+    assert_eq!(&t.world_data()[W_WORLD..], &before[W_WORLD..], "read-only World");
+    let (mut bought, mut p1_checked, mut ro_refused, mut beats, mut pending) = (false, false, 0u32, 0u32, false);
+    loop {
+        // crank to the gate; a read-only-Match crank first, every time
+        while !t.reached() {
+            let before = t.world_data();
+            let mut m = t.tick_metas(true);
+            m[3] = ro(t.m);
+            t.send(&[t.crank_ix(6000, m)], &[&a]).unwrap();
+            let after = t.world_data();
+            assert_eq!((after[W_LAST_CODE], &after[W_WORLD..], after[W_PART]), (TC_BAD_ACCOUNTS, &before[W_WORLD..], before[W_PART]), "P3: read-only Match");
+            ro_refused += 1;
+            t.crank_ladder();
+        }
+        beats += 1;
+        if t.world_data()[W_PHASE] >= DP_DONE {
+            break;
+        }
+        let b = t.beat();
+        let rush = t.world().round.phase == rush_core::rules::phase::RUSH;
+        let mut just = false;
+        if rush && !bought && t.buy_drop(&buyer, rush_core::drops::kind::LID_FRENZY).is_ok() {
+            bought = true;
+            just = true;
+        }
+        if rush {
+            t.warp_past_deadline();
+        }
+        if just {
+            assert!(custom(&t.advance_with(b, None).unwrap_err(), 6114), "P2: DropQueue left out");
+            assert!(custom(&t.advance_with(b, Some(Pubkey::new_unique())).unwrap_err(), 6114), "P2: another key");
+            assert!(custom(&t.advance_with(b, Some(t.evlog)).unwrap_err(), 6114), "P2: a program account that is not the PDA");
+        }
+        t.advance(b).unwrap();
+        if just {
+            // CP-07: announced now (drop_next), not cut: the World takes nothing at this beat's first tick
+            assert_eq!((t.arena_data()[G_DROP_CUT], t.arena_data()[G_DROP_NEXT]), (0, 1), "announced, not cut");
+            t.crank_ladder();
+            assert_eq!(rush_core::drops::queued(&t.world().drop_queue), 0, "nothing enters one beat early");
+            pending = true;
+            continue;
+        }
+        if pending {
+            pending = false;
+            assert_eq!(t.arena_data()[G_DROP_CUT], 1, "the cut took the purchase one beat later");
+            assert_eq!(rush_core::drops::queued(&t.world().drop_queue), 0);
+            let saved = t.dq.take();
+            let before = t.world_data();
+            t.crank(6000, true);
+            assert_eq!((t.world_data()[W_LAST_CODE], &t.world_data()[W_WORLD..]), (TC_BAD_ACCOUNTS, &before[W_WORLD..]), "P1: no DropQueue at the beat's first tick");
+            t.dq = saved;
+            t.crank_ladder();
+            p1_checked = true;
+        }
+    }
+    assert!(bought && p1_checked, "a drop was bought, cut one beat later and the P1 crank checked");
+    assert_eq!(rush_core::drops::queued(&t.world().drop_queue), 1, "the purchase entered the World");
+    let md = t.match_data();
+    assert_eq!(md[M_STATUS], ST_COMPLETED, "the writable crank mirrored DONE");
+    let a = t.arena_data();
+    assert_eq!(a[G_OVER], 1, "over = DONE");
+    let b = t.beat();
+    let s = (0..12u8).find(|s| u16at(&a, G_ELIG) >> s & 1 == 1).unwrap();
+    let c = commitment(&t.arena, &t.m, s, b, 0, -1, &[5; 16]);
+    assert!(custom(&t.commit(&seats[s as usize], s, b, c).unwrap_err(), 6112), "P6: commit after DONE");
+    assert!(custom(&t.reveal(s, b, 0, -1, [5; 16]).unwrap_err(), 6112), "P6: reveal after DONE");
+    assert!(custom(&t.advance(b).unwrap_err(), 6112), "advance after DONE");
+    println!("v1.2 P1/P2/P3/P6: {beats} gates, {ro_refused} read-only-Match cranks refused (incl. the DONE tick)");
+}
+
+/// P4: the decision window is extended at the gate. A beat whose cranking outlasts the next beat's window (a long
+/// Skill beat) still leaves the full window after the gate, and a transaction bundling crank-to-gate + advance never
+/// lands (it would have forced every live seat to AUTO).
+#[test]
+fn v12_deadline_runs_from_the_gate() {
+    let (mut t, seats) = T::gated(23, 0xFFF);
+    to_first_rush_gate(&mut t);
+    let b = t.beat();
+    t.warp_past_deadline();
+    t.advance(b).unwrap();
+    let win = u32at(&t.arena_data(), G_WINDOW) as u64;
+    let d_adv = u64at(&t.arena_data(), G_DEADLINE);
+    // the beat takes longer than the window: the clock passes beat b+1's advance-time deadline mid-beat
+    t.svm.warp_to_slot(d_adv + 5);
+    let a = t.auth.insecure_clone();
+    let (mut bundled_landed, mut tries) = (0u32, 0u32);
+    while !t.reached() {
+        let mut data = d8("global", "advance_beat").to_vec();
+        data.extend_from_slice(&(b + 1).to_le_bytes());
+        let mut am = vec![AccountMeta::new_readonly(a.pubkey(), true), w(t.arena), ro(t.world)];
+        am.extend(t.maps.iter().map(|k| ro(*k)));
+        am.extend(t.inputs.iter().map(|k| ro(*k)));
+        am.push(ro(t.dq_key()));
+        let bundle = [t.crank_ix(4500, t.tick_metas(true)), Instruction { program_id: PID, accounts: am, data }];
+        tries += 1;
+        if t.send(&bundle, &[&a]).is_ok() {
+            bundled_landed += 1;
+            break;
+        }
+        t.crank_ladder();
+    }
+    assert_eq!(bundled_landed, 0, "crank-to-gate + advance never lands while live seats have not revealed");
+    let g = t.arena_data();
+    let now = t.slot_now();
+    assert_eq!(t.world().round.phase, rush_core::rules::phase::RUSH, "the next beat is a RUSH decision");
+    assert!(u64at(&g, G_DEADLINE) >= now + win, "full window after the gate: deadline {} now {now} window {win}", u64at(&g, G_DEADLINE));
+    // the window is really open: a seat commits, and advance waits for the reveals
+    let s = (0..12u8).find(|s| u16at(&g, G_ELIG) >> s & 1 == 1).unwrap();
+    t.commit_for(&seats[s as usize], s, b + 1, 0, -1);
+    assert!(custom(&t.advance(b + 1).unwrap_err(), 6111), "DecisionOpen, not AUTO");
+    println!("P4: deadline at advance {d_adv}, warped to {}, after the gate {} (now {now}, window {win}); {tries} bundled attempts refused", d_adv + 5, u64at(&g, G_DEADLINE));
+}
+
+/// P5: a new match never sees an old intent record, even when open_lobby is not passed that seat's InputBuf
+/// (join_agent clears the seat's ring).
+#[test]
+fn v12_no_old_intent_record_in_a_new_match() {
+    let (mut t, seats) = T::gated(24, 0b11);
+    let s0 = t.commit_for(&seats[0], 0, 0, 0, -1);
+    t.commit_for(&seats[1], 1, 0, 0, -1);
+    t.reveal(0, 0, 0, -1, s0).unwrap();
+    t.arena_auth("abort_arena").unwrap();
+    // the next match; open_lobby without slot 0's InputBuf
+    t.create_dealt([25; 32]);
+    let (m, auth) = (t.m, t.auth.pubkey());
+    let mut data = d8("global", "open_lobby").to_vec();
+    data.extend_from_slice(m.as_ref());
+    let mut metas = vec![ro(auth), w(t.arena), ro(t.world)];
+    metas.extend(t.inputs[1..].iter().map(|k| w(*k)));
+    t.auth_ix(data, metas).unwrap();
+    let ring = |t: &T| t.svm.get_account(&t.inputs[0]).unwrap().data[RING..RING + 320].to_vec();
+    assert_eq!(ring(&t)[38], 2, "the old record (beat 0, revealed) is still there before join_agent");
+    let seats2: Vec<Keypair> = (0..2).map(|_| Keypair::new()).collect();
+    for k in &seats2 {
+        t.svm.airdrop(&k.pubkey(), 1_000_000_000).unwrap();
+    }
+    t.join_agent(0, &seats2[0].pubkey()).unwrap();
+    t.join_agent(1, &seats2[1].pubkey()).unwrap();
+    assert!(ring(&t).iter().all(|&x| x == 0), "join_agent cleared the ring");
+    t.start_sim().unwrap();
+    // beat 0 of the new match: the seat commits (v1.1: AlreadyCommitted from the old record)
+    t.commit_for(&seats2[0], 0, 0, 0, -1);
+    println!("P5: old record cleared at join_agent; beat-0 commit of the new match lands");
+}
+
+/// P6 (abort): one crank after `abort_match` closes commit / reveal / advance (MatchOver 6112), even before
+/// `abort_arena`.
+#[test]
+fn v12_nothing_after_abort_match() {
+    let (mut t, seats) = T::gated(26, 0xFFF);
+    to_first_rush_gate(&mut t);
+    let b = t.beat();
+    let salt = t.commit_for(&seats[0], 0, b, 0, -1);
+    t.abort_match().unwrap();
+    t.crank(6000, true);
+    assert_eq!(t.world_data()[W_LAST_CODE], TC_NOT_RUNNING);
+    assert_eq!(t.arena_data()[G_OVER], 2, "over = ABORTED");
+    let c = commitment(&t.arena, &t.m, 1, b, 0, -1, &[6; 16]);
+    assert!(custom(&t.commit(&seats[1], 1, b, c).unwrap_err(), 6112), "commit");
+    assert!(custom(&t.reveal(0, b, 0, -1, salt).unwrap_err(), 6112), "reveal");
+    t.warp_past_deadline();
+    assert!(custom(&t.advance(b).unwrap_err(), 6112), "advance");
+}
+
+/// P7: set_gate(REALTIME) is refused while agents hold seats; open_lobby clears them, then it is allowed.
+#[test]
+fn v12_no_realtime_switch_with_agents_seated() {
+    let mut t = T::new();
+    t.new_match([27; 32]);
+    t.set_gate(1, 0).unwrap();
+    t.join_agent(0, &Keypair::new().pubkey()).unwrap();
+    assert!(custom(&t.set_gate(0, 0).unwrap_err(), 6113), "agents seated");
+    t.set_gate(1, 5_000).unwrap(); // gated → gated (another window) stays allowed
+    t.open_lobby();
+    t.set_gate(0, 0).unwrap();
+    assert_eq!(t.arena_data()[G_MODE], 0);
+    t.human_join(0).unwrap(); // a human may take the former agent slot
+}
+
+/// P8: no human in a gated match: join_lobby in a gated arena is refused, set_gate(GATED) with a human seated is
+/// refused, and the gated start refuses any human_mask (patched in, as no instruction can reach that state now).
+#[test]
+fn v12_humans_never_in_a_gated_match() {
+    let mut t = T::new();
+    t.new_match([28; 32]);
+    t.set_gate(1, 0).unwrap();
+    for s in [0u8, 5, 11] {
+        assert!(custom(&t.human_join(s).unwrap_err(), 6113), "join_lobby slot {s} in a gated arena");
+    }
+    t.join_agent(0, &Keypair::new().pubkey()).unwrap();
+    let mut acc = t.svm.get_account(&t.arena).unwrap();
+    acc.data[A_HUMAN_MASK..A_HUMAN_MASK + 2].copy_from_slice(&(1u16 << 4).to_le_bytes());
+    t.svm.set_account(t.arena, acc).unwrap();
+    assert!(custom(&t.start_sim().unwrap_err(), 6113), "gated start with a human");
+    assert!(custom(&t.start_final([0, 1, 2]).unwrap_err(), 6113), "gated final_only start with a human");
+}
+
+/// P6 (abort procedure, interface §5): `abort_match` + `abort_arena` in one transaction leave no window: right after
+/// it commit / reveal / advance fail `GateOff` (6100) and a crank is a no-op `NOT_RUNNING` (World unchanged).
+#[test]
+fn v12_abort_in_one_transaction() {
+    let (mut t, seats) = T::gated(29, 0xFFF);
+    to_first_rush_gate(&mut t);
+    let b = t.beat();
+    let salt = t.commit_for(&seats[0], 0, b, 0, -1);
+    let (a, c, m, ar, wd) = (t.auth.pubkey(), t.config, t.m, t.arena, t.world);
+    let signer = AccountMeta::new_readonly(a, true);
+    let mut am = d8("global", "abort_match").to_vec();
+    am.push(1);
+    let ixs = [
+        Instruction { program_id: PID, accounts: vec![signer.clone(), ro(c), w(m)], data: am },
+        Instruction { program_id: PID, accounts: vec![signer, w(ar), ro(wd)], data: d8("global", "abort_arena").to_vec() },
+    ];
+    let k = t.auth.insecure_clone();
+    t.send(&ixs, &[&k]).unwrap();
+    assert_eq!(t.arena_data()[G_OVER], 2, "abort_arena set over = ABORTED (no crank needed)");
+    let cm = commitment(&t.arena, &t.m, 1, b, 0, -1, &[6; 16]);
+    assert!(custom(&t.commit(&seats[1], 1, b, cm).unwrap_err(), 6100), "commit");
+    assert!(custom(&t.reveal(0, b, 0, -1, salt).unwrap_err(), 6100), "reveal");
+    t.warp_past_deadline();
+    assert!(custom(&t.advance(b).unwrap_err(), 6100), "advance");
+    let before = t.world_data();
+    t.crank(6000, true);
+    let after = t.world_data();
+    assert_eq!((after[W_LAST_CODE], &after[W_WORLD..]), (TC_NOT_RUNNING, &before[W_WORLD..]), "crank: NOT_RUNNING");
+    // the bridge's variant [abort_match, crank, abort_arena] in one transaction gives the same state
+    let (mut u, useats) = T::gated(29, 0xFFF);
+    to_first_rush_gate(&mut u);
+    let ub = u.beat();
+    u.commit_for(&useats[0], 0, ub, 0, -1);
+    let (a, c, m, ar, wd) = (u.auth.pubkey(), u.config, u.m, u.arena, u.world);
+    let signer = AccountMeta::new_readonly(a, true);
+    let mut am = d8("global", "abort_match").to_vec();
+    am.push(1);
+    let mut cd = d8("global", "crank").to_vec();
+    cd.extend_from_slice(&6000u32.to_le_bytes());
+    let ixs = [
+        Instruction { program_id: PID, accounts: vec![signer.clone(), ro(c), w(m)], data: am },
+        Instruction { program_id: PID, accounts: u.tick_metas(true), data: cd },
+        Instruction { program_id: PID, accounts: vec![signer, w(ar), ro(wd)], data: d8("global", "abort_arena").to_vec() },
+    ];
+    let k = u.auth.insecure_clone();
+    let (cu, _) = u.send(&ixs, &[&k]).unwrap();
+    assert_eq!((u.arena_data()[G_OVER], u.world_data()[W_LAST_CODE]), (2, TC_NOT_RUNNING), "crank-in-the-middle: over = 2");
+    println!("abort tx [abort_match, crank, abort_arena]: {cu} CU, {} B", tx_size(&ixs, &u.auth.pubkey()));
+}
+
+/// CP-01 (P5 ruling): a stale intent ring on a seat that never joined the new match changes nothing. Match 1 has agents
+/// 0 + 1, slot 1 commits and reveals beat 0; match 2 opens without slot 1's InputBuf (its ring and owner stay) and seats
+/// only slot 0. Slot 1 is a bot: its old seat key cannot commit (NotAgentSeat), its old record cannot be revealed
+/// (AlreadyRevealed) and never enters `cur_intents` / `live_mask`; and the World at every gate of match 2 is byte-equal
+/// to the same match (same seed, same agent mask) on a fresh arena with clean rings.
+#[test]
+fn v12_stale_ring_on_a_seat_that_never_joined() {
+    let (mut t, seats) = T::gated(30, 0b11);
+    t.commit_for(&seats[0], 0, 0, 0, -1);
+    let s1 = t.commit_for(&seats[1], 1, 0, 0, -1);
+    t.reveal(1, 0, 0, -1, s1).unwrap();
+    t.arena_auth("abort_arena").unwrap();
+    // match 2: open_lobby without slot 1's InputBuf, only slot 0 joins
+    t.create_dealt([31; 32]);
+    let (m, auth) = (t.m, t.auth.pubkey());
+    let mut data = d8("global", "open_lobby").to_vec();
+    data.extend_from_slice(m.as_ref());
+    let mut metas = vec![ro(auth), w(t.arena), ro(t.world)];
+    metas.extend(t.inputs.iter().enumerate().filter(|(s, _)| *s != 1).map(|(_, k)| w(*k)));
+    t.auth_ix(data, metas).unwrap();
+    let stale = t.svm.get_account(&t.inputs[1]).unwrap().data[RING..RING + 40].to_vec();
+    assert_eq!((u32at(&stale, 0), stale[38]), (0, 2), "slot 1 keeps its old revealed beat-0 record");
+    let k0 = Keypair::new();
+    t.svm.airdrop(&k0.pubkey(), 1_000_000_000).unwrap();
+    t.join_agent(0, &k0.pubkey()).unwrap();
+    t.start_sim().unwrap();
+    assert_eq!(u16at(&t.arena_data(), G_AGENTS), 1, "only slot 0 is an agent");
+    let c = commitment(&t.arena, &t.m, 1, 0, 0, -1, &[9; 16]);
+    assert!(custom(&t.commit(&seats[1], 1, 0, c).unwrap_err(), 6102), "slot 1's old seat key: NotAgentSeat");
+    t.commit_for(&k0, 0, 0, 0, -1);
+    assert!(custom(&t.reveal(1, 0, 0, -1, s1).unwrap_err(), 6109), "the old record cannot be revealed again");
+    // the reference: the same match (seed 31, agent slot 0) on a fresh arena
+    let mut r = T::new();
+    r.new_match([31; 32]);
+    r.set_gate(1, 0).unwrap();
+    let r0 = Keypair::new();
+    r.svm.airdrop(&r0.pubkey(), 1_000_000_000).unwrap();
+    r.join_agent(0, &r0.pubkey()).unwrap();
+    r.start_sim().unwrap();
+    r.commit_for(&r0, 0, 0, 0, -1);
+    assert_eq!(&t.world_data()[W_WORLD..], &r.world_data()[W_WORLD..], "same start World");
+    let (mut cu, mut f) = ([0u64; 4], 0);
+    let (mut gates, mut rush) = (0u32, 0u32);
+    while gates < 60 && t.world_data()[W_PHASE] < DP_DONE {
+        let b = t.beat();
+        for x in [&mut t, &mut r] {
+            if x.world().round.phase == rush_core::rules::phase::RUSH {
+                x.warp_past_deadline();
+            }
+            x.advance(b).unwrap();
+        }
+        let g = t.arena_data();
+        assert_eq!(u16at(&g, G_LIVE) & 0b10, 0, "slot 1 is never live");
+        assert_eq!(&g[G_INTENTS + 2..G_INTENTS + 4], &[0u8, 0xFF], "slot 1 plays its bot (AUTO)");
+        assert_eq!(&g[G_INTENTS..G_INTENTS + 24], &r.arena_data()[G_INTENTS..G_INTENTS + 24], "same intents");
+        if u16at(&g, G_LIVE) != 0 {
+            rush += 1;
+        }
+        t.run_to_gate(&mut cu, &mut f);
+        r.run_to_gate(&mut cu, &mut f);
+        gates += 1;
+        assert_eq!(&t.world_data()[W_WORLD..], &r.world_data()[W_WORLD..], "World at gate {gates}");
+    }
+    assert!(rush > 0, "RUSH beats were played");
+    println!("CP-01: stale slot-1 record ignored; {gates} gates ({rush} RUSH) byte-equal to a clean arena");
+}
+
+/// Bridge question (D, v1.2 §5): the World at every gate does not depend on the crank budgets. Two arenas play the same
+/// `final_only` match (12 agents, every seat AUTO): one with the keeper's ladder (6000 first), one with the bridge's
+/// unique-signature budgets `b − (nonce % 32)` from a pseudo-random rung (so values below 1000 too, which the program
+/// clamps to `SLICE_WORK` = 1000; above 6000 it clamps to 6000). Equal World bytes and gate tick at every gate.
+#[test]
+fn v12_gate_world_independent_of_crank_budgets() {
+    let start = |seed: [u8; 32]| {
+        let mut t = T::new();
+        t.new_match(seed);
+        t.set_gate(1, 0).unwrap();
+        for s in 0..12u8 {
+            t.join_agent(s, &Keypair::new().pubkey()).unwrap();
+        }
+        t.start_final([2, 5, 9]).unwrap();
+        t
+    };
+    let (mut a, mut b) = (start(seed32(41)), start(seed32(41)));
+    assert_eq!(&a.world_data()[W_WORLD..], &b.world_data()[W_WORLD..]);
+    let (mut nonce, mut x, mut gates, mut low) = (0u64, 0x9E37_79B9_7F4A_7C15u64, 0u32, 0u32);
+    loop {
+        while !a.reached() {
+            a.crank_ladder();
+        }
+        while !b.reached() {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            let rung = [6000u32, 4500, 2250, 1000][(x % 4) as usize];
+            let mut sent = false;
+            for r in [rung, 2250, 1000] {
+                let budget = r - (nonce % 32) as u32;
+                nonce += 1;
+                low += (budget < 1000) as u32;
+                let ix = b.crank_ix(budget, b.tick_metas(true));
+                let k = b.auth.insecure_clone();
+                if b.send(&[ix], &[&k]).is_ok() {
+                    sent = true;
+                    break;
+                }
+            }
+            assert!(sent, "a crank landed");
+        }
+        gates += 1;
+        assert_eq!(&a.world_data()[W_WORLD..], &b.world_data()[W_WORLD..], "World at gate {gates}");
+        assert_eq!(u32at(&a.arena_data(), G_GATE_TICK), u32at(&b.arena_data(), G_GATE_TICK));
+        if a.world_data()[W_PHASE] >= DP_DONE {
+            break;
+        }
+        let beat = a.beat();
+        for t in [&mut a, &mut b] {
+            if t.world().round.phase == rush_core::rules::phase::RUSH {
+                t.warp_past_deadline();
+            }
+            t.advance(beat).unwrap();
+        }
+    }
+    assert!(low > 0, "budgets below 1000 were sent");
+    println!("budget independence: {gates} gates equal; {nonce} bridge-style cranks sent, {low} with a budget below 1000");
+}
+
+impl T {
+    /// A copy of account `src` at a fresh address with `patch` applied (same owner): a look-alike of another arena's or
+    /// an old match's account.
+    fn look_alike(&mut self, src: &Pubkey, patch: impl FnOnce(&mut Vec<u8>)) -> Pubkey {
+        let mut a = self.svm.get_account(src).unwrap();
+        patch(&mut a.data);
+        let k = Pubkey::new_unique();
+        self.svm.set_account(k, a).unwrap();
+        k
+    }
+}
+
+/// P3 (review M1): the crank checks the EventLog's identity, gated and (Arena build) realtime: another arena's
+/// EventLog, or the World again in its place, is a no-op `BAD_ACCOUNTS` (nothing written), so no griefer can make a
+/// tick's events land elsewhere or vanish. Realtime (arena build): a read-only Match is refused too (P3, sim.rs).
+#[test]
+fn v12_crank_needs_the_arenas_own_event_log() {
+    let (mut t, _) = T::gated(33, 0xFFF);
+    let b = t.beat();
+    t.advance(b).unwrap();
+    let other = t.look_alike(&t.evlog.clone(), |d| d[8..40].copy_from_slice(Pubkey::new_unique().as_ref()));
+    let a = t.auth.insecure_clone();
+    for (what, k) in [("another arena's EventLog", other), ("the World as EventLog", t.world)] {
+        let before = (t.world_data(), t.svm.get_account(&t.evlog).unwrap().data);
+        let mut m = t.tick_metas(true);
+        m[2] = w(k);
+        t.send(&[t.crank_ix(6000, m)], &[&a]).unwrap();
+        let after = t.world_data();
+        assert_eq!((after[W_LAST_CODE], &after[W_WORLD..], after[W_PART]), (TC_BAD_ACCOUNTS, &before.0[W_WORLD..], before.0[W_PART]), "gated: {what}");
+        assert_eq!(t.svm.get_account(&t.evlog).unwrap().data, before.1, "gated: {what}: the real log untouched");
+    }
+    t.crank_ladder();
+    assert_ne!(t.world_data()[W_LAST_CODE], TC_BAD_ACCOUNTS, "the arena's own EventLog runs");
+    // realtime arena (arena build): the same EventLog rule, and the Match must be writable (P3 realtime)
+    let mut r = T::new();
+    r.new_match([34; 32]);
+    r.start_sim().unwrap();
+    let other = r.look_alike(&r.evlog.clone(), |d| d[8..40].copy_from_slice(Pubkey::new_unique().as_ref()));
+    let ra = r.auth.insecure_clone();
+    for (what, idx, k) in [("another arena's EventLog", 2usize, w(other)), ("the World as EventLog", 2, w(r.world)), ("a read-only Match", 3, ro(r.m))] {
+        let before = r.world_data();
+        let mut m = r.tick_metas(false);
+        m[idx] = k;
+        r.send(&[r.crank_ix(6000, m)], &[&ra]).unwrap();
+        let after = r.world_data();
+        assert_eq!((after[W_LAST_CODE], &after[W_WORLD..]), (TC_BAD_ACCOUNTS, &before[W_WORLD..]), "realtime: {what}");
+    }
+    r.crank(6000, false);
+    assert_eq!(r.world_data()[W_LAST_CODE], 0, "realtime: the right accounts run");
+}
+
+/// P1 (review L2): at a drop beat's first tick a look-alike DropQueue (another arena's, or this arena's queue of an
+/// old match) does not count as the DropQueue: the crank is a no-op `BAD_ACCOUNTS`, the purchase is not skipped.
+#[test]
+fn v12_crank_refuses_a_wrong_drop_queue() {
+    let mut t = T::new();
+    t.create_dealt(seed32(8));
+    t.open_lobby();
+    let buyer = t.econ_setup();
+    t.set_gate(1, 0).unwrap();
+    for s in 0..12u8 {
+        t.join_agent(s, &Keypair::new().pubkey()).unwrap();
+    }
+    t.start_final([2, 5, 9]).unwrap();
+    let dq = t.dq.unwrap();
+    loop {
+        while !t.reached() {
+            t.crank_ladder();
+        }
+        assert!(t.world_data()[W_PHASE] < DP_DONE, "a drop was bought before DONE");
+        let b = t.beat();
+        let rush = t.world().round.phase == rush_core::rules::phase::RUSH;
+        if rush && t.buy_drop(&buyer, rush_core::drops::kind::LID_FRENZY).is_ok() {
+            t.warp_past_deadline();
+            t.advance(b).unwrap();
+            assert_eq!(t.arena_data()[G_DROP_NEXT], 1, "announced (CP-07)");
+            while !t.reached() {
+                t.crank_ladder();
+            }
+            let b2 = t.beat();
+            if t.world().round.phase == rush_core::rules::phase::RUSH {
+                t.warp_past_deadline();
+            }
+            t.advance(b2).unwrap();
+            assert_eq!(t.arena_data()[G_DROP_CUT], 1);
+            let other_arena = t.look_alike(&dq, |d| d[8..40].copy_from_slice(Pubkey::new_unique().as_ref()));
+            let old_match = t.look_alike(&dq, |d| d[40..72].copy_from_slice(Pubkey::new_unique().as_ref()));
+            for (what, k) in [("another arena's DropQueue", other_arena), ("an old match's DropQueue", old_match)] {
+                t.dq = Some(k);
+                let before = t.world_data();
+                t.crank(6000, true);
+                let after = t.world_data();
+                assert_eq!((after[W_LAST_CODE], &after[W_WORLD..]), (TC_BAD_ACCOUNTS, &before[W_WORLD..]), "{what}");
+            }
+            t.dq = Some(dq);
+            t.crank_ladder();
+            assert_eq!(rush_core::drops::queued(&t.world().drop_queue), 1, "with the real DropQueue the purchase enters");
+            return;
+        }
+        if rush {
+            t.warp_past_deadline();
+        }
+        t.advance(b).unwrap();
+    }
+}
+
+// ================================================================== W3c: Crown → ArenaVault, claim_crown (vault.rs)
+
+const CORE: Pubkey = Pubkey::from_str_const("CoREENxT6tW1HoK8ypY1SxRMZTcVPm7R94rH4PZNhX7d");
+const ED25519: Pubkey = Pubkey::from_str_const("Ed25519SigVerify111111111111111111111111111");
+const IX_SYSVAR: Pubkey = Pubkey::from_str_const("Sysvar1nstructions1111111111111111111111111");
+const M_RECEIPT: usize = 295;
+const R_FLAGS: usize = M_RECEIPT;
+const R_CROWN: usize = M_RECEIPT + 177;
+const R_WALLETS: usize = M_RECEIPT + 209;
+const R_RESERVED: usize = M_RECEIPT + 801;
+const RF_WRITTEN: u8 = 1;
+const RF_CROWN: u8 = 4;
+const RF_NO_CROWN: u8 = 16;
+const CLAIM_DOMAIN: &[u8] = b"fallrush-arena-claim-v1";
+const CLUSTER_DEVNET_BUILD: u8 = 1; // the LiteSVM .so is built without `localnet`
+
+impl T {
+    fn markets(&self) -> [Pubkey; 5] {
+        core::array::from_fn(|k| pda(&[b"market", &[ARENA_ID], &[k as u8]]))
+    }
+    fn settle_market(&mut self, k: usize, chips: &[Pubkey]) -> Result<(u64, Vec<String>), String> {
+        let mut accs = vec![w(self.markets()[k]), ro(self.m)];
+        accs.extend(chips.iter().map(|x| w(chips_of(x))));
+        let a = self.auth.insecure_clone();
+        self.econ(&a, op::SETTLE, 0, 0, accs)
+    }
+    fn write_receipt(&mut self) -> Result<(u64, Vec<String>), String> {
+        let mut accs = vec![w(self.m), ro(self.arena), ro(self.world), ro(self.dq_key())];
+        accs.extend(self.markets().iter().map(|k| ro(*k)));
+        accs.extend(self.maps.iter().map(|k| ro(*k)));
+        let a = self.auth.insecure_clone();
+        self.econ(&a, op::WRITE_RECEIPT, 0, 0, accs)
+    }
+    fn mint_reward(&mut self, what: u64, asset: Pubkey, owner: Pubkey) -> Result<(u64, Vec<String>), String> {
+        let accs = vec![w(self.m), w(asset), ro(owner), w(pda(&[b"treasury"])), ro(pda(&[b"assets"])), ro(CORE), ro(SYS)];
+        let a = self.auth.insecure_clone();
+        self.econ(&a, op::MINT_REWARDS, what, 0, accs)
+    }
+    /// Plays the open match to DONE with every seat AUTO (deadlines passed).
+    fn play_auto_to_done(&mut self) -> u32 {
+        let mut beats = 0;
+        loop {
+            while !self.reached() {
+                self.crank_ladder();
+            }
+            if self.world_data()[W_PHASE] >= DP_DONE {
+                return beats;
+            }
+            let b = self.beat();
+            if self.world().round.phase == rush_core::rules::phase::RUSH {
+                self.warp_past_deadline();
+            }
+            self.advance(b).unwrap();
+            beats += 1;
+        }
+    }
+}
+
+fn claim_msg(arena: &Pubkey, m: &Pubkey, asset: &Pubkey, claimant: &Pubkey, callsign: &[u8], cluster: u8) -> Vec<u8> {
+    let mut v = CLAIM_DOMAIN.to_vec();
+    v.extend_from_slice(PID.as_ref());
+    v.push(cluster);
+    for k in [arena, m, asset, claimant] {
+        v.extend_from_slice(k.as_ref());
+    }
+    v.push(callsign.len() as u8);
+    v.extend_from_slice(callsign);
+    v
+}
+
+/// The Ed25519 precompile instruction (one signature, every offset inside itself unless `point_elsewhere`).
+fn ed25519_ix(signer: &Keypair, msg: &[u8], point_elsewhere: bool) -> Instruction {
+    let sig = signer.sign_message(msg);
+    let (pk_off, sig_off, msg_off) = (16u16, 48u16, 112u16);
+    let here = if point_elsewhere { 1u16 } else { u16::MAX };
+    let mut d = vec![1u8, 0];
+    for x in [sig_off, here, pk_off, u16::MAX, msg_off, msg.len() as u16, u16::MAX] {
+        d.extend_from_slice(&x.to_le_bytes());
+    }
+    d.extend_from_slice(signer.pubkey().as_ref());
+    d.extend_from_slice(sig.as_ref());
+    d.extend_from_slice(msg);
+    Instruction { program_id: ED25519, accounts: vec![], data: d }
+}
+
+fn claim_ix(t: &T, claimant: &Pubkey, asset: &Pubkey, callsign: &[u8]) -> Instruction {
+    let mut data = d8("global", "claim_crown").to_vec();
+    let mut cs = [0u8; 32];
+    cs[..callsign.len()].copy_from_slice(callsign);
+    data.extend_from_slice(&cs);
+    let vault = pda(&[b"vault", t.arena.as_ref()]);
+    Instruction { program_id: PID, accounts: vec![AccountMeta::new(*claimant, true), w(t.m), w(*asset), ro(vault), ro(CORE), ro(SYS), ro(IX_SYSVAR)], data }
+}
+
+/// W3c (P9): an all-agent gated match settles with its receipt; the agent champion's Crown is minted to the ArenaVault
+/// (the receipt records the agent mask, the arena and the champion's claim key + identity hash); the human Crown path
+/// refuses (no human champion); claim_crown moves the Crown with a valid signature and rejects a wrong key, a wrong
+/// domain (cluster), a wrong callsign, a front-run claimant, an Ed25519 instruction pointing outside itself and a replay.
+#[test]
+fn w3c_agent_crown_to_the_vault_and_claim() {
+    let mut t = T::new();
+    t.svm.add_program(CORE, &std::fs::read(root().join("crates/rush-core-sbf-check/tests/fixtures/mpl_core.so")).expect("mpl_core fixture")).unwrap();
+    t.create_dealt(seed32(8));
+    t.open_lobby();
+    let _buyer = t.econ_setup();
+    t.set_gate(1, 0).unwrap();
+    let claims: Vec<Keypair> = (0..12).map(|_| Keypair::new()).collect();
+    for s in 0..12u8 {
+        let seat = Keypair::new();
+        let cs = format!("agent-{s}");
+        t.join_agent_as(s, &seat.pubkey(), &claims[s as usize].pubkey(), cs.as_bytes()).unwrap();
+    }
+    // a bad callsign is refused at join (charset)
+    t.open_lobby_keep_gate_check();
+    t.start_final([2, 5, 9]).unwrap();
+    let beats = t.play_auto_to_done();
+    let md = t.match_data();
+    let c = md[M_CHAMP] as usize;
+    assert!([2, 5, 9].contains(&c) && md[M_STATUS] == ST_COMPLETED, "agent champion {c}");
+    t.arena_auth("end_sim").unwrap();
+    for k in 0..5 {
+        t.settle_market(k, &[]).unwrap();
+    }
+    t.write_receipt().unwrap();
+    let md = t.match_data();
+    assert_eq!(md[R_FLAGS] & (RF_WRITTEN | RF_NO_CROWN), RF_WRITTEN, "receipt written, Crown owed (not NO_CROWN)");
+    assert_eq!(md[R_RESERVED + 2] & 1, 1, "xflags VAULT");
+    assert_eq!(u16at(&md, R_RESERVED), 0xFFF, "agent mask");
+    assert_eq!(&md[R_RESERVED + 4..R_RESERVED + 36], t.arena.as_ref(), "arena");
+    assert_eq!(&md[R_WALLETS + 32 * c..R_WALLETS + 32 * c + 32], claims[c].pubkey().as_ref(), "the champion's claim key");
+    let id: [u8; 16] = hashv(&[b"fallrush-arena-agent-v1", format!("agent-{c}").as_bytes()]).to_bytes()[..16].try_into().unwrap();
+    assert_eq!(&md[R_RESERVED + 36 + 16 * c..R_RESERVED + 52 + 16 * c], &id, "identity hash");
+    // mint: the human Crown path refuses an agent champion; the vault item only to the vault
+    let crown = pda(&[b"crown", t.m.as_ref()]);
+    let vault = pda(&[b"vault", t.arena.as_ref()]);
+    t.svm.airdrop(&pda(&[b"treasury"]), 1_000_000_000).unwrap();
+    assert!(t.mint_reward(0, crown, claims[c].pubkey()).is_err(), "human Crown path: no human champion");
+    assert!(custom(&t.mint_reward(13, crown, claims[c].pubkey()).unwrap_err(), 6000), "vault Crown to a wallet: Unauthorized");
+    let (mint_cu, _) = t.mint_reward(13, crown, vault).unwrap();
+    let ca = t.svm.get_account(&crown).unwrap();
+    assert_eq!((ca.owner, &ca.data[1..33]), (CORE, vault.as_ref()), "Core asset owned by the ArenaVault");
+    assert!(t.mint_reward(13, crown, vault).is_err(), "no second mint");
+    let md = t.match_data();
+    assert_eq!((md[R_FLAGS] & RF_CROWN, &md[R_CROWN..R_CROWN + 32]), (RF_CROWN, crown.as_ref()), "receipt: CROWN + asset");
+    // claim_crown
+    let (alice, bob) = (Keypair::new(), Keypair::new());
+    t.svm.airdrop(&alice.pubkey(), 1_000_000_000).unwrap();
+    t.svm.airdrop(&bob.pubkey(), 1_000_000_000).unwrap();
+    let cs = format!("agent-{c}");
+    let good = claim_msg(&t.arena, &t.m, &crown, &alice.pubkey(), cs.as_bytes(), CLUSTER_DEVNET_BUILD);
+    let try_claim = |t: &mut T, signer: &Keypair, msg: &[u8], sender: &Keypair, callsign: &str, elsewhere: bool| {
+        let ixs = [ed25519_ix(signer, msg, elsewhere), claim_ix(t, &sender.pubkey(), &crown, callsign.as_bytes())];
+        let k = sender.insecure_clone();
+        t.send(&ixs, &[&k])
+    };
+    let other = &claims[(c + 1) % 12];
+    let wrong_cluster = claim_msg(&t.arena, &t.m, &crown, &alice.pubkey(), cs.as_bytes(), 0);
+    let wrong_callsign = claim_msg(&t.arena, &t.m, &crown, &alice.pubkey(), b"agent-x", CLUSTER_DEVNET_BUILD);
+    let e = try_claim(&mut t, other, &good, &alice, &cs, false).unwrap_err();
+    assert!(custom(&e, 6115), "wrong key: {e}");
+    assert!(custom(&try_claim(&mut t, &claims[c], &wrong_cluster, &alice, &cs, false).unwrap_err(), 6115), "wrong domain (cluster)");
+    let mut bad_domain = good.clone();
+    bad_domain[0] ^= 1;
+    assert!(custom(&try_claim(&mut t, &claims[c], &bad_domain, &alice, &cs, false).unwrap_err(), 6115), "wrong domain tag");
+    assert!(custom(&try_claim(&mut t, &claims[c], &wrong_callsign, &alice, "agent-x", false).unwrap_err(), 6115), "wrong callsign");
+    assert!(custom(&try_claim(&mut t, &claims[c], &good, &bob, &cs, false).unwrap_err(), 6115), "front-run: Alice's signed claim sent by Bob");
+    let e = try_claim(&mut t, &claims[c], &good, &alice, &cs, true).unwrap_err();
+    assert!(e.contains("InstructionError(0,"), "Ed25519 offsets pointing at the claim: the precompile itself refuses: {e}");
+    let (claim_cu, _) = try_claim(&mut t, &claims[c], &good, &alice, &cs, false).unwrap();
+    let ca = t.svm.get_account(&crown).unwrap();
+    assert_eq!(&ca.data[1..33], alice.pubkey().as_ref(), "the claimant owns the Crown");
+    assert_eq!(t.match_data()[R_RESERVED + 2] & 2, 2, "xflags CLAIMED");
+    assert!(custom(&try_claim(&mut t, &claims[c], &good, &alice, &cs, false).unwrap_err(), 6116), "replay: AlreadyClaimed");
+    println!("W3c: final_only {beats} beats, agent champion slot {c}; vault Crown mint {mint_cu} CU; claim_crown (ed25519 + Core transfer) {claim_cu} CU");
+}
+
+impl T {
+    /// join_agent refuses a callsign outside [A-Za-z0-9_-] (on a spare slot of a fresh lobby check, without changing
+    /// this lobby: the match must be Dealt and the slot free, so this uses a throwaway arena).
+    fn open_lobby_keep_gate_check(&mut self) {
+        let mut t2 = T::new();
+        t2.new_match([29; 32]);
+        t2.set_gate(1, 0).unwrap();
+        assert!(custom(&t2.join_agent_as(0, &Keypair::new().pubkey(), &Keypair::new().pubkey(), b"bad name!").unwrap_err(), 6113), "callsign charset");
+        t2.join_agent_as(0, &Keypair::new().pubkey(), &Keypair::new().pubkey(), b"ok_name-1").unwrap();
+    }
+}
+
+/// W3c: an aborted gated match refunds its bets (the existing ABORTED rule: every stake back, no fee) and owes no
+/// Crown; the receipt of an Aborted match can still be written (no VAULT flag).
+#[test]
+fn w3c_aborted_gated_match_refunds() {
+    let mut t = T::new();
+    t.create_dealt(seed32(30));
+    t.open_lobby();
+    let buyer = t.econ_setup();
+    t.set_gate(1, 0).unwrap();
+    for s in 0..12u8 {
+        t.join_agent_as(s, &Keypair::new().pubkey(), &Keypair::new().pubkey(), b"a").unwrap();
+    }
+    t.start_sim().unwrap();
+    let bal = |t: &T| u64::from_le_bytes(t.svm.get_account(&chips_of(&buyer.pubkey())).unwrap().data[40..48].try_into().unwrap());
+    let before = bal(&t);
+    let accs = vec![w(chips_of(&buyer.pubkey())), w(t.markets()[0]), ro(t.m), ro(t.arena), ro(t.world)];
+    let bk = buyer.insecure_clone();
+    t.econ(&bk, op::PLACE_BET, 3, 10_000_000, accs).unwrap();
+    assert_eq!(bal(&t), before - 10_000_000, "stake taken");
+    to_first_rush_gate(&mut t);
+    t.abort_match().unwrap();
+    t.crank(6000, true);
+    t.arena_auth("abort_arena").unwrap();
+    t.settle_market(0, &[buyer.pubkey()]).unwrap();
+    for k in 1..5 {
+        t.settle_market(k, &[]).unwrap();
+    }
+    assert_eq!(bal(&t), before, "aborted: the stake is refunded in full");
+    t.write_receipt().unwrap();
+    let md = t.match_data();
+    assert_eq!((md[M_STATUS], md[R_RESERVED + 2] & 1, md[R_FLAGS] & RF_CROWN), (ST_ABORTED, 0, 0), "Aborted: no vault Crown");
+    println!("W3c abort: bet {} → refunded {}", 10_000_000, bal(&t) - (before - 10_000_000));
+}
+
+// ------------------------------------------------------------------ W3c, CP-02 mandatory fixes
+
+const MAGIC_PROGRAM: Pubkey = Pubkey::from_str_const("Magic11111111111111111111111111111111111111");
+const MAGIC_CONTEXT: Pubkey = Pubkey::from_str_const("MagicContext1111111111111111111111111111111");
+
+impl T {
+    /// `finalize_match` / `finalize_match_action` (the Magic program is a stand-in: only the program's checks before
+    /// the CPI are meaningful in LiteSVM).
+    fn finalize_ix(&mut self, action: bool) -> Result<(u64, Vec<String>), String> {
+        if self.svm.get_account(&MAGIC_PROGRAM).map_or(true, |a| !a.executable) {
+            self.svm.add_program(MAGIC_PROGRAM, &std::fs::read(root().join("crates/target/deploy/rush_core_sbf_check.so")).expect("cargo build-sbf of rush-core-sbf-check")).unwrap();
+        }
+        let (a, c, m) = (self.auth.pubkey(), self.config, self.m);
+        let mut metas = vec![AccountMeta::new(a, true), ro(c), w(m)];
+        if action {
+            metas.push(ro(pda(&[b"escrow_auth"])));
+        }
+        metas.extend([ro(MAGIC_PROGRAM), w(MAGIC_CONTEXT)]);
+        let name = if action { "finalize_match_action" } else { "finalize_match" };
+        let k = self.auth.insecure_clone();
+        self.send(&[Instruction { program_id: PID, accounts: metas, data: d8("global", name).to_vec() }], &[&k])
+    }
+}
+
+/// CP-02 (1): no stranded Crown. `join_agent` refuses a claim key without a callsign (6113); and when a claim key has
+/// no identity (id16 = 0, patched in: no instruction can produce it now) the receipt owes no vault Crown (NO_CROWN,
+/// no VAULT), so nothing sits in the vault that `claim_crown` (which checks id16) could never release.
+#[test]
+fn w3c_no_stranded_crown() {
+    let mut t2 = T::new();
+    t2.new_match([32; 32]);
+    t2.set_gate(1, 0).unwrap();
+    assert!(custom(&t2.join_agent_as(0, &Keypair::new().pubkey(), &Keypair::new().pubkey(), b"").unwrap_err(), 6113), "claim key without a callsign");
+    t2.join_agent_as(0, &Keypair::new().pubkey(), &Pubkey::default(), b"").unwrap(); // no key, no callsign: fine (no Crown claim)
+
+    let mut t = T::new();
+    t.create_dealt(seed32(8));
+    t.open_lobby();
+    let _buyer = t.econ_setup();
+    t.set_gate(1, 0).unwrap();
+    for s in 0..12u8 {
+        t.join_agent_as(s, &Keypair::new().pubkey(), &Keypair::new().pubkey(), format!("agent-{s}").as_bytes()).unwrap();
+    }
+    // every id16 zeroed (state no instruction can reach now: the receipt rule must still hold)
+    let mut acc = t.svm.get_account(&t.m).unwrap();
+    acc.data[R_RESERVED + 36..R_RESERVED + 36 + 16 * 12].fill(0);
+    t.svm.set_account(t.m, acc).unwrap();
+    t.start_final([2, 5, 9]).unwrap();
+    t.play_auto_to_done();
+    assert_eq!(t.match_data()[M_STATUS], ST_COMPLETED);
+    t.arena_auth("end_sim").unwrap();
+    for k in 0..5 {
+        t.settle_market(k, &[]).unwrap();
+    }
+    t.write_receipt().unwrap();
+    let md = t.match_data();
+    assert_eq!((md[R_FLAGS] & RF_NO_CROWN, md[R_RESERVED + 2] & 1), (RF_NO_CROWN, 0), "no identity: NO_CROWN, no VAULT");
+    let crown = pda(&[b"crown", t.m.as_ref()]);
+    let vault = pda(&[b"vault", t.arena.as_ref()]);
+    t.svm.airdrop(&pda(&[b"treasury"]), 1_000_000_000).unwrap();
+    t.svm.add_program(CORE, &std::fs::read(root().join("crates/rush-core-sbf-check/tests/fixtures/mpl_core.so")).expect("mpl_core fixture")).unwrap();
+    assert!(t.mint_reward(13, crown, vault).is_err(), "nothing to mint to the vault");
+}
+
+/// CP-02 (2): a Completed gated match whose markets were never opened cannot finalize without its receipt, on either
+/// finalize path (ReceiptNotReady, before any Magic CPI); an Aborted gated match finalizes without one.
+#[test]
+fn w3c_gated_finalize_needs_the_receipt() {
+    let mut t = T::new();
+    t.new_match(seed32(8));
+    t.set_gate(1, 0).unwrap();
+    for s in 0..12u8 {
+        t.join_agent(s, &Keypair::new().pubkey()).unwrap();
+    }
+    t.start_final([2, 5, 9]).unwrap();
+    assert_eq!(t.match_data()[R_RESERVED + 2] & 8, 8, "xflags GATED set at the gated start");
+    t.play_auto_to_done();
+    assert_eq!(t.match_data()[M_STATUS], ST_COMPLETED);
+    t.arena_auth("end_sim").unwrap();
+    for action in [false, true] {
+        let e = t.finalize_ix(action).unwrap_err();
+        assert!(e.contains("ReceiptNotReady"), "finalize (action {action}) without the receipt: {e}");
+    }
+    // an aborted gated match needs no receipt (it gets past the program's checks, into the Magic stand-in)
+    let mut a = T::new();
+    a.new_match(seed32(9));
+    a.set_gate(1, 0).unwrap();
+    a.join_agent(0, &Keypair::new().pubkey()).unwrap();
+    a.start_sim().unwrap();
+    a.abort_match().unwrap();
+    let e = a.finalize_ix(false).err().unwrap_or_default();
+    assert!(!e.contains("ReceiptNotReady"), "Aborted: no receipt needed: {e}");
+}
+
+// ------------------------------------------------------------------ W3c review fixes (M2, M4, L3, L4)
+
+const COMPUTE_BUDGET: Pubkey = Pubkey::from_str_const("ComputeBudget111111111111111111111111111111");
+
+/// An all-agent `final_only` match played to DONE and settled, receipt written (VAULT): (t, claim keys, champion).
+fn settled_vault_match(seed: u64) -> (T, Vec<Keypair>, usize) {
+    let mut t = T::new();
+    t.svm.add_program(CORE, &std::fs::read(root().join("crates/rush-core-sbf-check/tests/fixtures/mpl_core.so")).expect("mpl_core fixture")).unwrap();
+    t.create_dealt(seed32(seed));
+    t.open_lobby();
+    let _ = t.econ_setup();
+    t.set_gate(1, 0).unwrap();
+    let claims: Vec<Keypair> = (0..12).map(|_| Keypair::new()).collect();
+    for s in 0..12u8 {
+        t.join_agent_as(s, &Keypair::new().pubkey(), &claims[s as usize].pubkey(), format!("agent-{s}").as_bytes()).unwrap();
+    }
+    t.start_final([2, 5, 9]).unwrap();
+    t.play_auto_to_done();
+    let c = t.match_data()[M_CHAMP] as usize;
+    t.arena_auth("end_sim").unwrap();
+    for k in 0..5 {
+        t.settle_market(k, &[]).unwrap();
+    }
+    t.write_receipt().unwrap();
+    assert_eq!(t.match_data()[R_RESERVED + 2] & 1, 1, "VAULT");
+    t.svm.airdrop(&pda(&[b"treasury"]), 1_000_000_000).unwrap();
+    (t, claims, c)
+}
+
+/// Review M2: the gated start needs the arena's econ accounts (drop_queue, market_0 … market_4 as remaining accounts,
+/// each this arena's, program-owned): left out, or a wrong / missing Market → `BadDropQueue` (6114).
+#[test]
+fn w3c_gated_start_needs_the_econ_accounts() {
+    let mut t = T::new();
+    t.new_match(seed32(8));
+    t.set_gate(1, 0).unwrap();
+    t.join_agent(0, &Keypair::new().pubkey()).unwrap();
+    let auth = t.auth.pubkey();
+    let base = vec![ro(auth), w(t.arena), w(t.world), w(t.m), ro(t.maps[4])];
+    let mut swapped = t.econ_metas();
+    swapped.swap(1, 2);
+    let mut missing = t.econ_metas();
+    missing.pop();
+    let mut fake = t.econ_metas();
+    fake[3] = ro(t.look_alike(&pda(&[b"market", &[ARENA_ID], &[2]]), |_| {}));
+    for (what, extra) in [("none", vec![]), ("markets swapped", swapped), ("a market missing", missing), ("a look-alike market", fake)] {
+        let mut m = base.clone();
+        m.extend(extra);
+        let e = t.auth_ix(d8("global", "start_sim").to_vec(), m).unwrap_err();
+        assert!(custom(&e, 6114), "gated start, {what}: {e}");
+    }
+    t.start_sim().unwrap();
+}
+
+impl T {
+    /// `mint_rewards_action(whats)` as the Magic program's post-undelegate action sends it: the item metas, then the
+    /// program id, the escrow authority PDA and the escrow PDA as a signer (the validator signs for it; LiteSVM runs
+    /// this transaction with sigverify off, the only way to present that signer here).
+    fn magic_action(&mut self, items: &[(u8, Pubkey, Pubkey)]) -> Result<(u64, Vec<String>), String> {
+        let mut data = d8("global", "mint_rewards_action").to_vec();
+        data.extend_from_slice(&(items.len() as u32).to_le_bytes());
+        data.extend(items.iter().map(|i| i.0));
+        let mut metas = Vec::new();
+        for (_, asset, owner) in items {
+            metas.extend([w(self.m), w(*asset), ro(*owner), w(pda(&[b"treasury"])), ro(pda(&[b"assets"])), ro(CORE), ro(SYS)]);
+        }
+        let auth = pda(&[b"escrow_auth"]);
+        let delegation = Pubkey::from_str_const("DELeGGvXpWV2fqJUhqcF5ZSYMS4JTLjteaAMARRSaeSh");
+        let escrow = Pubkey::find_program_address(&[b"balance", auth.as_ref(), &[255]], &delegation).0; // econ::ESCROW_INDEX = 255
+        metas.extend([ro(PID), ro(auth), AccountMeta::new_readonly(escrow, true)]);
+        let ix = Instruction { program_id: PID, accounts: metas, data };
+        let payer = self.auth.insecure_clone();
+        let mut tx = Transaction::new_unsigned(Message::new(&[ix], Some(&payer.pubkey())));
+        tx.partial_sign(&[&payer], self.svm.latest_blockhash());
+        self.svm = std::mem::take(&mut self.svm).with_sigverify(false);
+        let r = self.svm.send_transaction(tx).map(|m| (m.compute_units_consumed, m.logs)).map_err(|e| format!("{:?} {}", e.err, e.meta.logs.join(" | ")));
+        self.svm = std::mem::take(&mut self.svm).with_sigverify(true);
+        self.svm.expire_blockhash();
+        r
+    }
+}
+
+/// Review M4 + L4: the Magic Action's item 13 (`mint_rewards_action([13])`, the handler the post-undelegate action
+/// runs) mints the vault Crown, with the Crown PDA pre-funded by a griefer (L4: drained to the treasury, not a
+/// blocker); run again it is a no-op (already minted: `still_owed` false, the action never fails). CU measured.
+/// A gated match has no human seat (P8), so "humans + 13" (capsules beside item 13) cannot occur.
+#[test]
+fn w3c_magic_action_item_13() {
+    let (mut t, _claims, _c) = settled_vault_match(8);
+    let crown = pda(&[b"crown", t.m.as_ref()]);
+    let vault = pda(&[b"vault", t.arena.as_ref()]);
+    t.svm.airdrop(&crown, 5_000_000).unwrap(); // L4: the griefer's pre-fund
+    let tre0 = t.svm.get_account(&pda(&[b"treasury"])).unwrap().lamports;
+    let (cu, logs) = t.magic_action(&[(13, crown, vault)]).unwrap_or_else(|e| panic!("action [13]: {e}"));
+    let ca = t.svm.get_account(&crown).unwrap();
+    assert_eq!((ca.owner, &ca.data[1..33]), (CORE, vault.as_ref()), "the action minted the vault Crown");
+    assert_eq!(t.match_data()[R_FLAGS] & RF_CROWN, RF_CROWN);
+    // L4 / review L-6: the griefer's 5,000,000 lamports went to the treasury (which then paid the asset's rent)
+    let tre1 = t.svm.get_account(&pda(&[b"treasury"])).unwrap().lamports;
+    assert_eq!(tre1, tre0 + 5_000_000 - ca.lamports, "treasury = before + the drained pre-fund - the Crown's rent");
+    let (cu2, _) = t.magic_action(&[(13, crown, vault)]).unwrap();
+    println!("W3c Magic Action [13]: {cu} CU (pre-funded Crown PDA drained; treasury before {tre0}); again (already minted, no-op): {cu2} CU; budget 40,000 + 110,000 + 30,000");
+    let _ = logs;
+}
+
+/// Review L4 (retry path): `mint_rewards(13)` with the Crown PDA pre-funded still mints (the PDA is drained first).
+#[test]
+fn w3c_prefunded_crown_pda_does_not_block() {
+    let (mut t, _claims, _c) = settled_vault_match(8);
+    let crown = pda(&[b"crown", t.m.as_ref()]);
+    let vault = pda(&[b"vault", t.arena.as_ref()]);
+    t.svm.airdrop(&crown, 5_000_000).unwrap();
+    t.mint_reward(13, crown, vault).unwrap_or_else(|e| panic!("mint_rewards(13) with a pre-funded PDA: {e}"));
+    assert_eq!(t.svm.get_account(&crown).unwrap().owner, CORE);
+}
+
+/// Review L3: claim_crown's Ed25519 introspection, each rule with its error code: two signatures in the precompile
+/// instruction, the precompile not immediately before the claim, a claim at instruction index 0, offsets pointing
+/// into another instruction (the precompile verified, the program refuses: `0xFFFF` rule) → `BadClaim` 6115; then a
+/// valid claim, and a replay → `AlreadyClaimed` 6116.
+#[test]
+fn w3c_claim_introspection_rules() {
+    let (mut t, claims, c) = settled_vault_match(8);
+    let crown = pda(&[b"crown", t.m.as_ref()]);
+    let vault = pda(&[b"vault", t.arena.as_ref()]);
+    t.mint_reward(13, crown, vault).unwrap();
+    let alice = Keypair::new();
+    t.svm.airdrop(&alice.pubkey(), 1_000_000_000).unwrap();
+    let cs = format!("agent-{c}");
+    let msg = claim_msg(&t.arena, &t.m, &crown, &alice.pubkey(), cs.as_bytes(), CLUSTER_DEVNET_BUILD);
+    let key = &claims[c];
+    let claim = claim_ix(&t, &alice.pubkey(), &crown, cs.as_bytes());
+    let send = |t: &mut T, ixs: &[Instruction]| {
+        let k = alice.insecure_clone();
+        t.send(ixs, &[&k])
+    };
+    // two signatures (both valid: the claim key and another key over the same message)
+    let other = Keypair::new();
+    let (s1, s2) = (key.sign_message(&msg), other.sign_message(&msg));
+    let hdr = 2 + 2 * 14;
+    let (pk1, sg1, pk2, sg2, mo) = (hdr, hdr + 32, hdr + 96, hdr + 128, hdr + 192);
+    let mut d = vec![2u8, 0];
+    for (so, po) in [(sg1, pk1), (sg2, pk2)] {
+        for x in [so as u16, u16::MAX, po as u16, u16::MAX, mo as u16, msg.len() as u16, u16::MAX] {
+            d.extend_from_slice(&x.to_le_bytes());
+        }
+    }
+    d.extend_from_slice(key.pubkey().as_ref());
+    d.extend_from_slice(s1.as_ref());
+    d.extend_from_slice(other.pubkey().as_ref());
+    d.extend_from_slice(s2.as_ref());
+    d.extend_from_slice(&msg);
+    let two = Instruction { program_id: ED25519, accounts: vec![], data: d };
+    let e = send(&mut t, &[two, claim.clone()]).unwrap_err();
+    assert!(custom(&e, 6115), "two signatures: {e}");
+    // the precompile not immediately before the claim
+    let cb = Instruction { program_id: COMPUTE_BUDGET, accounts: vec![], data: [vec![2u8], 400_000u32.to_le_bytes().to_vec()].concat() };
+    let e = send(&mut t, &[ed25519_ix(key, &msg, false), cb, claim.clone()]).unwrap_err();
+    assert!(custom(&e, 6115), "precompile not right before: {e}");
+    // the claim at index 0 (no instruction before it)
+    let e = send(&mut t, &[claim.clone()]).unwrap_err();
+    assert!(custom(&e, 6115), "claim at index 0: {e}");
+    // offsets into another instruction: the signature, key and message ride as trailing bytes of the claim's data
+    // (instruction 1), which the precompile verifies; the same bytes also sit at the same offsets inside the
+    // precompile's own data, so only the program's "indexes must be u16::MAX" rule can refuse this
+    let mut carrier = claim.clone();
+    let base = carrier.data.len().max(16);
+    carrier.data.resize(base, 0);
+    let blob = [key.pubkey().as_ref(), key.sign_message(&msg).as_ref(), &msg[..]].concat();
+    carrier.data.extend_from_slice(&blob);
+    let mut d = vec![1u8, 0];
+    for x in [(base + 32) as u16, 1, base as u16, 1, (base + 96) as u16, msg.len() as u16, 1] {
+        d.extend_from_slice(&x.to_le_bytes());
+    }
+    d.resize(base, 0);
+    d.extend_from_slice(&blob);
+    let elsewhere = Instruction { program_id: ED25519, accounts: vec![], data: d };
+    let e = send(&mut t, &[elsewhere, carrier]).unwrap_err();
+    assert!(custom(&e, 6115), "offsets into the claim instruction: only the u16::MAX rule refuses it: {e}");
+    // valid, then a replay
+    send(&mut t, &[ed25519_ix(key, &msg, false), claim.clone()]).unwrap();
+    let e = send(&mut t, &[ed25519_ix(key, &msg, false), claim]).unwrap_err();
+    assert!(custom(&e, 6116), "replay: {e}");
+}
+
+// ------------------------------------------------------------------ CP-07 (markets.md §10.1 / §10.2, lead corrections)
+
+impl T {
+    fn bet_champion(&mut self, who: &Keypair, slot: u8) -> Result<(u64, Vec<String>), String> {
+        let accs = vec![w(chips_of(&who.pubkey())), w(pda(&[b"market", &[ARENA_ID], &[0]])), ro(self.m), ro(self.arena), ro(self.world)];
+        let k = who.insecure_clone();
+        self.econ(&k, op::PLACE_BET, slot as u64, 1_000_000, accs)
+    }
+}
+
+/// CP-07 §10.1 (with the lead's correction b): on a GATED arena the Champion market is closed while the World is in
+/// RUSH **or the open beat has any reveal** (reveals are public; in COUNTDOWN they can open before the first RUSH beat).
+/// Before the first reveal of the lobby / intro beats a bet lands; a reveal in a non-RUSH beat closes it; at a RUSH gate
+/// it is closed; at a later non-RUSH gate with no reveal it is open again. (A realtime arena's Champion window is
+/// unchanged: the econ suite runs on the arena build too.)
+#[test]
+fn cp07_champion_locked_while_reveals_or_rush() {
+    let mut t = T::new();
+    t.create_dealt(seed32(12));
+    t.open_lobby();
+    let buyer = t.econ_setup();
+    t.set_gate(1, 0).unwrap();
+    let seats: Vec<Keypair> = (0..12).map(|_| Keypair::new()).collect();
+    for s in 0..12u8 {
+        t.svm.airdrop(&seats[s as usize].pubkey(), 1_000_000_000).unwrap();
+        t.join_agent(s, &seats[s as usize].pubkey()).unwrap();
+    }
+    t.start_sim().unwrap();
+    t.bet_champion(&buyer, 3).unwrap_or_else(|e| panic!("beat 0, no reveal: open: {e}"));
+    // a reveal in a non-RUSH beat (every eligible seat commits, then one reveals): closed
+    let b = t.beat();
+    assert_ne!(t.world().round.phase, rush_core::rules::phase::RUSH);
+    let elig = u16at(&t.arena_data(), G_ELIG);
+    let mut salts = Vec::new();
+    for s in 0..12u8 {
+        if elig >> s & 1 == 1 {
+            salts.push((s, t.commit_for(&seats[s as usize], s, b, 0, -1)));
+        }
+    }
+    let (s0, salt0) = salts[0];
+    t.reveal(s0, b, 0, -1, salt0).unwrap();
+    let e = t.bet_champion(&buyer, 3).unwrap_err();
+    assert!(e.contains("MarketClosed"), "a reveal of the open beat is public: closed: {e}");
+    // to the first RUSH gate: closed
+    t.advance(b).unwrap();
+    let (mut cu, mut f) = ([0u64; 4], 0);
+    t.run_to_gate(&mut cu, &mut f);
+    to_first_rush_gate(&mut t);
+    let e = t.bet_champion(&buyer, 3).unwrap_err();
+    assert!(e.contains("MarketClosed"), "RUSH gate: closed: {e}");
+    // on to a later non-RUSH gate with no reveal yet: open again (round 1 result / intermission)
+    let mut reopened = false;
+    for _ in 0..400 {
+        let b = t.beat();
+        if t.world().round.phase == rush_core::rules::phase::RUSH {
+            t.warp_past_deadline();
+        } else if t.world().dir.round >= 1 && u16at(&t.arena_data(), G_REVEAL) == 0 {
+            if t.bet_champion(&buyer, 3).is_ok() {
+                reopened = true;
+                break;
+            }
+        }
+        t.advance(b).unwrap();
+        t.run_to_gate(&mut cu, &mut f);
+        if t.world_data()[W_PHASE] >= DP_DONE {
+            break;
+        }
+    }
+    assert!(reopened, "a non-RUSH gate after RUSH, no reveal: open again");
+}
+
+/// CP-07 (c): on a GATED arena a Chaos Drop that can no longer land is refused (`DropClosed`) instead of taking chips:
+/// after the Match was aborted (a crank set `over = 2`) the World can still be in the Final's RUSH, but no advance can
+/// follow. (Purchases made in the Final's last two beats can still be lost: the end of the Final is not known at
+/// purchase time; interface §13.)
+#[test]
+fn cp07_drop_refused_when_it_cannot_land() {
+    let mut t = T::new();
+    t.create_dealt(seed32(8));
+    t.open_lobby();
+    let buyer = t.econ_setup();
+    t.set_gate(1, 0).unwrap();
+    for s in 0..12u8 {
+        t.join_agent(s, &Keypair::new().pubkey()).unwrap();
+    }
+    t.start_final([2, 5, 9]).unwrap();
+    // to a Final RUSH gate where a purchase is accepted; the purchase is then rolled back (DropQueue + chips restored,
+    // nothing announced yet), so the same purchase is known to be valid apart from the new rule
+    let (dq, chips) = (t.dq.unwrap(), chips_of(&buyer.pubkey()));
+    let mut on_sale_at = None;
+    for _ in 0..200 {
+        while !t.reached() {
+            t.crank_ladder();
+        }
+        if t.world_data()[W_PHASE] >= DP_DONE {
+            break;
+        }
+        let b = t.beat();
+        if t.world().round.phase == rush_core::rules::phase::RUSH {
+            let saved = (t.svm.get_account(&dq).unwrap(), t.svm.get_account(&chips).unwrap());
+            if let Some(k) = (1..=rush_core::drops::kind::COUNT).find(|&k| t.buy_drop(&buyer, k).is_ok()) {
+                t.svm.set_account(dq, saved.0).unwrap();
+                t.svm.set_account(chips, saved.1).unwrap();
+                on_sale_at = Some(k);
+                break;
+            }
+            t.warp_past_deadline();
+        }
+        t.advance(b).unwrap();
+    }
+    assert!(on_sale_at.is_some(), "reached a Final RUSH gate");
+    t.abort_match().unwrap();
+    t.crank(6000, true);
+    assert_eq!(t.arena_data()[G_OVER], 2);
+    assert_eq!(t.world().round.phase, rush_core::rules::phase::RUSH, "the World is still in RUSH");
+    let e = t.buy_drop(&buyer, on_sale_at.unwrap()).unwrap_err();
+    assert!(e.contains("DropClosed"), "no advance can follow: refused: {e}");
+}
+
+/// CP-07 (c), diagnostic for the docs: the round phase at each of the last gates of a `final_only` match (does an
+/// advance follow the last RUSH beat?). Printed, and the last gate is DONE.
+#[test]
+fn cp07_gates_after_the_last_rush_beat() {
+    let mut t = T::new();
+    t.new_match(seed32(8));
+    t.set_gate(1, 0).unwrap();
+    for s in 0..12u8 {
+        t.join_agent(s, &Keypair::new().pubkey()).unwrap();
+    }
+    t.start_final([2, 5, 9]).unwrap();
+    let mut gates: Vec<(u8, u8)> = Vec::new();
+    loop {
+        while !t.reached() {
+            t.crank_ladder();
+        }
+        gates.push((t.world().round.phase, t.world_data()[W_PHASE]));
+        if t.world_data()[W_PHASE] >= DP_DONE {
+            break;
+        }
+        let b = t.beat();
+        if t.world().round.phase == rush_core::rules::phase::RUSH {
+            t.warp_past_deadline();
+        }
+        t.advance(b).unwrap();
+    }
+    let last_rush = gates.iter().rposition(|g| g.0 == rush_core::rules::phase::RUSH).unwrap();
+    println!("CP-07: {} gates; after the last RUSH gate (#{last_rush}) come {} more gates (round phase, director phase): {:?}", gates.len(), gates.len() - 1 - last_rush, &gates[last_rush..]);
+    assert_eq!(gates.last().unwrap().1, DP_DONE);
+}
+
+/// Review M-A: the CP-07 Champion lock applies to bets only. The permissionless close of an open SealedEscrow keys
+/// on the Champion market's own window: during a round-1 RUSH beat of a gated full match (Champion still open by the
+/// market rule) the close is refused `SealedState`.
+#[test]
+fn cp07_lock_does_not_close_the_sealed_escrow() {
+    let mut t = T::new();
+    t.create_dealt(seed32(12));
+    t.open_lobby();
+    let _ = t.econ_setup();
+    let (cfg, arena) = (t.config, t.arena);
+    let escrow = pda(&[b"sealed", arena.as_ref()]);
+    let market0 = pda(&[b"market", &[ARENA_ID], &[0]]);
+    let p6 = |t: &mut T, o: u8, a: u64, b: u64, accs: Vec<AccountMeta>| {
+        let mut data = d8("global", "p6").to_vec();
+        data.push(o);
+        data.extend_from_slice(&a.to_le_bytes());
+        data.extend_from_slice(&b.to_le_bytes());
+        data.extend_from_slice(&[0u8; 32]);
+        let k = t.auth.insecure_clone();
+        let mut metas = vec![AccountMeta::new(k.pubkey(), true)];
+        metas.extend(accs);
+        t.send(&[Instruction { program_id: PID, accounts: metas, data }], &[&k])
+    };
+    p6(&mut t, 1, ARENA_ID as u64, 0, vec![ro(cfg), ro(arena), w(escrow), ro(SYS)]).unwrap();
+    let m = t.m;
+    p6(&mut t, 2, 0, 0, vec![ro(arena), w(escrow), ro(market0), ro(m)]).unwrap();
+    t.set_gate(1, 0).unwrap();
+    for s in 0..12u8 {
+        t.join_agent(s, &Keypair::new().pubkey()).unwrap();
+    }
+    t.start_sim().unwrap();
+    to_first_rush_gate(&mut t);
+    assert_eq!(t.world().dir.round, 1, "a round-1 RUSH gate");
+    let world = t.world;
+    let e = p6(&mut t, 7, 0, 0, vec![w(escrow), ro(market0), ro(m), ro(arena), ro(world)]).unwrap_err();
+    assert!(e.contains("SealedState"), "the escrow stays open while the Champion market is: {e}");
 }

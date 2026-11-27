@@ -1,0 +1,32 @@
+run r4-local: arena 5 9e2aTkCmeWw5UwyVxdmCkw2dJbYJuxZobQoPWg7oZQAe program 7KUtUjMqAB2dy5e15DDdcSPkXCtSNuxX7d3Ef6aGgwv4 maps 5
+== match 1/3 D5x1wDC1C8uSsKauW6fHjNR38JBgBqgT5rJr86t3PTTA
+  beat 20 tick 1121 round 1 cranks sent 2575 budget drops 4
+  beat 40 tick 3336 round 1 cranks sent 7452 budget drops 32
+  beat 60 tick 5072 round 1 cranks sent 10559 budget drops 48
+  beat 80 tick 5898 round 2 cranks sent 11341 budget drops 48
+  beat 100 tick 6273 round 2 cranks sent 11731 budget drops 48
+  beat 120 tick 7373 round 3 cranks sent 12832 budget drops 48
+  beat 140 tick 10076 round 4 cranks sent 15622 budget drops 48
+  beat 160 tick 11276 round 4 cranks sent 16839 budget drops 48
+{"match":1,"matchPda":"D5x1wDC1C8uSsKauW6fHjNR38JBgBqgT5rJr86t3PTTA","outcome":"done","seed":"206c89c3c8bac6c4602c006029c3c909620a3e9a24b46dd8d5075c6a25fa00b8","ticks":11907,"phase":11,"lastCode":5,"beats":171,"rush":138,"intentsApplied":814,"auto":339,"withheldReveals":23,"lateCommits":0,"tx":{"commit":293,"reveal":138,"advance":171,"cranksSent":17416,"budgetDrops":48,"lowestBudget":1000},"crankCu":{"n":170,"max":1167639,"avg":514651},"beatMs":{"p50":1000,"p95":10101,"max":10878},"wallS":450.706,"gameS":396.9,"slotMs":49.9974358974359,"onSolana":{"status":"completed","champion":4,"round":4},"dump":"programs/target/w3-preview/r4-local-m1.bin"}
+== match 2/3 CRXj4EdKdLFCqTo1WouadnogEZJwynHTkwEnphhyR52m
+  beat 20 tick 809 round 1 cranks sent 2217 budget drops 5
+  beat 40 tick 1571 round 1 cranks sent 3076 budget drops 7
+  beat 60 tick 1985 round 1 cranks sent 4462 budget drops 21
+  beat 80 tick 2893 round 2 cranks sent 5377 budget drops 21
+  beat 100 tick 3452 round 2 cranks sent 5955 budget drops 21
+  beat 120 tick 5530 round 3 cranks sent 8292 budget drops 21
+  beat 140 tick 7722 round 4 cranks sent 10333 budget drops 21
+{"match":2,"matchPda":"CRXj4EdKdLFCqTo1WouadnogEZJwynHTkwEnphhyR52m","outcome":"done","seed":"25a37a0cc83c5c22516e2847bbb27c5e797cc08daf0572413e620799c5253491","ticks":8681,"phase":11,"lastCode":5,"beats":156,"rush":123,"intentsApplied":749,"auto":319,"withheldReveals":17,"lateCommits":0,"tx":{"commit":280,"reveal":123,"advance":156,"cranksSent":11250,"budgetDrops":21,"lowestBudget":1000},"crankCu":{"n":162,"max":1273837,"avg":511807},"beatMs":{"p50":872,"p95":10105,"max":11659},"wallS":323.711,"gameS":289.3666666666667,"slotMs":49.99456943366951,"onSolana":{"status":"completed","champion":4,"round":4},"dump":"programs/target/w3-preview/r4-local-m2.bin"}
+== match 3/3 BkKq7ADfSKFYdHmNoL4KLUWdUMzK6v4eLjULdpFn3FjJ
+  beat 20 tick 962 round 1 cranks sent 2917 budget drops 11
+  beat 40 tick 1656 round 1 cranks sent 4116 budget drops 20
+  beat 60 tick 2227 round 1 cranks sent 5570 budget drops 35
+  beat 80 tick 3172 round 2 cranks sent 6643 budget drops 35
+  beat 100 tick 3727 round 2 cranks sent 7130 budget drops 35
+  beat 120 tick 4147 round 2 cranks sent 7639 budget drops 35
+  beat 140 tick 6245 round 3 cranks sent 10009 budget drops 35
+  beat 160 tick 8077 round 4 cranks sent 11763 budget drops 35
+  beat 180 tick 9233 round 4 cranks sent 12944 budget drops 35
+{"match":3,"matchPda":"BkKq7ADfSKFYdHmNoL4KLUWdUMzK6v4eLjULdpFn3FjJ","outcome":"done","seed":"b68a4719b7007f92da3928a80168ff09a41854b88255430bbc5860baf2502149","ticks":9295,"phase":11,"lastCode":5,"beats":181,"rush":148,"intentsApplied":945,"auto":322,"withheldReveals":24,"lateCommits":0,"tx":{"commit":321,"reveal":148,"advance":181,"cranksSent":12947,"budgetDrops":35,"lowestBudget":1000},"crankCu":{"n":142,"max":1082347,"avg":521771},"beatMs":{"p50":986,"p95":10134,"max":14472},"wallS":428.59,"gameS":309.8333333333333,"slotMs":50.00199039925067,"onSolana":{"status":"completed","champion":5,"round":4},"dump":"programs/target/w3-preview/r4-local-m3.bin"}
+run r4-local: 3/3 reached DONE

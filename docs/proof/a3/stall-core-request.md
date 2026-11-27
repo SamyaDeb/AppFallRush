@@ -33,8 +33,15 @@ On chain (instrumented diagnostic build, not committed): the gated crank spends 
 lookups). The bot brain stops at `BOT_WORK` (1,200; the slot is at 1,318, so it was capped), but route planning
 is CPU that the work meter does not count, so the cap does not bound it.
 
-The same slot with other intents in the same World: AUTO 79 µs, TAKE_ROUTE 0–3 64–168 µs, ALL_IN 108 µs (all
-heavy). The choice of intent is not what triggers it; the nav state is.
+~~The same slot with other intents in the same World: AUTO 79 µs, TAKE_ROUTE 0–3 64–168 µs, ALL_IN 108 µs (all
+heavy). The choice of intent is not what triggers it; the nav state is.~~
+
+**Correction (Phase 2, review E8, 2026-11-27):** the AUTO figure above is wrong and was not reproducible. The
+Phase 1 review's native harness measured AUTO at **34–39 µs** and the stalled ticks' intents at **50–56 µs** on the
+same Worlds (`docs/proof/a3/stall/*.bin`; PHASE1-REVIEW.md C1). So the intent **does** tip these slices over the
+limit: AUTO alone does the same `hazard_at` probing but stays under. The cause stays the one in C1 (per-slice CU not
+bounded by construction: under-priced `hazard_at` probes plus unmetered route planning); the 79 µs line is withdrawn,
+the TAKE_ROUTE / ALL_IN figures were not re-measured and should not be relied on either.
 
 ## Live game?
 

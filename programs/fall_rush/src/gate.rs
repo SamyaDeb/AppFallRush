@@ -32,6 +32,13 @@ pub mod mode {
     pub const GATED: u8 = 1;
 }
 
+/// `ArenaGate::over` (v1.2, P6).
+pub mod over {
+    pub const RUNNING: u8 = 0;
+    pub const DONE: u8 = 1;
+    pub const ABORTED: u8 = 2;
+}
+
 pub mod rec_state {
     pub const EMPTY: u8 = 0;
     pub const COMMITTED: u8 = 1;
@@ -61,7 +68,8 @@ pub struct ArenaGate {
     pub live_mask: u16,
     pub auto_mask: u16,
     pub drop_cut: u8,
-    pub _pad0: u8,
+    /// v1.2 CP-07 (offset 1467): `DropQueue.count` announced at the last advance; enters the World one beat later.
+    pub drop_next: u8,
     pub cur_intents: [[u8; 2]; N],
     pub mark_tick: u32,
     pub mark_wave: i32,
@@ -70,7 +78,10 @@ pub struct ArenaGate {
     pub _pad1: [u8; 7],
     pub beat_open_slot: u64,
     pub vault: Pubkey,
-    pub _reserved: [u8; 64],
+    /// v1.2 (P6): 0 = the match runs; [`over::DONE`] once the gated tick reached the director's DONE;
+    /// [`over::ABORTED`] once a crank saw the Match Aborted. Commit / reveal / advance refuse (`MatchOver`) when set.
+    pub over: u8,
+    pub _reserved: [u8; 63],
 }
 
 #[zero_copy]
@@ -106,6 +117,7 @@ const _: () = assert!(core::mem::offset_of!(ArenaGate, mark_tick) == 60);
 const _: () = assert!(core::mem::offset_of!(ArenaGate, mark_floor) == 69);
 const _: () = assert!(core::mem::offset_of!(ArenaGate, beat_open_slot) == 88);
 const _: () = assert!(core::mem::offset_of!(ArenaGate, vault) == 96);
+const _: () = assert!(core::mem::offset_of!(ArenaGate, over) == 128);
 const _: () = assert!(ARENA_TAIL_END == 1624);
 const _: () = assert!(core::mem::size_of::<IntentRec>() == 40);
 const _: () = assert!(RING_OFF == 248);
@@ -160,6 +172,12 @@ arena_errors! {
     MatchOver,
     #[msg("Gated-mode argument or arena state invalid")]
     GateBadArg,
+    #[msg("advance_beat needs the arena's DropQueue PDA")]
+    BadDropQueue,
+    #[msg("Crown claim refused (signature, key, message, callsign or state)")]
+    BadClaim,
+    #[msg("Crown already claimed")]
+    AlreadyClaimed,
 }
 
 #[cfg(feature = "idl-build")]
@@ -256,9 +274,11 @@ fn with_gate_mut<R>(info: &AccountInfo, f: impl FnOnce(&mut ArenaGate) -> R) -> 
 
 // ------------------------------------------------------------------ hooks into existing instructions
 
-/// `join_lobby` (arena build): a human cannot take an agent seat.
-pub fn require_not_agent(arena: &AccountInfo, slot: u8) -> Result<()> {
+/// `join_lobby` (arena build): v1.2 (P8) humans play realtime arenas only, so a GATED arena refuses every
+/// `join_lobby` (`GateBadArg`); in a realtime arena a human still cannot take a slot an agent holds (`SlotTaken`).
+pub fn require_human_join(arena: &AccountInfo, slot: u8) -> Result<()> {
     if let Some(g) = read_gate(arena) {
+        require!(g.gate_mode != mode::GATED, ArenaError::GateBadArg);
         require!((slot as usize) >= N || g.agent_mask >> slot & 1 == 0, FallRushError::SlotTaken);
     }
     Ok(())
@@ -295,19 +315,33 @@ pub fn on_open_lobby(arena: &AccountInfo, inputs: &[AccountInfo]) -> Result<()> 
     Ok(())
 }
 
+/// `abort_arena` (arena build, v1.2 P6): on a GATED arena also `over = ABORTED`, so `[abort_match, abort_arena]` in
+/// one transaction leaves the same state as the crank path (`over == 2`; commit / reveal / advance then fail
+/// `GateOff` first, as the arena is no longer RUNNING). `open_lobby` clears it.
+pub fn on_abort_arena(arena: &AccountInfo) -> Result<()> {
+    match read_gate(arena) {
+        Some(g) if g.gate_mode == mode::GATED => with_gate_mut(arena, |g| g.over = over::ABORTED),
+        _ => Ok(()),
+    }
+}
+
 // ------------------------------------------------------------------ set_gate / join_agent
 
 /// `set_gate(gate_mode, window_ms)`: authority; arena not running.
 pub fn set_gate(ctx: Context<crate::GateAuth>, gate_mode: u8, window_ms: u32) -> Result<()> {
     let arena_info = ctx.accounts.arena.to_account_info();
-    gate_req(&arena_info)?;
-    let slot_ms = {
+    let g0 = gate_req(&arena_info)?;
+    let (slot_ms, humans) = {
         let a = ctx.accounts.arena.load()?;
         keq!(a.authority, ctx.accounts.authority.key(), FallRushError::Unauthorized);
         require!(a.status != arena_status::RUNNING, FallRushError::BadArenaState);
-        a.slot_ms.max(1) as u32
+        (a.slot_ms.max(1) as u32, a.human_mask)
     };
     require!(gate_mode == mode::REALTIME || gate_mode == mode::GATED, ArenaError::GateBadArg);
+    // v1.2 (P7): no switch back to realtime while agents hold seats (their owners would block humans); open_lobby
+    // clears agent_mask first. (P8): no switch to gated while humans hold seats.
+    require!(gate_mode == mode::GATED || g0.agent_mask == 0, ArenaError::GateBadArg);
+    require!(gate_mode == mode::REALTIME || humans == 0, ArenaError::GateBadArg);
     let ms = if window_ms == 0 { DEFAULT_WINDOW_MS } else { window_ms };
     let win = ms.div_ceil(slot_ms).max(1);
     with_gate_mut(&arena_info, |g| {
@@ -316,10 +350,12 @@ pub fn set_gate(ctx: Context<crate::GateAuth>, gate_mode: u8, window_ms: u32) ->
     })
 }
 
-/// `join_agent(slot, wallet)`: the authority seats an agent. `seat` becomes the slot's InputBuf writer (commits);
-/// with a `SessionTokenV2` the join_lobby checks apply (`session_signer == seat`, `authority == wallet`). The World
-/// sees a bot seat (roster `bot:<slot>`); `wallets[]` / `human_mask` stay untouched.
-pub fn join_agent(ctx: Context<crate::JoinAgent>, slot: u8, wallet: Pubkey) -> Result<()> {
+/// `join_agent(slot, wallet, callsign)`: the authority seats an agent. `seat` becomes the slot's InputBuf writer
+/// (commits); with a `SessionTokenV2` the join_lobby checks apply (`session_signer == seat`, `authority == wallet`).
+/// The World sees a bot seat (roster `bot:<slot>`); `human_mask` stays untouched. W3c: `Arena.wallets[slot] = wallet`
+/// (the agent's Crown claim key, bound by the authority) and the callsign's id16 goes into the Match's receipt
+/// extension (vault.rs). Every other read of `wallets[]` is guarded by `human_mask`, so roster and World are unchanged.
+pub fn join_agent(ctx: Context<crate::JoinAgent>, slot: u8, wallet: Pubkey, callsign: [u8; 32]) -> Result<()> {
     let ainfo = ctx.accounts.arena.to_account_info();
     let g = gate_req(&ainfo)?;
     require!(g.gate_mode == mode::GATED, ArenaError::GateOff);
@@ -340,11 +376,23 @@ pub fn join_agent(ctx: Context<crate::JoinAgent>, slot: u8, wallet: Pubkey) -> R
         require!((a.human_mask | g.agent_mask) >> s & 1 == 0, ArenaError::NotAgentSeat);
         require!(seat != Pubkey::default() && !a.owners.contains(&seat), FallRushError::AlreadyJoined);
         keq!(a.inputs[s], ctx.accounts.input.key(), FallRushError::InvalidSlot);
+        keq!(a.match_account, ctx.accounts.match_account.key(), FallRushError::BadArenaState);
         a.owners[s] = seat;
+        // W3c: the claim key (CP-02: authority-bound, disclosed); write_receipt copies it into the receipt
+        a.wallets[s] = wallet;
         let mut ib = ctx.accounts.input.load_mut()?;
         ib.owner = seat;
         ib.token = token_key;
     }
+    // v1.2 (P5): the seat's intent ring starts empty for this match, whether or not open_lobby was passed this
+    // InputBuf. Every seat that can commit (agent_mask) went through here in this lobby, so no old record survives.
+    {
+        let iinfo = ctx.accounts.input.to_account_info();
+        let mut d = iinfo.try_borrow_mut_data()?;
+        let r = ring_of_mut(&mut d).ok_or(error!(ArenaError::GateBadArg))?;
+        *r = bytemuck::Zeroable::zeroed();
+    }
+    crate::vault::on_join(&mut ctx.accounts.match_account, s, &wallet, &callsign)?;
     with_gate_mut(&ainfo, |g| g.agent_mask |= 1 << s)
 }
 
@@ -379,6 +427,7 @@ pub fn open_first_beat(g: &mut ArenaGate, tick: u32, alive: u16, now: u64) {
     g.live_mask = 0;
     g.auto_mask = 0;
     g.drop_cut = 0;
+    g.drop_next = 0;
     g.cur_intents = [AUTO_BYTES; N];
     g.set_mark(&BeatMark::default());
     g.beat_open_slot = now;
@@ -461,7 +510,10 @@ fn start_gated_match(ctx: Context<crate::StartSim>, final_alive: Option<u16>) ->
         require!(a.status == arena_status::LOBBY, FallRushError::BadArenaState);
         keq!(a.match_account, ctx.accounts.match_account.key(), FallRushError::BadArenaState);
         keq!(a.maps[MAP_LOBBY_SLOT], ctx.accounts.lobby_map.key(), FallRushError::BadMap);
-        require!(g0.agent_mask != 0 && g0.agent_mask & a.human_mask == 0 && g0.window_slots > 0, ArenaError::GateBadArg);
+        // W3c (review M2): the econ accounts the receipt needs exist (remaining: drop_queue, market_0 … market_4)
+        crate::vault::require_econ(&ainfo, a.id, ctx.remaining_accounts)?;
+        // v1.2 (P8): an all-bot roster apart from the agents: no human in a gated match
+        require!(g0.agent_mask != 0 && a.human_mask == 0 && g0.window_slots > 0, ArenaError::GateBadArg);
         let info = ctx.accounts.lobby_map.to_account_info();
         let d = info.try_borrow_data()?;
         let lobby = sim::map_bytes(&info, &d).ok_or(error!(FallRushError::BadMap))?;
@@ -471,6 +523,7 @@ fn start_gated_match(ctx: Context<crate::StartSim>, final_alive: Option<u16>) ->
         require!(m.flags & sim::MATCH_SIM_STARTED == 0, FallRushError::InvalidStatus);
         m.flags |= sim::MATCH_SIM_STARTED;
         sim::start_sim(&mut a, &mut w, m, lobby)?;
+        crate::vault::on_gated_start(m);
         if let Some(alive) = final_alive {
             final_world(&a, &mut w, &m.vrf_seed, lobby, alive)?;
         }
@@ -490,14 +543,26 @@ fn start_gated_match(ctx: Context<crate::StartSim>, final_alive: Option<u16>) ->
 
 /// `tick()` / `crank(budget)` on a gated arena (same accounts; the arena must be writable). Never fails.
 pub fn tick_gated(accs: &[AccountInfo], budget: u32) -> Result<()> {
-    let (code, hit) = tick_inner_gated(accs, budget);
-    if let Some((beat, tick, alive)) = hit {
+    let (code, hit, aborted) = tick_inner_gated(accs, budget);
+    if aborted {
+        // v1.2 (P6): a crank that sees the Match Aborted closes commit / reveal / advance (MatchOver) even before
+        // the bridge's abort_arena lands (the arena is writable here: checked first in tick_inner_gated)
+        let _ = with_gate_mut(&accs[0], |g| g.over = over::ABORTED);
+    }
+    if let Some((beat, tick, alive, done)) = hit {
+        let now = Clock::get().map(|c| c.slot).unwrap_or(0);
         let ok = with_gate_mut(&accs[0], |g| {
             g.gate_reached = 1;
             g.gate_tick = tick;
             // v1.1: elig_mask from the gate World (final), so a seat knocked out during the beat never holds up
             // the next beat's reveals
             g.elig_mask = g.agent_mask & alive;
+            // v1.2 (P4): the decision window never closes less than `window_slots` after the gate, however long the
+            // beat took to crank (so neither a long Skill beat nor a bundled crank-to-gate + advance forces AUTO)
+            g.beat_deadline_slot = g.beat_deadline_slot.max(now.saturating_add(g.window_slots as u64));
+            if done {
+                g.over = over::DONE;
+            }
         })
         .is_ok();
         if ok {
@@ -519,54 +584,61 @@ pub fn tick_gated(accs: &[AccountInfo], budget: u32) -> Result<()> {
 /// each completed tick (v1.1: or the tick the director reaches DONE). Returns the code and, when the beat ended,
 /// (beat that ended, tick, `dir.alive`).
 #[inline(never)]
-fn tick_inner_gated(accs: &[AccountInfo], budget: u32) -> (u8, Option<(u32, u32, u16)>) {
-    if accs.len() < 9 + N || !accs[0].is_writable {
-        return (tick_code::BAD_ACCOUNTS, None);
+fn tick_inner_gated(accs: &[AccountInfo], budget: u32) -> (u8, Option<(u32, u32, u16, bool)>, bool) {
+    // v1.2 (P3): Arena, World, EventLog and Match all writable, else a no-op (a read-only Match or EventLog would skip
+    // the phase-change mirror / events for good)
+    if accs.len() < 9 + N || !(accs[0].is_writable && accs[1].is_writable && accs[2].is_writable && accs[3].is_writable) {
+        return (tick_code::BAD_ACCOUNTS, None, false);
+    }
+    // v1.2 (P3, review M1): the EventLog must be this arena's (else events would land in another arena's log, or be
+    // skipped for good when another account, e.g. the World again, sits in its place)
+    if !evlog_of(&accs[2], &accs[0]) {
+        return (tick_code::BAD_ACCOUNTS, None, false);
     }
     let g = match read_gate(&accs[0]) {
         Some(g) => g,
-        None => return (tick_code::BAD_ACCOUNTS, None),
+        None => return (tick_code::BAD_ACCOUNTS, None, false),
     };
     let arena = match sim::zero_copy_ref::<Arena>(&accs[0]) {
         Some(a) => a,
-        None => return (tick_code::BAD_ACCOUNTS, None),
+        None => return (tick_code::BAD_ACCOUNTS, None, false),
     };
     if arena.status != arena_status::RUNNING {
-        return (tick_code::NOT_RUNNING, None);
+        return (tick_code::NOT_RUNNING, None, false);
     }
     let mut wa = match sim::zero_copy_mut::<WorldAcc>(&accs[1]) {
         Some(w) => w,
-        None => return (tick_code::BAD_ACCOUNTS, None),
+        None => return (tick_code::BAD_ACCOUNTS, None, false),
     };
     if wa.arena != accs[0].key() || arena.match_account != accs[3].key() {
-        return (tick_code::BAD_ACCOUNTS, None);
+        return (tick_code::BAD_ACCOUNTS, None, false);
     }
     // harden #12 (as the realtime tick_inner): an aborted match never ticks again, before any gate logic
     if sim::match_aborted(&accs[3]) {
-        return (tick_code::NOT_RUNNING, None);
+        return (tick_code::NOT_RUNNING, None, g.over != over::ABORTED);
     }
     let mut k = 0;
     while k < MAP_SLOTS {
         if accs[4 + k].key() != arena.maps[k] {
-            return (tick_code::BAD_ACCOUNTS, None);
+            return (tick_code::BAD_ACCOUNTS, None, false);
         }
         k += 1;
     }
     let part = wa.part_pending;
     // gating only at tick boundaries: a tick in progress always finishes
     if part == 0 && g.gate_reached != 0 {
-        return (TICK_GATED, None);
+        return (TICK_GATED, None, false);
     }
     let clock = match Clock::get() {
         Ok(c) => c,
-        Err(_) => return (tick_code::BAD_STATE, None),
+        Err(_) => return (tick_code::BAD_STATE, None, false),
     };
     if part == 0 && wa.ticks_run == 0 {
         wa.start_slot = clock.slot;
     }
     let mut w = sim::heap_world();
     if !w.load_from(&wa.world[..wa.len as usize]) {
-        return (tick_code::BAD_STATE, None);
+        return (tick_code::BAD_STATE, None, false);
     }
     // the running beat's intents (inputs beside the World; never written back)
     let mut s = 0;
@@ -590,7 +662,7 @@ fn tick_inner_gated(accs: &[AccountInfo], budget: u32) -> (u8, Option<(u32, u32,
         while s < N {
             let info = &accs[9 + s];
             if info.key() != arena.inputs[s] {
-                return (tick_code::BAD_ACCOUNTS, None);
+                return (tick_code::BAD_ACCOUNTS, None, false);
             }
             wa.cur[s] = [0; 4];
             if arena.human_mask >> s & 1 == 1 {
@@ -610,37 +682,40 @@ fn tick_inner_gated(accs: &[AccountInfo], budget: u32) -> (u8, Option<(u32, u32,
             let ms = if (id as usize) < 4 { id as usize } else { MAP_LOBBY_SLOT };
             let d = match accs[4 + ms].try_borrow_data() {
                 Ok(d) => d,
-                Err(_) => return (tick_code::BAD_STATE, None),
+                Err(_) => return (tick_code::BAD_STATE, None, false),
             };
             let mb = match sim::map_bytes(&accs[4 + ms], &d) {
                 Some(b) => b,
-                None => return (tick_code::BAD_STATE, None),
+                None => return (tick_code::BAD_STATE, None, false),
             };
             let v = match MapView::new(mb) {
                 Ok(v) => v,
-                Err(_) => return (tick_code::BAD_STATE, None),
+                Err(_) => return (tick_code::BAD_STATE, None, false),
             };
             rush_core::rules::director::load_round(&mut w, &v, &mut h);
         }
-        // G-5: Chaos Drops enter only at the beat's first tick, up to the count taken at `advance_beat`
-        if w.tick == g.mark_tick {
-            if let Some(dqi) = accs.get(9 + N) {
-                ingest_drops_cut(dqi, &accs[0], &arena, &mut w, g.drop_cut);
+        // G-5: Chaos Drops enter only at the beat's first tick, up to the count taken at `advance_beat`.
+        // v1.2 (P1): when that cut is ahead of what the World holds, the crank must bring this arena's DropQueue, else
+        // it is a no-op (a crank without it would skip purchases the buyers paid for, for good).
+        if w.tick == g.mark_tick && g.drop_cut as usize > rush_core::drops::queued(&w.drop_queue) {
+            match accs.get(9 + N).filter(|d| drop_queue_of(d, &accs[0], &arena)) {
+                Some(dqi) => ingest_drops_cut(dqi, &accs[0], &arena, &mut w, g.drop_cut),
+                None => return (tick_code::BAD_ACCOUNTS, None, false),
             }
         }
     }
     let ms = map_slot(&w);
     let d = match accs[4 + ms].try_borrow_data() {
         Ok(d) => d,
-        Err(_) => return (tick_code::BAD_STATE, None),
+        Err(_) => return (tick_code::BAD_STATE, None, false),
     };
     let mb = match sim::map_bytes(&accs[4 + ms], &d) {
         Some(b) => b,
-        None => return (tick_code::BAD_STATE, None),
+        None => return (tick_code::BAD_STATE, None, false),
     };
     let v = match MapView::new(mb) {
         Ok(v) => v,
-        Err(_) => return (tick_code::BAD_STATE, None),
+        Err(_) => return (tick_code::BAD_STATE, None, false),
     };
     let mut inputs = [None; N];
     let mut s = 0;
@@ -688,8 +763,41 @@ fn tick_inner_gated(accs: &[AccountInfo], budget: u32) -> (u8, Option<(u32, u32,
     }
     // G-1: the program ends the beat (after a completed tick only); v1.1: also at the tick the director reaches DONE
     let done = w.dir.phase >= rush_core::rules::director::phase::DONE;
-    let hit = if next == 0 && (done || intent::beat_boundary(&w, &v, &g.mark())) { Some((g.beat.wrapping_sub(1), w.tick, w.dir.alive)) } else { None };
-    (tick_code::RAN, hit)
+    let hit = if next == 0 && (done || intent::beat_boundary(&w, &v, &g.mark())) { Some((g.beat.wrapping_sub(1), w.tick, w.dir.alive, done)) } else { None };
+    (tick_code::RAN, hit, false)
+}
+
+/// CP-07 (econ `FinalView::gated_lock`): on a GATED arena the Champion market is closed while the World is in RUSH or
+/// while the open beat has any reveal (reveals are public, and in COUNTDOWN they can open before the first RUSH beat).
+pub fn champion_locked(arena: &AccountInfo, w: &WorldAcc) -> bool {
+    read_gate(arena).is_some_and(|g| g.gate_mode == mode::GATED && (w.round_phase == rush_core::rules::phase::RUSH || g.reveal_mask != 0))
+}
+
+/// CP-07 (c) (econ `buy_drop`, arena build): on a GATED arena a purchase must be able to land: it enters the World two
+/// advances after it is bought (announced at the next one, cut at the one after), so it is refused once the match
+/// can have no more advance (`over` set: DONE or aborted). The end of the Final itself cannot be known at purchase
+/// time (it ends when one finalist is left), so a purchase in the Final's last two beats can still be lost:
+/// interface §13 / markets.md §10.3 (refund).
+pub fn require_drop_can_land(arena: &AccountInfo) -> Result<()> {
+    if let Some(g) = read_gate(arena) {
+        if g.gate_mode == mode::GATED {
+            require!(g.over == over::RUNNING, FallRushError::DropClosed);
+        }
+    }
+    Ok(())
+}
+
+/// Is `info` the EventLog of `arena` (program-owned, discriminator, `log.arena == arena`)? Only `init_arena` creates
+/// an EventLog, at the PDA `["ev", arena]`, and writes its arena there, so this is the one account that can pass.
+pub fn evlog_of(info: &AccountInfo, arena: &AccountInfo) -> bool {
+    sim::zero_copy_ref::<sim::EventLog>(info).is_some_and(|l| l.arena == arena.key())
+}
+
+/// Is `dqi` this arena's DropQueue for the arena's current match (program-owned, discriminator, arena and match)?
+/// Only the program can create an account it owns and the DropQueue is the PDA `[DROPQ_SEED, arena]`, so this is the
+/// one account that can pass.
+fn drop_queue_of(dqi: &AccountInfo, arena_info: &AccountInfo, arena: &Arena) -> bool {
+    sim::zero_copy_ref::<crate::econ::DropQueue>(dqi).is_some_and(|dq| dq.arena == arena_info.key() && dq.match_account == arena.match_account)
 }
 
 /// `sim::ingest_drops` with a cap: purchases `[queued, min(count, cut))` enter the World with the telegraph.
@@ -764,6 +872,8 @@ fn gated_running(arena: &AccountLoader<Arena>, slot: u8, input: &Pubkey) -> Resu
     let g = gate_req(&arena.to_account_info())?;
     let a = arena.load()?;
     require!(g.gate_mode == mode::GATED && a.status == arena_status::RUNNING, ArenaError::GateOff);
+    // v1.2 (P6): nothing to decide once the director reached DONE or a crank saw the Match Aborted
+    require!(g.over == over::RUNNING, ArenaError::MatchOver);
     require!((slot as usize) < N, FallRushError::InvalidSlot);
     keq!(a.inputs[slot as usize], *input, FallRushError::InvalidSlot);
     Ok((g, a.match_account))
@@ -832,11 +942,15 @@ pub fn reveal_intent(ctx: Context<crate::RevealIntent>, slot: u8, beat: u32, cod
 pub fn advance_beat<'info>(ctx: Context<'info, crate::AdvanceBeat<'info>>, beat: u32) -> Result<()> {
     let ainfo = ctx.accounts.arena.to_account_info();
     let rem = ctx.remaining_accounts;
-    require!(rem.len() >= MAP_SLOTS + N, FallRushError::InvalidSlot);
+    // v1.2 (P2): the arena's DropQueue PDA is required (whether or not it exists yet), so no caller can freeze drop_cut
+    // by leaving it out
+    require!(rem.len() >= MAP_SLOTS + N + 1, ArenaError::BadDropQueue);
+    keq!(rem[MAP_SLOTS + N].key(), crate::econ::pda(&[crate::econ::DROPQ_SEED, ainfo.key.as_ref()]).0, ArenaError::BadDropQueue);
     let g = gate_req(&ainfo)?;
     let (cur, auto, live, mark, elig, cut, tick, wbeat) = {
         let a = ctx.accounts.arena.load()?;
         require!(g.gate_mode == mode::GATED && a.status == arena_status::RUNNING, ArenaError::GateOff);
+        require!(g.over == over::RUNNING, ArenaError::MatchOver);
         require!(beat == g.beat, ArenaError::WrongBeat);
         let wa = ctx.accounts.world.load()?;
         keq!(wa.arena, ainfo.key(), FallRushError::BadArenaState);
@@ -894,15 +1008,18 @@ pub fn advance_beat<'info>(ctx: Context<'info, crate::AdvanceBeat<'info>>, beat:
         let mark = BeatMark::at(&w, &v);
         let elig = g.agent_mask & w.dir.alive;
         // G-5: the Chaos Drops this beat may take in
-        let mut cut = g.drop_cut;
-        if let Some(dqi) = rem.get(MAP_SLOTS + N) {
-            if let Some(dq) = sim::zero_copy_ref::<crate::econ::DropQueue>(dqi) {
-                if dq.arena == ainfo.key() && dq.match_account == a.match_account {
-                    cut = dq.count;
-                }
+        // (the PDA key was checked above; a DropQueue that does not exist yet or belongs to another match = no change)
+        // v1.2 CP-07: one-beat lag. The cut takes only what was announced at the previous advance; what is in the
+        // DropQueue now is announced (drop_next) and enters at the next beat's first tick, so every purchase is public
+        // for a whole beat before it can act
+        let (mut cut, mut next) = (g.drop_cut, g.drop_next);
+        if let Some(dq) = sim::zero_copy_ref::<crate::econ::DropQueue>(&rem[MAP_SLOTS + N]) {
+            if dq.arena == ainfo.key() && dq.match_account == a.match_account {
+                cut = next.min(dq.count);
+                next = dq.count;
             }
         }
-        (cur, auto, live, mark, elig, cut, w.tick, beat)
+        (cur, auto, live, mark, elig, (cut, next), w.tick, beat)
     };
     let now = Clock::get()?.slot;
     let g2 = with_gate_mut(&ainfo, |g| {
@@ -911,7 +1028,8 @@ pub fn advance_beat<'info>(ctx: Context<'info, crate::AdvanceBeat<'info>>, beat:
         g.live_mask = live;
         g.set_mark(&mark);
         g.elig_mask = elig;
-        g.drop_cut = cut;
+        g.drop_cut = cut.0;
+        g.drop_next = cut.1;
         g.gate_tick = tick;
         g.gate_reached = 0;
         g.beat = wbeat.wrapping_add(1);
@@ -921,6 +1039,6 @@ pub fn advance_beat<'info>(ctx: Context<'info, crate::AdvanceBeat<'info>>, beat:
         g.beat_deadline_slot = now.saturating_add(g.window_slots as u64);
         *g
     })?;
-    emit!(BeatAdvanced { arena: ainfo.key(), beat: wbeat, start_tick: tick, deadline_slot: g2.beat_deadline_slot, live_mask: live, auto_mask: auto, intents: cur, drop_cut: cut });
+    emit!(BeatAdvanced { arena: ainfo.key(), beat: wbeat, start_tick: tick, deadline_slot: g2.beat_deadline_slot, live_mask: live, auto_mask: auto, intents: cur, drop_cut: cut.0 });
     Ok(())
 }

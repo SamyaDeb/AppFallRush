@@ -1,0 +1,12 @@
+# P2 strict identity (E6) 2026-11-27T17:12:43Z: baseline 3638c6b vs HEAD @ f746af6 (git archive of both; feature off; one source path + one target dir; paths remapped; no masking)
+baseline = 3638c6b's programs/ + HEAD's crates/rush-core (7bafd2d: rush-core changed since 3638c6b)
+base-first f5bcfcc8e105b321046940bfba569fef7f97d599f90aea5107f0f0cd4a115bd7 1262144 B
+cur f5bcfcc8e105b321046940bfba569fef7f97d599f90aea5107f0f0cd4a115bd7 1262144 B
+mut 8eb3788574795bd49f3190d51db2f9852f9919a630c2a7da9db7b07775877436 1262144 B
+base f5bcfcc8e105b321046940bfba569fef7f97d599f90aea5107f0f0cd4a115bd7 1262144 B
+base-localnet 266d16f8c3eef2995424f15b36901503c4af80669c8f594df315d1df992bd3b9 1262144 B
+cur-localnet 266d16f8c3eef2995424f15b36901503c4af80669c8f594df315d1df992bd3b9 1262144 B
+RESULT reproducible: baseline built twice (before and after the others) is byte-identical
+RESULT live build: BYTE-IDENTICAL to the baseline
+RESULT localnet build: BYTE-IDENTICAL to the baseline's
+RESULT self-test: changed u32 constant (CRANK_MAX_WORK 6000 -> 6001) detected: 2 bytes differ

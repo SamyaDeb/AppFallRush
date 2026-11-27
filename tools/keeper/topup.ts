@@ -1,8 +1,8 @@
 // Seasons runway: tops up a DELEGATED account's lamports on the rollup from a Solana wallet, through MagicBlock's
 // Ephemeral SPL Token program (ix 20 "lamports delegated transfer"; hand-encoded copy of ephemeral-rollups-sdk 0.20.0
 // `lamportsDelegatedTransferIx`, so no new package). Used for the arena's DropQueue, which pays the fee-vault commits
-// (program op commit_econ a = 1): from the 26th commit of an account MagicBlock charges 1,000,000 lamports per
-// committed account per commit.
+// (program op commit_econ a = 1): from the 26th commit of an account MagicBlock charges COMMIT_FEE_LAMPORTS per
+// committed account per commit (numbers and their source: policy.ts, next to COMMIT_CAP).
 import { PublicKey, SystemProgram, TransactionInstruction } from "@solana/web3.js";
 import { randomBytes } from "node:crypto";
 import { DELEGATION } from "./econ.ts";

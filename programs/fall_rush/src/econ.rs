@@ -282,7 +282,7 @@ pub struct FinalView {
     /// The arena runs this match's Final.
     pub live: bool,
     /// The Final reached its RUSH tick (round phase ≥ RUSH).
-    pub rushed: bool,
+    pub rushed: bool, #[cfg(feature = "arena")] pub gated_lock: bool, // Arena CP-07: Champion locked on a GATED arena (gate::champion_locked)
 }
 
 /// Is the market open for a bet on `outcome` now? By program state only (Match + the arena's World), never the
@@ -297,7 +297,7 @@ pub fn bet_window(mk: &Market, m: &Match, f: FinalView, outcome: u8) -> Result<(
     require!(!over, FallRushError::MarketClosed);
     let st = if sealed { SLOT_ALIVE } else { m.slots[outcome as usize].state };
     match mk.kind {
-        mkind::CHAMPION => {
+        mkind::CHAMPION => { #[cfg(feature = "arena")] require!(!f.gated_lock, FallRushError::MarketClosed); // Arena CP-07
             // open from create_match; closes at the Final's RUSH tick (on-chain Final) or when round 4 starts
             // (hybrid: exactly as before; fullchain `start_sim`: closes when the arena's World is in round 4, so the
             // on-chain rounds 1–3 stay open)
@@ -729,7 +729,7 @@ pub mod op {
     pub const MINT_REWARDS: u8 = 11;
 }
 
-fn acc<'a, 'info>(accs: &'a [AccountInfo<'info>], i: usize) -> Result<&'a AccountInfo<'info>> {
+pub(crate) fn acc<'a, 'info>(accs: &'a [AccountInfo<'info>], i: usize) -> Result<&'a AccountInfo<'info>> {
     accs.get(i).ok_or(error!(FallRushError::InvalidSlot))
 }
 
@@ -747,7 +747,7 @@ fn session_at<'info>(accs: &'info [AccountInfo<'info>], i: usize) -> Result<Opti
 
 /// The `Match` on the heap (≈ 1.4 KB: sBPF frames are 4 KB), in its own frame.
 #[inline(never)]
-fn load_match<'info>(info: &'info AccountInfo<'info>) -> Result<Box<Account<'info, Match>>> {
+pub(crate) fn load_match<'info>(info: &'info AccountInfo<'info>) -> Result<Box<Account<'info, Match>>> {
     let m: Box<Account<Match>> = Box::new(Account::try_from(info)?);
     keq!(pda(&[MATCH_SEED, &m.match_id]).0, info.key(), FallRushError::Unauthorized);
     Ok(m)
@@ -935,7 +935,7 @@ fn op_place_bet<'info>(signer: &Signer<'info>, accs: &'info [AccountInfo<'info>]
     let w = wl.load()?;
     keq!(w.arena, arena_i.key(), FallRushError::BadArenaState);
     let live = ar.match_account == m.key() && ar.status == sim::arena_status::RUNNING && w.round == 4;
-    let f = FinalView { live, rushed: live && w.round_phase >= rush_core::rules::phase::RUSH };
+    let f = FinalView { live, rushed: live && w.round_phase >= rush_core::rules::phase::RUSH, #[cfg(feature = "arena")] gated_lock: crate::gate::champion_locked(arena_i, &w) };
     let outcome = a.min(255) as u8;
     bet_window(&mk, &m, f, outcome)?;
     let wallet = c.wallet;
@@ -964,7 +964,7 @@ fn op_buy_drop<'info>(signer: &Signer<'info>, accs: &'info [AccountInfo<'info>],
     let arena_i = acc(accs, 2)?;
     let al = AccountLoader::<sim::Arena>::try_from(arena_i)?;
     let ar = al.load()?;
-    require!(ar.status == sim::arena_status::RUNNING, FallRushError::DropClosed);
+    require!(ar.status == sim::arena_status::RUNNING, FallRushError::DropClosed); #[cfg(feature = "arena")] crate::gate::require_drop_can_land(arena_i)?; // Arena CP-07 (c)
     let wl = AccountLoader::<sim::WorldAcc>::try_from(acc(accs, 3)?)?;
     let w = wl.load()?;
     keq!(w.arena, arena_i.key(), FallRushError::BadArenaState);
@@ -1055,7 +1055,7 @@ fn write_receipt<'info>(accs: &'info [AccountInfo<'info>]) -> Result<()> {
     m.receipt.flags |= rflag::WRITTEN | rflag::MARKETS;
     if (m.champion_slot as usize) < 12 && ar.human_mask >> m.champion_slot & 1 == 0 {
         m.receipt.flags |= rflag::NO_CROWN;
-    }
+    } #[cfg(feature = "arena")] crate::vault::on_receipt(&mut m, arena_i); // Arena W3c: an agent champion's Crown is owed to the ArenaVault
     m.exit(&crate::ID)
 }
 
@@ -1076,7 +1076,7 @@ pub const ACTION_MAX_ITEMS: usize = 4;
 
 /// What `mint_rewards(what)` would still mint for this match (pre-checks, so the action never fails: a failed action
 /// could revert the undelegation it rides with).
-fn still_owed<'info>(part: &'info [AccountInfo<'info>], what: u8) -> bool {
+fn still_owed<'info>(part: &'info [AccountInfo<'info>], what: u8) -> bool { #[cfg(feature = "arena")] if what == crate::vault::VAULT_WHAT { return crate::vault::still_owed(part); }
     let Ok(m) = load_match(&part[0]) else { return false };
     let (f, h, minted) = (m.receipt.flags, m.receipt.human_mask, m.receipt.minted_mask);
     if f & rflag::WRITTEN == 0 || m.status != MatchStatus::Completed {
@@ -1116,7 +1116,7 @@ pub fn mint_rewards_action<'info>(accs: &'info [AccountInfo<'info>], whats: &[u8
 }
 
 #[inline(never)]
-fn mint_one<'info>(accs: &'info [AccountInfo<'info>], what: u8) -> Result<()> {
+fn mint_one<'info>(accs: &'info [AccountInfo<'info>], what: u8) -> Result<()> { #[cfg(feature = "arena")] if what == crate::vault::VAULT_WHAT { return crate::vault::mint_vault_crown(accs); }
     let mi = acc(accs, 0)?;
     let mut m = load_match(mi)?;
     let mk = mi.key();

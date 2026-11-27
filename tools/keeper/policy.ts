@@ -38,7 +38,16 @@ export function lowBalance(b: Balances, t = LOW_DEFAULTS) {
 }
 
 // ------------------------------------------------------------------ seasons (#2)
-/** MagicBlock: a delegated account without a fee payer stops committing after 10 commits. */
+/** MagicBlock commit economics: THE source of truth for the keeper and the Arena bridge (topup.ts refers here).
+ * Source: https://docs.magicblock.gg/pages/ephemeral-rollups-ers/introduction/fees-and-commit-economics.md
+ * (re-read 2026-11-27; the two numbers are two different paths, not a disagreement). Note: the Rust crate
+ * magicblock-delegation-program-api 3.1.0 (consts.rs) still says COMMIT_FEE_LAMPORTS 100,000 / SESSION_FEE 300,000;
+ * the docs say 10x that (1,000,000 / 3,000,000), which is what we budget for:
+ * - without a delegated fee payer: commits 1–10 accepted, commit 11 fails (0xA0000000) → COMMIT_CAP;
+ * - with a fee payer + `magic_fee_vault` (commit_econ a = 1): commits 1–25 no live fee, commit 26 on 1,000,000 lamports
+ *   per committed account → COMMIT_FEE_LAMPORTS (below), taken from the delegated fee payer (our DropQueue);
+ * - at undelegation, from the account's Solana deposit: 3,000,000 lamports per session + 1,000,000 per commit after the
+ *   first (a gated Match: ≤ 4 round commits + the finalize commit). */
 export const COMMIT_CAP = 10;
 /** delegation-metadata account (delegation program): last_update_nonce is the u64 at offset 8. */
 export function delegationNonce(data: Uint8Array | null | undefined): number | null {

@@ -1,8 +1,10 @@
 // Arena W3 R4: the gated driver on the local MagicBlock stack (A3 §7 "before devnet" step 3). Plays MATCHES full
 // gated 12-agent League matches on the Arena program (FR_PROGRAM=arena, the keeper's program switch):
 //   create_match + delegate_match (Solana) → open_lobby → request_deal (VRF) → set_gate → join_agent ×12 →
-//   start_sim → per beat: commit (6 per tx) → reveal (12 per tx) → advance_beat → cranks to the gate (ladder
-//   6000 → 4500 → 2250 → 1000) … → DONE → end_sim → finalize_match (the Match back on Solana).
+//   start_sim → per beat: commit → reveal → advance_beat → cranks to the gate (ladder 6000 → 4500 → 2250 → 1000) …
+//   → DONE → end_sim → finalize_match (the Match back on Solana).
+// Batching (interface v1.2 §5, the one rule): 5 commit_intent per tx with a separate fee payer (the keeper wallet;
+// seats hold no SOL), up to 12 reveal_intent per tx, advance_beat alone in its tx.
 // Intents: random from a seeded RNG (~20 % AUTO, the rest from the intent table, the round's mode learned from what the
 // program applies; some invalid → AUTO); one RUSH beat in eight a seat withholds its reveal (→ deadline → AUTO).
 // Records every gate's World from the chain as a W3PV1 dump (programs/target/w3-preview/<run>-m<i>.bin) for the
@@ -15,6 +17,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { NET, base, er, wallet, pb, pe, pda, sendBase, sendEr, ROOT, PROGRAM_ID, FR_PROGRAM, N, sleep, cu, EP } from "../keeper/lib.ts";
+import { setupEcon, writeReceipt, mintRewards, epda, MARKETS } from "../keeper/econ.ts";
 
 if (FR_PROGRAM !== "arena" || NET !== "local") throw new Error("run-gated: FR_PROGRAM=arena and P2_NET=local only (no devnet without Akash's OK)");
 const MATCHES = Number(process.env.MATCHES ?? 3);
@@ -117,7 +120,13 @@ async function crankToGate(prevBeat: number, st: CrankSt): Promise<"gate" | "stu
 // ------------------------------------------------------------------ setup once
 const arenaAcc: any = await pe.account.arena.fetch(arena);
 const maps: PublicKey[] = arenaAcc.maps;
-const tickMetas = [Wm(arena), Wm(world), Wm(evlog), null as any, ...maps.map(Ro), ...inputs.map(Ro)];
+// W3c (interface v1.2 §12, review M2/M3): the arena's econ accounts (DropQueue + 5 Markets) must exist for the gated
+// start and the receipt; idempotent (creates + delegates what is missing, funds the treasury)
+console.log("econ setup:", JSON.stringify(await setupEcon(ARENA)));
+const econMetas = [Ro(epda.drops(arena)), ...Array.from({ length: MARKETS }, (_, k) => Ro(epda.market(ARENA, k)))];
+const dq = PublicKey.findProgramAddressSync([Buffer.from("drops"), arena.toBuffer()], PROGRAM_ID)[0];
+// interface v1.2: World / EventLog / Match writable (P3), the DropQueue at index 21 (P1)
+const tickMetas = [Wm(arena), Wm(world), Wm(evlog), null as any, ...maps.map(Ro), ...inputs.map(Ro), Ro(dq)];
 const outDir = join(ROOT, "programs/target/w3-preview");
 const proofDir = join(ROOT, "docs/proof/a3/local");
 mkdirSync(outDir, { recursive: true });
@@ -149,10 +158,13 @@ for (let mi = 1; mi <= MATCHES; mi++) {
   await er1([ix("set_gate", [Sg(wallet.publicKey), Wm(arena)], Buffer.from([1]), u32(WINDOW_MS))], [], "set_gate");
   const seats = Array.from({ length: N }, () => Keypair.generate());
   for (let s = 0; s < N; s += 4) {
-    await er1(seats.slice(s, s + 4).map((k, j) => ix("join_agent", [Sg(wallet.publicKey), Wm(arena), Wm(inputs[s + j]), Ro(k.publicKey), Ro(PROGRAM_ID)], Buffer.from([s + j]), k.publicKey.toBuffer())), [], "join_agent");
+    // v1.2-W3c: join_agent(slot, wallet = the agent's claim key, callsign) + the lobby's Match (last); a claim key
+    // needs a callsign. Here throwaway claim keys (this local driver claims nothing) and callsigns agent-<slot>.
+    const cs = (j: number) => { const b = Buffer.alloc(32); b.write(`agent-${s + j}`); return b; };
+    await er1(seats.slice(s, s + 4).map((k, j) => ix("join_agent", [Sg(wallet.publicKey), Wm(arena), Wm(inputs[s + j]), Ro(k.publicKey), Ro(PROGRAM_ID), Wm(m)], Buffer.from([s + j]), Keypair.generate().publicKey.toBuffer(), cs(j))), [], "join_agent");
   }
   const mask = (1 << N) - 1;
-  await er1([await pe.methods.startSim().accountsPartial({ authority: wallet.publicKey, arena, world, matchAccount: m, lobbyMap: maps[4] }).instruction()], [], "start_sim", 1_400_000);
+  await er1([await pe.methods.startSim().accountsPartial({ authority: wallet.publicKey, arena, world, matchAccount: m, lobbyMap: maps[4] }).remainingAccounts(econMetas).instruction()], [], "start_sim", 1_400_000);
   // dump header + start World
   const dump: Buffer[] = [Buffer.from("W3PV1\0\0\0"), seed, Buffer.from([mask & 0xff, mask >> 8, 0, 0])];
   const wb = (b: Buffer) => { dump.push(u32(b.length), Buffer.from(b)); };
@@ -184,8 +196,8 @@ for (let mi = 1; mi <= MATCHES; mi++) {
         const c = sha(DOMAIN, arena.toBuffer(), m.toBuffer(), Buffer.from([s]), u32(b), Buffer.from([code, arg & 0xff]), salts[k]);
         return ix("commit_intent", [Sg(seats[s].publicKey), Wm(arena), Wm(inputs[s]), Ro(PROGRAM_ID)], Buffer.from([s]), u32(b), c);
       };
-      // interface §5 packs 6 commits per tx with the first seat as fee payer; here the keeper wallet pays (seat keys
-      // hold no SOL), one more signature: 5 per tx, no compute-budget instruction (7.5k CU each)
+      // interface v1.2 §5: 5 commits per tx with a separate fee payer (the keeper wallet; seat keys hold no SOL);
+      // no compute-budget instruction (7.5k CU each)
       for (let k = 0; k < slots.length; k += COMMITS_PER_TX) {
         const ks = [...Array(Math.min(COMMITS_PER_TX, slots.length - k)).keys()].map((j) => k + j);
         const rr = await sendEr(ks.map(commitIx), [wallet, ...ks.map((j) => seats[slots[j]])], "commit", 10);
@@ -203,7 +215,7 @@ for (let mi = 1; mi <= MATCHES; mi++) {
         while ((await er.getSlot("processed")) < dl) await sleep(50);
       }
     }
-    await er1([ix("advance_beat", [Sg(wallet.publicKey), Wm(arena), Ro(world), ...maps.map(Ro), ...inputs.map(Ro)], u32(b))], [], "advance_beat", 400_000);
+    await er1([ix("advance_beat", [Sg(wallet.publicKey), Wm(arena), Ro(world), ...maps.map(Ro), ...inputs.map(Ro), Ro(dq)], u32(b))], [], "advance_beat", 400_000); // v1.2 P2: DropQueue PDA required
     r.advanceTx++;
     ({ a } = await accs());
     const applied = a.subarray(G_INTENTS, G_INTENTS + 24);
@@ -236,7 +248,12 @@ for (let mi = 1; mi <= MATCHES; mi++) {
   if (outcome === "done") {
     await er1([ix("end_sim", [Sg(wallet.publicKey), Wm(arena), Ro(world)])], [], "end_sim");
     await sleep(1000);
-    const fin = await sendEr([await pe.methods.finalizeMatch().accountsPartial({ authority: wallet.publicKey, matchAccount: m }).instruction()], [wallet], "finalize_match", 10);
+    // W3c (review M3): a Completed gated match finalizes only with its receipt (markets of this match: none opened
+    // here, so nothing to settle); the receipt owes the agent champion's Crown to the vault, which the finalize's
+    // Magic Action mints (item 13), with the keeper's mint_rewards retry (what = 13) as the fallback
+    const rcpt = await writeReceipt(ARENA, m, maps);
+    if (rcpt.err) throw new Error(`write_receipt: ${rcpt.err} (a Completed gated match cannot finalize without it)`);
+    const fin = await sendEr([await pe.methods.finalizeMatchAction().accountsPartial({ authority: wallet.publicKey, matchAccount: m }).instruction()], [wallet], "finalize_match_action", 10);
     const tf = Date.now();
     for (; !fin.err && Date.now() - tf < 60_000;) {
       const i = await base.getAccountInfo(m).catch(() => null);
@@ -244,6 +261,7 @@ for (let mi = 1; mi <= MATCHES; mi++) {
       await sleep(1000);
     }
     if (fin.err) onSolana = { err: fin.err };
+    else if (onSolana) onSolana.rewards = await mintRewards(m);
   }
   // CU of a sample of landed cranks
   const cus: number[] = [];

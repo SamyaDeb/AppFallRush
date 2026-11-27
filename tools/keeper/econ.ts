@@ -5,7 +5,7 @@
 import { PublicKey, Keypair, SystemProgram, TransactionInstruction } from "@solana/web3.js";
 import type { AccountMeta } from "@solana/web3.js";
 import { readFileSync } from "node:fs";
-import { NET, EP, base, er, wallet, pb, pe, pda, PROGRAM_ID, sendBase, sendEr, sleep, cu, BN, log } from "./lib.ts";
+import { NET, EP, base, er, wallet, pb, pe, pda, PROGRAM_ID, sendBase, sendEr, sleep, cu, BN, log, FR_PROGRAM } from "./lib.ts";
 
 export const OP = { INIT_CHIPS: 1, FAUCET: 2, CASHOUT: 3, MINT_CASHOUT: 4, INIT_ECON: 5, OPEN_MARKETS: 6, PLACE_BET: 7, SETTLE: 8, BUY_DROP: 9, WRITE_RECEIPT: 10, MINT_REWARDS: 11 };
 export const MARKETS = 5;
@@ -210,7 +210,14 @@ export async function requestCapsules(matchPda: PublicKey) {
 }
 export async function matchReceipt(conn: typeof base, matchPda: PublicKey) {
   const i = await conn.getAccountInfo(matchPda).catch(() => null);
-  return i ? { owner: i.owner, ...decodeReceipt(i.data as Buffer), status: i.data[26], champion: i.data[294] } : null;
+  return i ? { owner: i.owner, ...decodeReceipt(i.data as Buffer), status: i.data[26], champion: i.data[294], ...(FR_PROGRAM === "arena" ? { raw: i.data as Buffer } : {}) } : null;
+}
+/** Arena W3c (program-gated.md v1.2 §12): when the receipt extension's xflags has VAULT (1) and not CLAIMED, the
+ * Crown is owed to the ArenaVault PDA ["vault", arena] (arena at extension [4..36]) as mint_rewards what = 13. */
+export function arenaVaultOwed(d: Buffer): PublicKey | null {
+  const x = 295 + 801;
+  if (d.length < x + 36 || (d[x + 2] & 1) === 0) return null;
+  return PublicKey.findProgramAddressSync([Buffer.from("vault"), d.subarray(x + 4, x + 36)], PROGRAM_ID)[0];
 }
 /** The follow-up call on Solana after the receipt commit: Crown (what 0) + one capsule per human (1 + slot).
  * Idempotent on-chain; retried until every owed asset exists. FAIL_FIRST=1 sends the first attempt with a wrong
@@ -222,7 +229,9 @@ export async function mintRewards(matchPda: PublicKey, logFile?: string): Promis
     const rc = await matchReceipt(base, matchPda);
     if (!rc || !rc.owner.equals(PROGRAM_ID)) { await sleep(2000); continue; }
     const owed: { what: number; asset: PublicKey; owner: PublicKey }[] = [];
-    if ((rc.flags & (4 | 16)) === 0 && rc.champion < 12) owed.push({ what: 0, asset: epda.crown(matchPda), owner: rc.wallets[rc.champion] });
+    const vaultOwner = FR_PROGRAM === "arena" ? arenaVaultOwed(rc.raw) : null; // Arena W3c (live keeper: always null)
+    if (vaultOwner) { if ((rc.flags & 4) === 0) owed.push({ what: 13, asset: epda.crown(matchPda), owner: vaultOwner }); } // the agent's Crown goes to the vault, never to the claim key (what 0)
+    else if ((rc.flags & (4 | 16)) === 0 && rc.champion < 12) owed.push({ what: 0, asset: epda.crown(matchPda), owner: rc.wallets[rc.champion] });
     if (rc.flags & 2) for (let s = 0; s < 12; s++) if ((rc.humanMask >> s) & 1 && !((rc.mintedMask >> s) & 1)) owed.push({ what: 1 + s, asset: epda.capsule(matchPda, s), owner: rc.wallets[s] });
     if (!owed.length) break;
     for (const o of owed) {
@@ -232,7 +241,7 @@ export async function mintRewards(matchPda: PublicKey, logFile?: string): Promis
       const accs = [w_(matchPda), w_(o.asset), r_(owner), w_(epda.treasury()), r_(epda.assets()), r_(CORE), r_(SystemProgram.programId)];
       try {
         const sig = await sendBase([cu(300_000), await econIx(wallet.publicKey, OP.MINT_REWARDS, o.what, 0, accs, false)], [wallet], `mint_rewards ${o.what}`);
-        minted[o.what === 0 ? "crown" : `capsule${o.what - 1}`] = sig;
+        minted[o.what === 0 || o.what === 13 ? "crown" : `capsule${o.what - 1}`] = sig;
         if (logFile) log(logFile, { act: "mint_rewards", what: o.what, asset: o.asset.toBase58(), owner: o.owner.toBase58(), sig });
       } catch (e: any) {
         failures.push(`${o.what}: ${String(e?.message ?? e).slice(0, 160)}`);
