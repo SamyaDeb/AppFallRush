@@ -1,0 +1,39 @@
+{
+ "matches": 1,
+ "finished": 1,
+ "p0Total": 0,
+ "wallS": 681.914,
+ "bridgeStarts": 1,
+ "bridgeKills": [
+  {
+   "at": 681216,
+   "signal": "SIGTERM",
+   "why": "end of run"
+  }
+ ],
+ "gatewayStarts": 1,
+ "perMatch": [
+  {
+   "match": 1,
+   "arena": 5,
+   "outcome": "finished",
+   "chain": "completed",
+   "champion": 11,
+   "beats": 183,
+   "decisionBeats": 150,
+   "equal": "183/183",
+   "missingChain": 0,
+   "notVerified": 0,
+   "p0": 0,
+   "wallS": 679.238,
+   "beatMsP50": 3161,
+   "beatMsP95": 8729,
+   "nonAuto": 902,
+   "refused": 0,
+   "drop": true,
+   "bet": true,
+   "kill": null,
+   "crankCuMax": 91113
+  }
+ ]
+}

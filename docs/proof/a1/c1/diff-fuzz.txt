@@ -1,0 +1,7 @@
+BlockPartyDash: hazard_at 1000002 probes (19593 hit) in path-check runs, ball_near 1000000 (16848 near), best_route 1000000 (502979 picked a route); batches 2000
+GooTower: hazard_at 1000080 probes (25249 hit) in path-check runs, ball_near 1000000 (11272 near), best_route 1000000 (700382 picked a route); batches 2000
+StarScramble: hazard_at 1000044 probes (48994 hit) in path-check runs, ball_near 1000000 (0 near), best_route 1000000 (0 picked a route); batches 2000
+CrumbleShelf: hazard_at 1000079 probes (0 hit) in path-check runs, ball_near 1000000 (0 near), best_route 1000000 (0 picked a route); batches 2000
+Lobby: hazard_at 1000000 probes (0 hit) in path-check runs, ball_near 1000000 (0 near), best_route 1000000 (0 picked a route); batches 2000
+Sandbox: hazard_at 1000031 probes (43248 hit) in path-check runs, ball_near 1000000 (19429 near), best_route 1000000 (0 picked a route); batches 2000
+fuzz: 0 differences

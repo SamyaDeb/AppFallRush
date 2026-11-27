@@ -40,6 +40,14 @@
   no transaction can finish (rush-core bot route planning off the work meter): request to core,
   `docs/proof/a3/stall-core-request.md`. Proof: A3 §8.
 
+## Critical-path session (items 1–8), lead: CP session · updated 2026-11-27 night
+- Plan `docs/arena/prompts/CP-PLAN.md`; decisions `docs/arena/decisions/CP-DECISIONS.md` (CP-01…05 decided); branch `arena-cp`.
+- Merged into `arena-cp`: gateway (G1–G7, C2, bridge-api v1.2, 63/63), bridge W4 (bridge-api v1.2, 42/42; contract
+  10/12 over the emulator, 2 preview tests → R5). Interface drafts: program-gated.md v1.2 DRAFT, bridge-api.md v1.2.
+- C1: bounded with identical results (≤ 0.5M CU per slice on the stall Worlds + adversarial fixtures); merging after
+  two low-severity guards. Program P1–P8 / E1–E8 / W3c: in progress.
+- Waiting on Akash: claim-key model (CP-02), custodial-seat disclosure (CP-03).
+
 ## Next
 - **W3 Phase 1 gate: passed** (Akash, 27 Nov) with W2 pin seed 1 + random seed 7 open on the core fix (option 1
   approved, core owns it); W3 re-runs both when it lands.
@@ -98,3 +106,38 @@
 
 ## Fallbacks triggered (doc 14 §4)
 - none
+
+## W2 gateway (branch `arena-w2`, worktree `../fall-rush-arena-w2`)
+- **2026-11-25 W2-0 frozen:** `services/arena-gateway` (own Cargo workspace, rush-core by path): StateView schema,
+  frame stream, internal API, `ChainBridge` + `MockChain` built to `program-gated.md` v1. Proof: `docs/proof/A2-gateway.md`.
+- **2026-11-25 rebased onto `arena` `f2b9f68`** (W1 D-A1-1…4); seed pins re-taken from `rush-sim split-check`
+  (proof §5). **D-A1-1 done in the gateway:** all-agent roster default, seat fill policy `ARENA_SEAT_FILL=house`
+  (flag), `ARENA_MIN_AGENTS` ≥ 4. Driver robust to either W3 fix of the two notes. 21 tests green, clippy clean.
+- **2026-11-25 W2a done:** HTTP server (axum), Final-only world with house seats via the internal API, beat driver
+  (10 s deadline, missing = AUTO), chain-exact preview, WebSocket frames with resume by beat, `/replay` (re-run =
+  every streamed frame byte for byte), `/healthz`, `/metrics`. 23 tests green. Research on Byte, agent API shape,
+  hosting and latency in proof §6–7.
+- **2026-11-25 W2b done:** all 4 rounds + all-agent League through the server (182 beats verified), mode facts,
+  saved state + restart (resumes to the same hashes, recovers a beat the log lacked), Chaos Drops in the preview
+  (G-5), load test (8 matches × 25 spectators: 17 µs/tick preview + ≈ 7 µs per spectator-tick, 58 MB RSS; bandwidth
+  binds before CPU). 26 tests green.
+- **2026-11-25 W2c done:** Byte contract (`/v1/start` lobby / join / caster, `/v1/act`, `/v1/state`), caster seat
+  (highlights, focus, sealed predictions, scoring), spec generator + committed spec documents (not uploaded), a
+  recorded-mock Byte driving a full match through our spec, call pacing (out players 126–184 calls, caster 330;
+  finalist ≈ 280 est.), every unknown Byte answer behind an `ARENA_BYTE_*` switch. 31 tests green.
+- **2026-11-25 W2d done:** bridge job contract `schema/bridge-api.md` v1, `HttpBridge` client (idempotency keys,
+  retries), reference bridge over the mock chain, pushed chain events → "✓ on Solana" ticker and run finish, a
+  contract suite W4 can run against its bridge. W5 hooks checked (proof §12). 35 tests green.
+- **Next:** per-IP rate limits, remaining round facts (routes,
+  gaps, your_lid), a paced soak with the real bridge.
+- **2026-11-26 rebased onto `arena` `3638c6b`** (Fall Rush sync 1; rush-core unchanged, no pin moved; full suite
+  green). **World read by 150 ms polling** (rollup RPC `getMultipleAccounts` with `ARENA_ER_RPC_URL`, else the
+  bridge's `/world`), never the subscription (doc 17 §8); `bridge-api.md` v1.1. 39 tests green.
+- **2026-11-27 program-gated.md v1.1 adopted** (W3 `998bf93`): fresh `elig_mask` + beat ends at DONE are the
+  default in the preview and the mock; §8 events decoded (IDL-checked; raw `ProgramData` logs accepted); pins
+  unchanged (W3: pins 2–4 and the mixed pin equal on chain; seed 1 waits on the core stall fix). 42 tests green.
+- **2026-11-26 decisions Q1–Q8 approved as recommended** (`docs/arena/decisions/W2-DECISIONS.md`).
+- **Waiting:** core's result-identical fix for the > 1.4M-CU tick (seed 1 on chain), W3, W4 (bridge passing `tests/bridge_contract.rs`), Byte's answers (Akash sends the [ASK BYTE] list + the 800-call request), the hosting go-ahead (provider + region).
+- **Notes for W3** (internal-api.md §4): `elig_mask` one beat stale; gated beats step after DONE. Either fix is fine
+  for the gateway.
+- **Decisions:** `docs/arena/decisions/W2-DECISIONS.md` (W2-D-01…38).

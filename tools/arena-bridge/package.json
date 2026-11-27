@@ -1,0 +1,21 @@
+{
+  "name": "arena-bridge",
+  "private": true,
+  "type": "module",
+  "description": "Fall Rush Arena W4 chain bridge: gateway jobs (schema/bridge-api.md) -> fall_rush_arena transactions",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "start": "node src/main.ts",
+    "emu": "node src/main.ts --emulator",
+    "test": "node --test --test-concurrency=1 test/*.test.ts",
+    "typecheck": "tsc --noEmit -p ."
+  },
+  "dependencies": {
+    "@solana/web3.js": "1.99.0",
+    "bs58": "4.0.1"
+  },
+  "devDependencies": {
+    "@types/node": "24.10.1",
+    "typescript": "5.9.3"
+  }
+}

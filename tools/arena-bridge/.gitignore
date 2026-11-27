@@ -1,0 +1,7 @@
+node_modules/
+# the bridge's durable state (WAL, outbox) and any local env: never committed
+data/
+*.wal.jsonl
+.env
+.env.*
+*.keypair.json

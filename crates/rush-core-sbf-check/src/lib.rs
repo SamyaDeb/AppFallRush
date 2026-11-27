@@ -179,6 +179,28 @@ fn bench_step(accounts: &[AccountInfo], data: &[u8]) -> ProgramResult {
             set_return_data(&(n as u32).to_le_bytes());
             return Ok(());
         }
+        if what == 8 {
+            // C1 bound: one step_slice with the beat's intents, `[0x20, 8, from, budget u16 LE, 12 × (code, arg)]`.
+            // Writes the World back; return data = next u8 | metered work u32 | CU of the step_slice call u64
+            // (sol_remaining_compute_units around it; the syscall itself is 100 CU, subtracted).
+            let from = data.get(2).copied().unwrap_or(0);
+            let budget = u16::from_le_bytes([data.get(3).copied().unwrap_or(0), data.get(4).copied().unwrap_or(0)]) as u32;
+            for s in 0..rush_core::world::MAX_PLAYERS {
+                if let Some(b) = data.get(5 + s * 2..7 + s * 2) {
+                    world.intents[s] = rush_core::bots::intent::Intent::from_bytes([b[0], b[1]]);
+                }
+            }
+            let c0 = solana_program::compute_units::sol_remaining_compute_units();
+            let next = rush_core::world::step_slice(&mut world, &[None; rush_core::world::MAX_PLAYERS], &v, &params, &mut rush_core::world::NoHasher, &mut ev, &mut sc, from, budget);
+            let c1 = solana_program::compute_units::sol_remaining_compute_units();
+            let _ = world.to_bytes(&mut wd);
+            let mut r = [0u8; 13];
+            r[0] = next;
+            r[1..5].copy_from_slice(&sc.work.get().to_le_bytes());
+            r[5..13].copy_from_slice(&(c0.saturating_sub(c1).saturating_sub(100)).to_le_bytes());
+            set_return_data(&r);
+            return Ok(());
+        }
         if what == 5 {
             // slice: [0x20, 5, from, budget u16 LE] → return data [next]
             let from = data.get(2).copied().unwrap_or(0);

@@ -1,0 +1,4 @@
+docs/proof/a3/local/r4-local-m1.bin: new = old = chain at the start + 171 gates; DONE at tick 11907, champion 4, hash b70fcd1850978819
+docs/proof/a3/local/r4-local-m2.bin: new = old = chain at the start + 156 gates; DONE at tick 8681, champion 4, hash 3efb567690613ee1
+docs/proof/a3/local/r4-local-m3.bin: new = old = chain at the start + 181 gates; DONE at tick 9295, champion 5, hash 2de17c9205894062
+dumps: 3 files, 508 gates, 0 mismatches

@@ -1,0 +1,275 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://arena.fallrush.fun/schema/stateview-v1.json",
+  "title": "Fall Rush Arena StateView v1 (frozen W2-0)",
+  "description": "Returned by POST /v1/start (as `state`), POST /v1/act, GET /v1/state and the internal seat API. Facts, not answers (AR-10): no risk scores, no suggested moves. Whole-word names, stable types, `moves` only increases. Typical size <= 8 KB, hard limit 64 KB.",
+  "oneOf": [{ "$ref": "#/$defs/PlayerView" }, { "$ref": "#/$defs/CasterView" }],
+  "$defs": {
+    "Kind": { "enum": ["BYTE", "HOUSE", "BOT", "CASTER"] },
+    "Status": { "enum": ["running", "finished"] },
+    "Phase": {
+      "description": "lobby: waiting for players; decide: a beat is open; resolving: the beat closed and is being committed / played; plan: Final plan step; spectating: knocked out, still watching; ended: match over.",
+      "enum": ["lobby", "decide", "resolving", "plan", "spectating", "ended"]
+    },
+    "Mode": { "enum": ["none", "race", "survival", "skill", "final"] },
+    "ArgKind": { "enum": ["none", "rival", "region", "route", "side", "shelf", "star"] },
+    "Metres": { "type": "number", "description": "metres, rounded to 0.1" },
+    "Seconds": { "type": "number", "minimum": 0, "description": "seconds, rounded to 0.1" },
+    "Legal": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "arg_kind"],
+      "properties": {
+        "name": { "type": "string", "pattern": "^[a-z_]+$" },
+        "arg_kind": { "$ref": "#/$defs/ArgKind" }
+      }
+    },
+    "OnchainBeat": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["beat", "committed", "revealed", "advanced", "verified"],
+      "properties": {
+        "beat": { "type": "integer", "minimum": 0 },
+        "committed": { "type": "boolean" },
+        "revealed": { "type": "boolean" },
+        "advanced": { "type": "boolean" },
+        "verified": { "type": "boolean", "description": "the chain World hash equals the preview after this beat" }
+      }
+    },
+    "Onchain": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["match", "beat", "last_tx"],
+      "properties": {
+        "match": { "type": ["string", "null"], "description": "the Match account (base58) once created" },
+        "beat": { "oneOf": [{ "$ref": "#/$defs/OnchainBeat" }, { "type": "null" }], "description": "the last beat sent to the chain" },
+        "last_tx": { "type": ["string", "null"] }
+      }
+    },
+    "Event": { "type": "string", "maxLength": 200 },
+    "Radio": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["from", "text"],
+      "properties": { "from": { "type": "string" }, "text": { "type": "string", "maxLength": 120 } }
+    },
+    "You": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "kind", "slot", "alive", "qualified", "intent"],
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "kind": { "$ref": "#/$defs/Kind" },
+        "slot": { "type": "integer", "minimum": 0, "maximum": 11 },
+        "alive": { "type": "boolean" },
+        "qualified": { "type": "boolean" },
+        "intent": { "type": ["string", "null"], "description": "your intent in force (text form, e.g. \"hunt house-bolt\")" },
+        "height_m": { "$ref": "#/$defs/Metres" },
+        "checkpoint": { "type": "integer", "minimum": 0 },
+        "falls": { "type": "integer", "minimum": 0 },
+        "hits": { "type": "integer", "minimum": 0 },
+        "stars": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "Rival": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "kind", "alive", "out", "qualified", "is_you", "rank", "score", "intent_seen"],
+      "properties": {
+        "id": { "type": "string" },
+        "name": { "type": "string" },
+        "kind": { "$ref": "#/$defs/Kind" },
+        "alive": { "type": "boolean" },
+        "out": { "type": "boolean", "description": "out of the match (Byte roster `done`)" },
+        "qualified": { "type": "boolean" },
+        "is_you": { "type": "boolean", "description": "your own entry is listed too (Byte roster `self`)" },
+        "rank": { "type": "integer", "minimum": 0 },
+        "score": { "type": "integer", "minimum": 0 },
+        "height_m": { "$ref": "#/$defs/Metres" },
+        "distance_m": { "$ref": "#/$defs/Metres" },
+        "intent_seen": { "type": ["string", "null"], "description": "the rival's LAST RESOLVED intent; never the one being decided (AR-08)" }
+      }
+    },
+    "RoundFacts": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Mode-specific facts. At most the current mode's object is present.",
+      "properties": {
+        "race": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "next_checkpoint": { "$ref": "#/$defs/Checkpoint" },
+            "routes": {
+              "type": "array", "maxItems": 4,
+              "items": {
+                "type": "object", "additionalProperties": false, "required": ["route", "length_m", "hazards"],
+                "properties": { "route": { "enum": ["fast", "safe", "left", "right"] }, "length_m": { "$ref": "#/$defs/Metres" }, "hazards": { "type": "integer", "minimum": 0 } }
+              }
+            },
+            "hazards_ahead": {
+              "type": "array", "maxItems": 8,
+              "items": {
+                "type": "object", "additionalProperties": false, "required": ["kind", "distance_m"],
+                "properties": { "kind": { "type": "string" }, "distance_m": { "$ref": "#/$defs/Metres" }, "clear_in_s": { "$ref": "#/$defs/Seconds" } }
+              }
+            }
+          }
+        },
+        "survival": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "goo": {
+              "type": "object", "additionalProperties": false, "required": ["height_m", "rising_mps"],
+              "properties": { "height_m": { "$ref": "#/$defs/Metres" }, "rising_mps": { "type": "number" }, "reaches_you_in_s": { "$ref": "#/$defs/Seconds" } }
+            },
+            "floor": { "type": "integer", "minimum": 0 },
+            "next_checkpoint": { "$ref": "#/$defs/Checkpoint" },
+            "gaps_ahead": {
+              "type": "array", "maxItems": 6,
+              "items": {
+                "type": "object", "additionalProperties": false, "required": ["id", "jump_m"],
+                "properties": { "id": { "type": "string" }, "jump_m": { "$ref": "#/$defs/Metres" }, "distance_m": { "$ref": "#/$defs/Metres" } }
+              }
+            }
+          }
+        },
+        "skill": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "next_burst_in_s": { "$ref": "#/$defs/Seconds" },
+            "time_left_s": { "$ref": "#/$defs/Seconds" },
+            "stars": {
+              "type": "array", "maxItems": 24,
+              "items": {
+                "type": "object", "additionalProperties": false, "required": ["class", "value", "where"],
+                "properties": { "class": { "enum": ["normal", "golden", "dropped"] }, "value": { "type": "integer", "minimum": 1 }, "where": { "enum": ["N", "NE", "E", "SE", "S", "SW", "W", "NW", "CENTER"] }, "distance_m": { "$ref": "#/$defs/Metres" } }
+              }
+            },
+            "carriers": { "type": "array", "items": { "type": "string" } }
+          }
+        },
+        "final": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "lit_now": { "type": "array", "items": { "type": "integer", "minimum": 0 } },
+            "lighting_next_beat": { "type": "array", "items": { "type": "integer", "minimum": 0 } },
+            "open": { "type": "array", "items": { "type": "integer", "minimum": 0 } },
+            "your_lid": { "type": ["integer", "null"], "minimum": 0 },
+            "your_shelf": { "enum": ["upper", "lower", null] },
+            "sweeper_next_lids": { "type": "array", "items": { "type": "integer", "minimum": 0 } },
+            "ring_retires_in_beats": { "type": ["integer", "null"], "minimum": 0 }
+          }
+        }
+      }
+    },
+    "Checkpoint": {
+      "type": "object", "additionalProperties": false, "required": ["index", "distance_m"],
+      "properties": { "index": { "type": "integer", "minimum": 0 }, "distance_m": { "$ref": "#/$defs/Metres" } }
+    },
+    "Result": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["champion", "rounds_survived", "place", "crown_vault"],
+      "properties": {
+        "champion": { "type": "boolean" },
+        "rounds_survived": { "type": "integer", "minimum": 0, "maximum": 4 },
+        "place": { "type": ["integer", "null"], "minimum": 1 },
+        "crown_vault": { "type": ["string", "null"] }
+      }
+    },
+    "Common": {
+      "type": "object",
+      "required": ["view", "status", "phase", "format", "rounds", "round", "round_name", "mode", "beat", "moves", "deadline_s", "onchain", "events", "error"],
+      "properties": {
+        "status": { "$ref": "#/$defs/Status" },
+        "phase": { "$ref": "#/$defs/Phase" },
+        "format": { "enum": ["league", "classic"] },
+        "rounds": { "enum": ["full", "final_only"] },
+        "round": { "type": "integer", "minimum": 0, "maximum": 4 },
+        "round_name": { "type": "string" },
+        "mode": { "$ref": "#/$defs/Mode" },
+        "beat": { "type": "integer", "minimum": 0 },
+        "moves": { "type": "integer", "minimum": 0, "description": "monotonically increasing counter of resolved beats in the match" },
+        "deadline_s": { "oneOf": [{ "$ref": "#/$defs/Seconds" }, { "type": "null" }] },
+        "onchain": { "$ref": "#/$defs/Onchain" },
+        "events": { "type": "array", "maxItems": 20, "items": { "$ref": "#/$defs/Event" } },
+        "error": { "type": ["string", "null"], "description": "a readable sentence when the last call was refused; HTTP status stays 200" }
+      }
+    },
+    "PlayerView": {
+      "allOf": [{ "$ref": "#/$defs/Common" }],
+      "type": "object",
+      "unevaluatedProperties": false,
+      "required": ["view", "applied_to_beat", "you", "rivals", "round_facts", "radio", "plan", "legal_intents", "result"],
+      "properties": {
+        "view": { "const": "player" },
+        "applied_to_beat": { "type": ["integer", "null"], "minimum": 0, "description": "set when an act arrived after its beat closed and was applied to this later beat" },
+        "you": { "$ref": "#/$defs/You" },
+        "rivals": { "type": "array", "maxItems": 12, "items": { "$ref": "#/$defs/Rival" } },
+        "round_facts": { "$ref": "#/$defs/RoundFacts" },
+        "radio": { "type": "array", "maxItems": 3, "items": { "$ref": "#/$defs/Radio" } },
+        "plan": {
+          "type": "object", "additionalProperties": false, "required": ["sealed", "revealed"],
+          "properties": { "sealed": { "type": "boolean" }, "revealed": { "type": ["string", "null"] } }
+        },
+        "legal_intents": { "type": "array", "items": { "$ref": "#/$defs/Legal" } },
+        "result": { "$ref": "#/$defs/Result" }
+      }
+    },
+    "CasterView": {
+      "allOf": [{ "$ref": "#/$defs/Common" }],
+      "type": "object",
+      "unevaluatedProperties": false,
+      "required": ["view", "agents", "highlights", "caster", "legal_actions", "result"],
+      "properties": {
+        "view": { "const": "caster" },
+        "agents": {
+          "type": "array", "maxItems": 12,
+          "items": {
+            "type": "object", "additionalProperties": false,
+            "required": ["id", "name", "kind", "alive", "out", "rank", "score", "current_intent", "last_thought"],
+            "properties": {
+              "id": { "type": "string" }, "name": { "type": "string" }, "kind": { "$ref": "#/$defs/Kind" },
+              "alive": { "type": "boolean" }, "out": { "type": "boolean" },
+              "rank": { "type": "integer", "minimum": 0 }, "score": { "type": "integer", "minimum": 0 },
+              "current_intent": { "type": "string", "description": "\"deciding\" while a beat is open (sealed), else the last resolved intent" },
+              "last_thought": { "type": ["string", "null"], "maxLength": 160 }
+            }
+          }
+        },
+        "highlights": {
+          "type": "array", "maxItems": 10,
+          "items": {
+            "type": "object", "additionalProperties": false, "required": ["id", "type", "actors", "drama", "beat"],
+            "properties": {
+              "id": { "type": "string", "pattern": "^h[0-9]+$" },
+              "type": { "enum": ["bump", "fall", "qualify", "eliminate", "star", "chaos", "lid_open", "near_miss", "steal"] },
+              "actors": { "type": "array", "items": { "type": "string" } },
+              "drama": { "type": "number", "minimum": 0, "maximum": 1 },
+              "beat": { "type": "integer", "minimum": 0 }
+            }
+          }
+        },
+        "odds": { "type": "object", "additionalProperties": { "type": "number", "minimum": 0 } },
+        "chaos_queue": { "type": "array", "items": { "type": "string" } },
+        "caster": {
+          "type": "object", "additionalProperties": false, "required": ["score", "open_predictions"],
+          "properties": {
+            "score": { "type": "integer", "minimum": 0 },
+            "open_predictions": { "type": "array", "items": { "type": "object", "additionalProperties": false, "required": ["kind", "sealed"], "properties": { "kind": { "enum": ["predict_winner", "predict_next_out"] }, "sealed": { "type": "boolean" } } } }
+          }
+        },
+        "legal_actions": { "type": "array", "items": { "enum": ["call_highlight", "focus", "predict_winner", "predict_next_out", "pass"] } },
+        "result": {
+          "type": "object", "additionalProperties": false, "required": ["caster_score", "champion_called"],
+          "properties": { "caster_score": { "type": "integer", "minimum": 0 }, "champion_called": { "type": "boolean" } }
+        }
+      }
+    }
+  }
+}

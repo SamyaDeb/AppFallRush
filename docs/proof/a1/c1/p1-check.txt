@@ -1,0 +1,40 @@
+scripts/p1-check.sh at 410e506 (rush-core / rush-sim / rush-core-ffi / rush-core-wasm clean; only scripts/a1-sbf.sh modified)
+== cargo test (rush-core, sim, ffi, wasm host)
+test result: ok. 88 passed; 0 failed; 2 ignored; 0 measured; 0 filtered out; finished in 1.02s
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.34s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+== clippy -D warnings
+== float scan (tests/float_oracles.rs::no_floats_in_src) — run above; grep as a second guard
+== vectors (native, debug build: overflow checks on)
+fx_v1     10000 cases native a037603d70eeae9e file a037603d70eeae9e OK
+collide_v1   4000 cases native 2f93c5152ba1c6b8 file 2f93c5152ba1c6b8 OK
+motor_v1   2000 cases native 26021579e7b65c52 file 26021579e7b65c52 OK
+hazard_v2   6000 cases native 2faf4f08b08867f2 file 2faf4f08b08867f2 OK
+world_v1     64 cases native 8645acb10aa14091 file 8645acb10aa14091 OK
+drops_v1     48 cases native 213041e7246aefa3 file 213041e7246aefa3 OK
+intents_race_v1      8 cases native 3cf2e817f77975a0 file 3cf2e817f77975a0 OK
+intents_survival_v1      8 cases native c6b202b5b53da0da file c6b202b5b53da0da OK
+intents_skill_v1      8 cases native 4954ca75995f2c80 file 4954ca75995f2c80 OK
+intents_final_v1      8 cases native 4997a42b3a8883fc file 4997a42b3a8883fc OK
+== wasm32-unknown-unknown build + Node parity
+rc_version 0x10003 rc_world_size 2048
+collide_v1.bin     4000 cases wasm 2f93c5152ba1c6b8 file 2f93c5152ba1c6b8 OK (7 ms)
+drops_v1.bin         48 cases wasm 213041e7246aefa3 file 213041e7246aefa3 OK (42 ms)
+fx_v1.bin         10000 cases wasm a037603d70eeae9e file a037603d70eeae9e OK (3 ms)
+hazard_v2.bin      6000 cases wasm 2faf4f08b08867f2 file 2faf4f08b08867f2 OK (2 ms)
+intents_final_v1.bin      8 cases wasm 4997a42b3a8883fc file 4997a42b3a8883fc OK (48 ms)
+intents_race_v1.bin      8 cases wasm 3cf2e817f77975a0 file 3cf2e817f77975a0 OK (100 ms)
+intents_skill_v1.bin      8 cases wasm 4954ca75995f2c80 file 4954ca75995f2c80 OK (47 ms)
+intents_survival_v1.bin      8 cases wasm c6b202b5b53da0da file c6b202b5b53da0da OK (53 ms)
+motor_v1.bin       2000 cases wasm 26021579e7b65c52 file 26021579e7b65c52 OK (7 ms)
+world_v1.bin         64 cases wasm 8645acb10aa14091 file 8645acb10aa14091 OK (24 ms)
+abi smoke: handle 0, 100 steps, world hash 1685bbc3110a1fb2
+== wasm32v1-none (no_std) build of rush-core
+p1-check: OK
+
+node crates/rush-core-ffi/tests/hazards-wasm.mjs: rc_hazards wasm = ffi golden (18 cases) OK

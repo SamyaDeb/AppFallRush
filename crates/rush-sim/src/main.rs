@@ -10,6 +10,7 @@
 //! rush-sim qa --intents [--runs N] [--map <name>] [--json <out>]
 //! ```
 
+mod c1;
 mod counters;
 mod hazcmp;
 mod mapjson;
@@ -46,6 +47,7 @@ fn main() {
         ["hazard", "compare", ..] => hazcmp::compare(&args),
         ["trace", ..] => trace::cmd(&args),
         ["ffi-expect", ..] => ffi_expect(),
+        ["c1", ..] => c1::cmd(&args),
         ["counters", ..] => counters::cmd(&args),
         ["probe", ..] => counters::probe_cmd(&args),
         ["player-counters", ..] => counters::player_cmd(&args),

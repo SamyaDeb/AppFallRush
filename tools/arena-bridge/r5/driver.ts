@@ -1,0 +1,487 @@
+// R5 driver (critical path item 6): the gateway (ARENA_CHAIN=bridge) + the W4 bridge + the Arena program on the local
+// MagicBlock stack, N full 12-agent matches with scripted house seats, every gate's chain World against the gateway's
+// preview, kills of the bridge, parallel matches on the pool's arenas. Run by scripts/a4-r5.sh (stack + set-up first).
+//
+// Evidence per match (docs/proof/a4/r5/<run>/m<i>.json + gates dump): the chain World at every gate read by this
+// driver from the rollup itself (getMultipleAccounts, processed, 25 ms) hashed with World::hash (FNV-1a 64), compared
+// with (a) the gateway's replay record of the beat (its preview hash, `verified`) and (b) the `verify` frame the
+// gateway published to spectators; P0 = any difference, a `reload` frame, a gateway P0 alert or `arena_p0_total` > 0.
+//
+// House seats: every seat is a house seat (ARENA_SEAT_FILL=house); at each `beat_open` the driver reads each live
+// seat's StateView and acts: ~20 % AUTO, else a legal non-AUTO intent of the round's mode with a legal argument
+// (rival id / region / route / side / shelf / star), deterministic per (seed, match, beat, seat). A refused intent is
+// replaced by `auto` (counted). Econ (R5_ECON=harness): open_markets for the match (the bridge does not), a Champion bet,
+// one Chaos Drop bought in the Final's RUSH; at `markets_pending` (the bridge's Track F stub) the driver settles the 5
+// markets, writes the receipt and finalizes, then restarts the bridge when no other match runs so it releases the arena
+// (labelled in the results; not the bridge's own settle).
+// Kills: R5_KILL=mid-beat (SIGKILL inside a decision beat, R5_KILL_DELAY_MS after the seats acted, while commits /
+// reveals are in flight) | advance-gate (SIGKILL as soon as an advance is seen on chain and its gate is not reached);
+// the bridge restarts R5_RESTART_MS later; one kill per match at a seeded decision beat in [R5_KILL_FROM, R5_KILL_TO].
+import { spawn, type ChildProcess } from "node:child_process";
+import { createWriteStream, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { gzipSync } from "node:zlib";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { PublicKey } from "@solana/web3.js";
+import { ARENA_STATUS, decodeArena, decodeMatch, decodeWorldAcc } from "../src/layout.ts";
+import { loadEnvFile } from "../src/app.ts";
+import { b58, sleep } from "../src/util.ts";
+import { E, P, ROOT, X, base, decodeDrops, decodeMarket, decodeReceipt, er, fnv64, info, loadKp, send, waitFor, ONE_RUSH, MARKETS } from "./lib.ts";
+
+// ------------------------------------------------------------------ config
+const env = process.env;
+const RUN_DIR = env.R5_RUN_DIR!;
+const STATE = env.R5_STATE ?? join(homedir(), ".local/state/fall-rush/arena-r5");
+const MATCHES = Number(env.R5_MATCHES ?? 1);
+const PARALLEL = Number(env.R5_PARALLEL ?? 1);
+const KILL = (env.R5_KILL ?? "none") as "none" | "mid-beat" | "advance-gate";
+const ROUNDS = (env.R5_ROUNDS ?? "full") as "full" | "final_only";
+const SEED = Number(env.R5_SEED ?? 1);
+const ECON = (env.R5_ECON ?? "bridge") as "none" | "bridge";
+// the pre-Track-F stand-in (harness settles the markets when the bridge stops in markets_pending): off unless asked
+const STANDIN = env.R5_TRACKF_STANDIN === "1";
+const SHIM = env.R5_BRIDGE_SHIM ?? "none";
+const PACE = env.R5_PACE ?? "1";
+const KILL_FROM = Number(env.R5_KILL_FROM ?? 3), KILL_TO = Number(env.R5_KILL_TO ?? 12);
+const KILL_DELAY = (env.R5_KILL_DELAY_MS ?? "50-600").split("-").map(Number);
+const RESTART_MS = Number(env.R5_RESTART_MS ?? 1500);
+const MATCH_TIMEOUT_MS = Number(env.R5_MATCH_TIMEOUT_MS ?? 90 * 60_000);
+const ARENAS = (env.R5_ARENAS ?? "5,6").split(",").map(Number);
+const GW_BIN = env.R5_GATEWAY_BIN!;
+const GW_PORT = Number(env.R5_GATEWAY_PORT ?? 8790), BR_PORT = Number(env.R5_BRIDGE_PORT ?? 8791);
+const GW = `http://127.0.0.1:${GW_PORT}`, BR = `http://127.0.0.1:${BR_PORT}`;
+const ENV_DIR = env.R5_ENV_DIR ?? join(homedir(), ".config/fall-rush/arena-r5");
+if (!RUN_DIR || !GW_BIN) throw new Error("R5_RUN_DIR and R5_GATEWAY_BIN are required (run through scripts/a4-r5.sh)");
+mkdirSync(RUN_DIR, { recursive: true });
+const gwSecrets = loadEnvFile(join(ENV_DIR, "gateway.env"), true); // 0600, never printed
+const SERVICE = gwSecrets.ARENA_SERVICE_TOKEN;
+const wallet = loadKp(env.R5_AUTHORITY ?? join(homedir(), ".config/solana/id.json"));
+const buyer = loadKp(join(STATE, "keys/buyer.json"));
+const maps: PublicKey[] = JSON.parse(readFileSync(join(STATE, "setup.json"), "utf8")).maps.map((k: string) => new PublicKey(k));
+const T0 = Date.now();
+const note = (s: string) => { const l = `[${((Date.now() - T0) / 1000).toFixed(1)}s] ${s}`; console.log(l); events.write(l + "\n"); };
+const events = createWriteStream(join(RUN_DIR, "driver.log"), { flags: "a" });
+
+function rng(seed: number) { let s = seed >>> 0; return () => { s = (s + 0x6d2b79f5) >>> 0; let t = s; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+const hseed = (...xs: number[]) => xs.reduce((h, x) => Math.imul(h ^ (x >>> 0), 0x9e3779b1) >>> 0, 0x811c9dc5);
+const pct = (xs: number[], p: number) => { if (!xs.length) return null; const s = [...xs].sort((a, b) => a - b); return s[Math.min(s.length - 1, Math.floor((s.length - 1) * p))]; };
+
+// ------------------------------------------------------------------ processes
+class Proc {
+  name: string; cmd: string; args: string[]; envx: Record<string, string>; log: ReturnType<typeof createWriteStream>;
+  child: ChildProcess | null = null; starts = 0; kills: { at: number; signal: string; why: string }[] = [];
+  onLine: ((l: string) => void) | null = null;
+  constructor(name: string, cmd: string, args: string[], envx: Record<string, string>) {
+    this.name = name; this.cmd = cmd; this.args = args; this.envx = envx;
+    this.log = createWriteStream(join(RUN_DIR, `${name}.log`), { flags: "a" });
+  }
+  start() {
+    this.starts++;
+    this.log.write(`\n=== ${this.name} start #${this.starts} ${new Date().toISOString()}\n`);
+    const c = spawn(this.cmd, this.args, { env: { ...process.env, ...this.envx }, stdio: ["ignore", "pipe", "pipe"], cwd: ROOT });
+    let buf = "";
+    const take = (d: Buffer) => { this.log.write(d); buf += d.toString(); let i; while ((i = buf.indexOf("\n")) >= 0) { const l = buf.slice(0, i); buf = buf.slice(i + 1); this.onLine?.(l); } };
+    c.stdout!.on("data", take); c.stderr!.on("data", take);
+    c.on("exit", (code, sig) => { this.log.write(`=== ${this.name} exit code ${code} signal ${sig}\n`); if (this.child === c) this.child = null; });
+    this.child = c;
+  }
+  async stop(signal: NodeJS.Signals, why: string) {
+    const c = this.child;
+    if (!c) return;
+    this.kills.push({ at: Date.now() - T0, signal, why });
+    const done = new Promise<void>((r) => c.once("exit", () => r()));
+    c.kill(signal);
+    await Promise.race([done, sleep(15_000)]);
+    if (this.child === c) { c.kill("SIGKILL"); await done; }
+  }
+}
+async function healthy(url: string, ms = 60_000) { return !!(await waitFor(async () => (await fetch(`${url}/healthz`, { signal: AbortSignal.timeout(2000) })).ok, ms, 200)); }
+
+const bridge = new Proc("bridge", process.execPath, ["--no-warnings", join(ROOT, SHIM === "w3c" ? "tools/arena-bridge/r5/bridge-shim.ts" : "tools/arena-bridge/src/main.ts")], {
+  ARENA_BRIDGE_ENV_FILE: join(ENV_DIR, "bridge.env"), ARENA_IDS: ARENAS.join(","), ARENA_PROGRAM_VERSION: env.R5_PROGRAM_VERSION ?? "1.2",
+  ARENA_BRIDGE_DATA: join(STATE, "bridge-data"), ARENA_BRIDGE_PORT: String(BR_PORT), ARENA_GATEWAY_URL: GW, ARENA_NET: "local",
+});
+const gateway = new Proc("gateway", GW_BIN, [], {
+  ...gwSecrets, ARENA_CHAIN: "bridge", ARENA_BRIDGE_URL: BR, ARENA_ER_RPC_URL: "http://127.0.0.1:7799", ARENA_MAPS_DIR: join(ROOT, "maps"),
+  ARENA_STATE_DIR: join(STATE, "gw-state"), ARENA_BIND: `127.0.0.1:${GW_PORT}`, ARENA_PUBLIC_URL: GW, ARENA_PACE: PACE, ARENA_SEAT_FILL: "house",
+});
+// bridge log lines (JSON on stderr): per match lifecycle and stats
+const bridgeEv: { ev: string; m?: string; [k: string]: any }[] = [];
+bridge.onLine = (l) => { if (!l.startsWith("{")) return; try { const o = JSON.parse(l); if (o.ev !== "tx" || o.what) bridgeEv.push(o); } catch {} };
+const gwAlerts: any[] = [];
+gateway.onLine = (l) => { if (!l.includes('"level":"alert"')) return; try { gwAlerts.push({ t: Date.now() - T0, ...JSON.parse(l) }); } catch {} };
+
+async function restartBridge(signal: NodeJS.Signals, why: string) {
+  await bridge.stop(signal, why);
+  await sleep(signal === "SIGKILL" ? RESTART_MS : 200);
+  bridge.start();
+  const ok = await healthy(BR, 60_000);
+  note(`bridge restarted (${why}, ${signal}): ${ok ? "healthy" : "NOT healthy"}`);
+  return ok;
+}
+
+// ------------------------------------------------------------------ gateway API
+const auth = { authorization: `Bearer ${SERVICE}`, "content-type": "application/json" };
+async function gw(method: string, path: string, body?: unknown, timeoutMs = 15_000): Promise<any> {
+  const r = await fetch(`${GW}${path}`, { method, headers: auth, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(timeoutMs) });
+  const t = await r.text();
+  try { return JSON.parse(t); } catch { return { error: `HTTP ${r.status}: ${t.slice(0, 200)}` }; }
+}
+async function metricsP0(): Promise<number> {
+  const t = await (await fetch(`${GW}/metrics`)).text();
+  return Number(/arena_p0_total (\d+)/.exec(t)?.[1] ?? NaN);
+}
+
+// ------------------------------------------------------------------ one match
+interface Gate { beat: number; arenaBeat: number; gateTick: number; tick: number; hash: string; t: number; round: number; phase: number; bytes: Buffer }
+let running = 0;
+let pendingRestart: string[] = [];
+let killPlan: { match: number; beat: number } | null = null;
+
+async function playMatch(i: number): Promise<any> {
+  const r = rng(hseed(SEED, i));
+  const t0 = Date.now();
+  const res: any = { match: i, seed: SEED, rounds: ROUNDS, econ: ECON, kill: KILL, pace: PACE, bridgeShim: SHIM };
+  // create (Busy = no free arena: wait, restart the bridge first if a Track F stand-in left an arena leased)
+  let created: any = null;
+  for (let a = 0; a < 40 && !created; a++) {
+    if (pendingRestart.length && running === 0) { const why = pendingRestart.join(","); pendingRestart = []; await restartBridge("SIGTERM", `release arenas after the harness settle (${why})`); }
+    const c = await gw("POST", "/internal/v1/worlds", { rounds: ROUNDS }, 400_000).catch((e) => ({ error: String(e) }));
+    if (c.id) { created = c; break; }
+    note(`m${i}: create refused (${String(c.error).slice(0, 160)}); retry in 10 s`);
+    await sleep(10_000);
+  }
+  if (!created) return { ...res, outcome: "create_failed" };
+  running++;
+  const world = created.id as string;
+  const seats: { slot: number; id: string; kind: string }[] = created.seats;
+  res.world = world; res.createS = (Date.now() - t0) / 1000;
+  const house = seats.filter((s) => s.kind === "HOUSE");
+  const st0 = await gw("GET", `/internal/v1/worlds/${world}/seats/${house[0].id}/state`);
+  const m = new PublicKey(st0.onchain.match);
+  let arenaId = -1;
+  for (const id of ARENAS) { const a = await info(er, P.arena(id)); if (a && b58(decodeArena(a.data).matchAccount) === m.toBase58()) arenaId = id; }
+  const arena = P.arena(arenaId), worldAcc = P.world(arena), drops = P.drops(arena);
+  res.matchPda = m.toBase58(); res.arenaId = arenaId; res.houseSeats = house.length;
+  note(`m${i}: world ${world} match ${m.toBase58()} arena ${arenaId} (${house.length} house seats, create ${res.createS}s)`);
+
+  // ---- chain watcher: every gate's World from the rollup
+  const gates = new Map<number, Gate>();
+  const advances = new Map<number, number>();
+  let stop = false, lastA: any = null, lastW: any = null, dropCount = 0;
+  const onGate: ((g: Gate) => void)[] = [], onAdvance: ((beat: number) => void)[] = [];
+  let pollErr = 0;
+  const watcher = (async () => {
+    while (!stop) {
+      try {
+        const v = (await er.getMultipleAccounts([arena.toBase58(), worldAcc.toBase58(), drops.toBase58()])).value;
+        if (v[0] && v[1]) {
+          const a = decodeArena(v[0].data), w = decodeWorldAcc(v[1].data);
+          lastA = a; lastW = w;
+          if (v[2]) dropCount = decodeDrops(v[2].data).count;
+          if (b58(a.matchAccount) === m.toBase58()) {
+            const beat = a.beat - 1;
+            if (a.gateReached && w.partPending === 0) {
+              if (!gates.has(beat)) {
+                const g: Gate = { beat, arenaBeat: a.beat, gateTick: a.gateTick, tick: w.tick, hash: fnv64(w.bytes), t: Date.now() - t0, round: w.round, phase: w.roundPhase, bytes: Buffer.from(w.bytes) };
+                gates.set(beat, g);
+                for (const f of onGate) f(g);
+              }
+            } else if (!a.gateReached && !advances.has(beat)) { advances.set(beat, Date.now() - t0); for (const f of onAdvance) f(beat); }
+          }
+        }
+      } catch { pollErr++; }
+      await sleep(25);
+    }
+  })();
+
+  // ---- spectator frames (what the gateway displays)
+  const verify: any[] = [], reloads: any[] = [], chainEv: Record<string, Set<string>> = { commit: new Set(), reveal: new Set(), advance: new Set(), settle: new Set(), abort: new Set() };
+  const chainEvN: Record<string, number> = { commit: 0, reveal: 0, advance: 0, settle: 0, abort: 0 };
+  let wsFrames = 0, wsReconnects = 0, lastBeatSeen = 0;
+  const wsLoop = (async () => {
+    while (!stop) {
+      await new Promise<void>((done) => {
+        const ws = new WebSocket(`ws://127.0.0.1:${GW_PORT}/v1/watch/${world}?from_beat=${lastBeatSeen}`);
+        ws.onmessage = (e) => {
+          wsFrames++;
+          let o: any; try { o = JSON.parse(String(e.data)); } catch { return; }
+          if (typeof o.beat === "number") lastBeatSeen = Math.max(lastBeatSeen, o.beat);
+          if (o.t === "verify" && !verify.some((x) => x.beat === o.beat)) verify.push({ beat: o.beat, tick: o.tick, hash: o.hash, ok: o.ok, unverified: !!o.unverified, t: Date.now() - t0 });
+          else if (o.t === "reload") reloads.push({ beat: o.beat, tick: o.tick, hash: o.hash, resync: !!o.resync });
+          else if (o.t === "chain" && chainEv[o.kind]) { chainEvN[o.kind]++; if (o.tx) chainEv[o.kind].add(o.tx); }
+        };
+        ws.onclose = () => done(); ws.onerror = () => done();
+        const iv = setInterval(() => { if (stop) { clearInterval(iv); ws.close(); } }, 500);
+      });
+      if (!stop) { wsReconnects++; await sleep(500); }
+    }
+  })();
+
+  // ---- house seats
+  const intents = { submitted: 0, nonAuto: 0, auto: 0, refused: 0, byMode: {} as Record<string, number>, decisionBeats: 0, late: 0 };
+  const acted = new Set<number>();
+  const WORDS: Record<string, string[]> = { region: ["N", "NE", "E", "SE", "S", "SW", "W", "NW", "CENTER"], route: ["fast", "safe", "left", "right"], side: ["left", "right"], shelf: ["upper", "lower"], star: ["golden", "nearest", "far_side"] };
+  async function actSeat(beat: number, seat: string) {
+    const rs = rng(hseed(SEED, i, beat, Number(seat.length) * 131 + seats.findIndex((s) => s.id === seat)));
+    const st = await gw("GET", `/internal/v1/worlds/${world}/seats/${seat}/state`).catch(() => null);
+    if (!st || !st.you?.alive || st.phase !== "decide" || st.beat !== beat) return;
+    const legal = (st.legal_intents ?? []).filter((x: any) => x.name !== "auto");
+    let body: any = { intent: "auto", beat };
+    if (legal.length && rs() >= 0.2) {
+      const l = legal[Math.floor(rs() * legal.length)];
+      let arg: string | undefined;
+      if (l.arg_kind === "rival") { const rv = (st.rivals ?? []).filter((x: any) => x.alive && !x.is_you); arg = rv.length ? rv[Math.floor(rs() * rv.length)].id : undefined; }
+      else if (WORDS[l.arg_kind]) arg = WORDS[l.arg_kind][Math.floor(rs() * WORDS[l.arg_kind].length)];
+      body = { intent: l.name, arg, beat, say: `r5 ${l.name}` };
+      intents.byMode[st.mode] = (intents.byMode[st.mode] ?? 0) + 1;
+    }
+    intents.submitted++;
+    if (body.intent === "auto") intents.auto++; else intents.nonAuto++;
+    const out = await gw("POST", `/internal/v1/worlds/${world}/seats/${seat}/act`, body, 20_000).catch((e) => ({ error: String(e) }));
+    if (out?.error && body.intent !== "auto") {
+      // the gateway refused it (not possible now, beat closed): AUTO for this seat, so the beat does not wait for the deadline
+      if (/already closed/.test(String(out.error))) { intents.late++; return; }
+      intents.refused++;
+      await gw("POST", `/internal/v1/worlds/${world}/seats/${seat}/act`, { intent: "auto", beat }, 20_000).catch(() => null);
+    }
+  }
+  let killDone = false;
+  const killBeatIdx = KILL === "none" ? -1 : KILL_FROM + Math.floor(r() * (KILL_TO - KILL_FROM + 1));
+  const kill: any = KILL === "none" ? null : { mode: KILL, atDecisionBeat: killBeatIdx };
+  async function onBeatOpen(beat: number, live: string[]) {
+    if (acted.has(beat)) return;
+    acted.add(beat);
+    intents.decisionBeats++;
+    const all = Promise.all(live.map((s) => actSeat(beat, s)));
+    if (KILL === "mid-beat" && !killDone && intents.decisionBeats >= killBeatIdx && (!killPlan || killPlan.match === i)) {
+      killDone = true; killPlan = { match: i, beat };
+      const delay = KILL_DELAY[0] + Math.floor(r() * (KILL_DELAY[1] - KILL_DELAY[0] + 1));
+      await sleep(delay);
+      const a = lastA;
+      kill.beat = beat; kill.delayMs = delay; kill.chainAtKill = a ? { beat: a.beat, gateReached: a.gateReached, commitMask: a.commitMask, revealMask: a.revealMask } : null;
+      kill.tKill = Date.now() - t0;
+      note(`m${i}: KILL mid-beat at beat ${beat} (+${delay} ms after acts; chain commit mask ${a?.commitMask?.toString(16)} reveal ${a?.revealMask?.toString(16)})`);
+      kill.restartOk = await restartBridge("SIGKILL", `mid-beat m${i} beat ${beat}`);
+      killPlan = null;
+    }
+    await all;
+  }
+  if (KILL === "advance-gate") onAdvance.push((beat) => {
+    if (killDone || (killPlan && killPlan.match !== i) || intents.decisionBeats < killBeatIdx) return;
+    killDone = true; killPlan = { match: i, beat };
+    const a = lastA;
+    kill.beat = beat; kill.tKill = Date.now() - t0; kill.chainAtKill = a ? { beat: a.beat, gateReached: a.gateReached, tick: lastW?.tick } : null;
+    note(`m${i}: KILL between advance and gate: advance of beat ${beat} seen on chain, gate not reached (tick ${lastW?.tick})`);
+    void restartBridge("SIGKILL", `advance-gate m${i} beat ${beat}`).then((ok) => { kill.restartOk = ok; kill.gateAfterKill = gates.has(beat); killPlan = null; });
+  });
+  // SSE: beat_open → act for the live seats
+  const sse = (async () => {
+    while (!stop) {
+      try {
+        const rq = await fetch(`${GW}/internal/v1/worlds/${world}/events`, { headers: auth });
+        const rd = rq.body!.getReader();
+        let buf = "";
+        // catch up: a beat that opened before the subscription
+        const st = await gw("GET", `/internal/v1/worlds/${world}/seats/${house[0].id}/state`).catch(() => null);
+        if (st?.phase === "decide") void onBeatOpen(st.beat, house.map((s) => s.id));
+        while (!stop) {
+          const { value, done } = await rd.read();
+          if (done) break;
+          buf += Buffer.from(value).toString();
+          let k;
+          while ((k = buf.indexOf("\n\n")) >= 0) {
+            const blk = buf.slice(0, k); buf = buf.slice(k + 2);
+            const data = blk.split("\n").filter((x) => x.startsWith("data:")).map((x) => x.slice(5).trim()).join("");
+            let o: any; try { o = JSON.parse(data); } catch { continue; }
+            if (o.event === "beat_open") void onBeatOpen(o.beat, o.seats);
+          }
+        }
+      } catch {}
+      if (!stop) await sleep(300);
+    }
+  })();
+
+  // ---- econ: markets, a bet, a Chaos Drop
+  // econ: the bridge opens the 5 markets at create (Track F) and binds the DropQueue; the driver bets and buys a drop
+  const econ: any = ECON === "none" ? { mode: "none" } : { mode: "bridge", bet: null, drop: null, attempts: { bet: 0, drop: 0 } };
+  if (ECON === "bridge") {
+    const dq = await info(er, drops);
+    econ.dropQueueBound = !!dq && decodeDrops(dq.data).match.equals(m);
+    const mk0 = await info(er, X.market(arenaId, 0));
+    econ.marketsOpenedByBridge = !!mk0 && decodeMarket(mk0.data).match.equals(m);
+    note(`m${i}: bridge opened markets ${econ.marketsOpenedByBridge}, DropQueue bound ${econ.dropQueueBound}`);
+    let busy = false;
+    onGate.push((g) => {
+      if (busy) return;
+      busy = true;
+      void (async () => {
+        if (!econ.bet && econ.attempts.bet < 30) {
+          econ.attempts.bet++;
+          const slot = Math.floor(r() * 12);
+          const b = await send(er, [E.placeBet(buyer.publicKey, arenaId, 0, m, slot, 10n * ONE_RUSH)], [buyer], { tries: 2 });
+          if (!b.err) econ.bet = { market: 0, outcome: slot, amount: "10 RUSH", tx: b.sig, beat: g.beat }; else econ.lastBetErr = b.err;
+        }
+        if (!econ.drop && econ.attempts.drop < 40 && g.round === 4 && g.phase === 3) {
+          econ.attempts.drop++;
+          const d = await send(er, [E.buyDrop(buyer.publicKey, arenaId, 3)], [buyer], { tries: 2 });
+          if (!d.err) { econ.drop = { kind: 3, tx: d.sig, beat: g.beat, tick: g.tick }; note(`m${i}: Chaos Drop bought (wind gust) at beat ${g.beat}`); } else econ.lastDropErr = d.err;
+        }
+        busy = false;
+      })();
+    });
+  }
+
+  // ---- wait for the end (the gateway run finished: settled, aborted or overdue), standing in for Track F
+  let outcome = "timeout";
+  let harnessSettle: any = null;
+  const deadline = Date.now() + MATCH_TIMEOUT_MS;
+  while (Date.now() < deadline) {
+    await sleep(1000);
+    const st = await gw("GET", `/internal/v1/worlds/${world}/seats/${house[0].id}/state`).catch(() => null);
+    if (st?.status === "finished") { outcome = "finished"; break; }
+    if (ECON === "bridge" && STANDIN && !harnessSettle && bridgeEv.some((e) => e.ev === "markets_pending" && e.m === m.toBase58())) {
+      harnessSettle = await trackFStandIn(i, arenaId, m);
+      pendingRestart.push(`m${i}`);
+      if (running === 1) { pendingRestart = []; await restartBridge("SIGTERM", `release arena ${arenaId} after the harness settle of m${i}`); harnessSettle.bridgeRestarted = true; }
+    }
+  }
+  const tEnd = Date.now();
+  await sleep(1500); // last frames
+  stop = true;
+  await Promise.race([Promise.all([watcher, wsLoop]), sleep(3000)]);
+  void sse;
+  running--;
+
+  // ---- collect
+  const replay = await (await fetch(`${GW}/replay/${world}`)).json().catch(() => null) as any;
+  writeFileSync(join(RUN_DIR, `m${i}-replay.json`), JSON.stringify(replay));
+  const recs: any[] = replay?.beats ?? [];
+  const cmp = { replayBeats: recs.length, chainGates: gates.size, compared: 0, equal: 0, mismatch: [] as any[], missingChain: [] as number[], notVerified: [] as number[], tickDiff: [] as any[], verifyFrames: verify.length, verifyOk: 0, verifyBad: [] as any[], verifyMissingChain: 0, reloads: reloads.length };
+  for (const rec of recs) {
+    const g = gates.get(rec.beat);
+    if (!rec.verified) cmp.notVerified.push(rec.beat);
+    if (!g) { cmp.missingChain.push(rec.beat); continue; }
+    cmp.compared++;
+    if (g.hash === rec.hash) cmp.equal++;
+    else cmp.mismatch.push({ beat: rec.beat, chain: g.hash, chainTick: g.gateTick, preview: rec.hash, previewTick: rec.start_tick + rec.ticks });
+    if (g.gateTick !== rec.start_tick + rec.ticks) cmp.tickDiff.push({ beat: rec.beat, chainGateTick: g.gateTick, worldTick: g.tick, startTick: rec.start_tick, ticks: rec.ticks });
+  }
+  for (const v of verify) {
+    const g = gates.get(v.beat);
+    if (!g) { cmp.verifyMissingChain++; continue; }
+    if (v.ok && v.hash === g.hash) cmp.verifyOk++; else cmp.verifyBad.push({ beat: v.beat, frame: v.hash, ok: v.ok, chain: g.hash });
+  }
+  const myAlerts = gwAlerts.filter((a) => a.world === world);
+  const p0Alerts = myAlerts.filter((a) => /P0|p0_suspect/.test(a.what));
+  // gates dump (R5GV1): magic, then per gate: beat i32, gate tick u32, len u32, World bytes
+  const parts: Buffer[] = [Buffer.from("R5GV1\0\0\0")];
+  for (const g of [...gates.values()].sort((a, b) => a.beat - b.beat)) { const h = Buffer.alloc(12); h.writeInt32LE(g.beat); h.writeUInt32LE(g.gateTick, 4); h.writeUInt32LE(g.bytes.length, 8); parts.push(h, g.bytes); }
+  writeFileSync(join(RUN_DIR, `m${i}-gates.bin.gz`), gzipSync(Buffer.concat(parts)));
+  // per-beat wall time: gate to gate (chain), and the decision beats only
+  const gs = [...gates.values()].sort((a, b) => a.beat - b.beat);
+  const beatMs = gs.slice(1).map((g, k) => g.t - gs[k].t);
+  // the end on Solana
+  const mb = await info(base, m);
+  const settle: any = mb ? { owner: mb.owner === P.program.toBase58() ? "program (back on Solana)" : mb.owner, ...decodeMatch(mb.data), vrfSeed: undefined } : null;
+  if (mb && settle) {
+    settle.receipt = decodeReceipt(mb.data);
+    let crown = await info(base, X.crown(m));
+    if (!crown && settle.receipt.vault && settle.owner.startsWith("program")) {
+      // the Crown is owed to the vault (W3c receipt): the bridge sends no mint_rewards retry (what = 13); the keeper's
+      // retry, done here by the harness and labelled
+      const mr = await send(base, [E.mintRewards(wallet.publicKey, m, new PublicKey(settle.receipt.vault))], [wallet], { cu: 300_000, preflight: true });
+      settle.crownMintByHarness = { tx: mr.sig, err: mr.err };
+      crown = await waitFor(() => info(base, X.crown(m)), 20_000);
+    }
+    settle.crown = crown ? { exists: true, owner: new PublicKey(crown.data.subarray(1, 33)).toBase58(), vault: settle.receipt.vault, ownerIsVault: settle.receipt.vault ? new PublicKey(crown.data.subarray(1, 33)).toBase58() === settle.receipt.vault : null } : { exists: false, note: settle.receipt.vault ? "owed to the vault, not minted" : "no Crown (no W3c vault flag in this build's receipt)" };
+  }
+  // markets after the match
+  const mk: any[] = [];
+  for (let k = 0; k < MARKETS; k++) { const a = await info(er, X.market(arenaId, k)); if (a) { const v = decodeMarket(a.data); mk.push({ k, match: v.match.toBase58() === m.toBase58(), status: v.status, pool: v.pool.toString(), bets: v.nBets, paid: v.nPaid }); } }
+  econ.markets = mk; econ.dropQueueCount = dropCount;
+  econ.dropsInReplay = recs.filter((x) => x.drops || x.drop_cut).map((x) => ({ beat: x.beat, drop_cut: x.drop_cut, drops: x.drops }));
+  // crank CU: a sample of the rollup's latest transactions on the WorldAcc
+  const crankCu = await sampleCrankCu(worldAcc);
+  const bstats = bridgeEv.filter((e) => e.m === m.toBase58());
+  const fin = bstats.find((e) => e.ev === "match_final");
+  const result = {
+    ...res, outcome, champion: settle?.champion, chainStatus: settle?.status, wallS: (tEnd - t0) / 1000,
+    beats: recs.length, decisionBeats: intents.decisionBeats, beatMs: { n: beatMs.length, p50: pct(beatMs, 0.5), p95: pct(beatMs, 0.95), max: pct(beatMs, 1), perBeat: gs.slice(1).map((g, k) => [g.beat, g.t - gs[k].t, g.gateTick - gs[k].gateTick]) },
+    preview: cmp, p0: { total: cmp.mismatch.length + cmp.verifyBad.length + cmp.reloads + p0Alerts.length, alerts: p0Alerts, gatewayCounterGlobal: await metricsP0().catch(() => null) },
+    intents, tx: { commitEvents: chainEvN.commit, commitTxs: chainEv.commit.size, revealEvents: chainEvN.reveal, revealTxs: chainEv.reveal.size, advanceEvents: chainEvN.advance, advanceTxs: chainEv.advance.size, settleTx: [...chainEv.settle], abortTx: [...chainEv.abort] },
+    bridge: fin ? fin.stats : null, bridgeAlerts: bstats.filter((e) => /ALERT|error|retry/.test(e.ev)).map((e) => ({ ev: e.ev, err: e.err ?? e.reason })), bridgeResume: bridgeEv.filter((e) => e.ev === "resume" || (e.ev === "resumed" && e.m === m.toBase58())),
+    crankCu, kill, econ, harnessSettle, settle, gatewayAlerts: myAlerts.filter((a) => !/P0/.test(a.what)).slice(0, 50),
+    ws: { frames: wsFrames, reconnects: wsReconnects }, pollErrors: pollErr,
+  };
+  writeFileSync(join(RUN_DIR, `m${i}.json`), JSON.stringify(result, (_k, v) => (typeof v === "bigint" ? v.toString() : v instanceof Uint8Array ? Buffer.from(v).toString("hex") : v), 1));
+  note(`m${i}: ${outcome} champion ${settle?.champion} chain ${settle?.status} beats ${recs.length} gates ${gates.size} equal ${cmp.equal}/${cmp.compared} P0 ${result.p0.total} wall ${result.wallS}s`);
+  return result;
+}
+
+/** Track F stand-in (the bridge's settleMarkets is a stub): settle + pay the 5 markets, write the receipt, finalize. */
+async function trackFStandIn(i: number, id: number, m: PublicKey) {
+  const out: any = { by: "r5 harness (bridge Track F stub)", settle: [], t: Date.now() - T0 };
+  note(`m${i}: bridge reports markets_pending: harness settles the markets, writes the receipt, finalizes`);
+  for (let k = 0; k < MARKETS; k++) {
+    for (let round = 0; round < 8; round++) {
+      const a = await info(er, X.market(id, k));
+      if (!a) break;
+      const v = decodeMarket(a.data);
+      if (!v.match.equals(m) || v.status === 3) break;
+      const unpaid = [...new Set(v.bets.filter((b) => !b.paid).map((b) => b.wallet.toBase58()))].slice(0, 12).map((s) => new PublicKey(s));
+      const s = await send(er, [E.settle(wallet.publicKey, id, k, m, unpaid)], [wallet], { cu: 400_000 });
+      out.settle.push({ k, tx: s.sig, err: s.err });
+      if (s.err || unpaid.length === 0) break;
+    }
+  }
+  const w = await send(er, [E.writeReceipt(wallet.publicKey, id, m, maps, false)], [wallet], { cu: 400_000 });
+  out.writeReceipt = { tx: w.sig, err: w.err };
+  const f = await send(er, [E.finalizeMatch(wallet.publicKey, m)], [wallet]);
+  out.finalize = { tx: f.sig, err: f.err };
+  out.backOnSolana = !!(await waitFor(async () => (await info(base, m))?.owner === P.program.toBase58(), 90_000, 500));
+  note(`m${i}: harness settle: receipt ${w.err ? JSON.stringify(w.err) : "ok"}, finalize ${f.err ? JSON.stringify(f.err) : "ok"}, back on Solana ${out.backOnSolana}`);
+  return out;
+}
+
+async function sampleCrankCu(acc: PublicKey) {
+  try {
+    const sigs: any[] = await er.t("getSignaturesForAddress", [acc.toBase58(), { limit: 400, commitment: "confirmed" }]);
+    const cus: number[] = [];
+    let seen = 0;
+    for (const s of sigs.filter((x) => !x.err).slice(0, 400)) {
+      if (cus.length >= 60) break;
+      const t = await er.getTransaction(s.signature).catch(() => null);
+      seen++;
+      if (t && !t.err && t.cu != null && t.logs.some((l) => /Instruction: Crank/i.test(l))) cus.push(t.cu);
+    }
+    return cus.length ? { n: cus.length, inspected: seen, max: Math.max(...cus), p50: pct(cus, 0.5), avg: Math.round(cus.reduce((a, b) => a + b, 0) / cus.length), of: "latest landed cranks on the WorldAcc" } : { n: 0, inspected: seen, sigs: sigs.length };
+  } catch (e) { return { error: String((e as Error).message).slice(0, 200) }; }
+}
+
+// ------------------------------------------------------------------ main
+note(`R5 driver: matches ${MATCHES} parallel ${PARALLEL} rounds ${ROUNDS} kill ${KILL} econ ${ECON} pace ${PACE} seed ${SEED} arenas ${ARENAS.join(",")}`);
+gateway.start();
+bridge.start();
+if (!(await healthy(BR)) || !(await healthy(GW)) || !bridge.child || !gateway.child) { /* alive: a port held by another service must not pass */ note("bridge or gateway not healthy: abort run"); await bridge.stop("SIGTERM", "end"); await gateway.stop("SIGTERM", "end"); process.exit(1); }
+const results: any[] = [];
+let next = 1;
+await Promise.all(Array.from({ length: Math.min(PARALLEL, MATCHES) }, async () => {
+  while (next <= MATCHES) {
+    const i = next++;
+    try { results.push(await playMatch(i)); } catch (e) { note(`m${i}: driver error ${(e as Error).stack}`); results.push({ match: i, outcome: "driver_error", error: String((e as Error).message) }); }
+  }
+}));
+await bridge.stop("SIGTERM", "end of run");
+await gateway.stop("SIGTERM", "end of run");
+results.sort((a, b) => a.match - b.match);
+const summary = {
+  matches: results.length, finished: results.filter((x) => x.outcome === "finished" && x.chainStatus === "completed").length,
+  p0Total: results.reduce((s, x) => s + (x.p0?.total ?? 0), 0), wallS: (Date.now() - T0) / 1000,
+  bridgeStarts: bridge.starts, bridgeKills: bridge.kills, gatewayStarts: gateway.starts,
+  perMatch: results.map((x) => ({ match: x.match, arena: x.arenaId, outcome: x.outcome, chain: x.chainStatus, champion: x.champion, beats: x.beats, decisionBeats: x.decisionBeats, equal: x.preview ? `${x.preview.equal}/${x.preview.compared}` : null, missingChain: x.preview?.missingChain?.length, notVerified: x.preview?.notVerified?.length, p0: x.p0?.total, wallS: x.wallS, beatMsP50: x.beatMs?.p50, beatMsP95: x.beatMs?.p95, nonAuto: x.intents?.nonAuto, refused: x.intents?.refused, drop: !!x.econ?.drop, bet: !!x.econ?.bet, kill: x.kill ? `${x.kill.mode}@${x.kill.beat}` : null, crankCuMax: x.crankCu?.max })),
+};
+writeFileSync(join(RUN_DIR, "summary.json"), JSON.stringify(summary, null, 1));
+note(`summary: ${JSON.stringify(summary.perMatch)}`);
+note(`R5 run: ${summary.finished}/${summary.matches} completed on chain, P0 ${summary.p0Total}`);
+process.exit(0);

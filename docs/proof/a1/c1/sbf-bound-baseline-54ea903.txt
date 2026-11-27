@@ -1,0 +1,47 @@
+# Baseline (before C1): tests/bound.rs stall fixtures on rush-core 54ea903 (working tree = 54ea903 + only the sbf-check what-8 entry and tests/bound.rs added), BOUND_ONLY_STALL=1, meter allowance then 150,000
+== stall Worlds (docs/proof/a3/stall): 3 fixtures
+stall-1249: chain 0→6:1388k/2307w 6→12:292k/1061w 12→0:85k/8w | from k: 1:1360k 2:1332k 3:1303k 4:1274k 5:1245k 6:292k 7:288k 8:241k 9:190k 10:156k 11:112k 12:85k | max 1388040
+stall-1408: chain 0→3:1408k/2498w 3→7:419k/1069w 7→0:310k/951w | from k: 1:1378k 2:1294k 3:419k 4:430k 5:431k 6:346k 7:322k 8:274k 9:227k 10:188k 11:129k 12:75k | max 1408835
+stall-1783: chain 0→6:1404k/2380w 6→8:204k/1142w 8→11:266k/1810w 11→0:118k/166w | from k: 1:1390k 2:1360k 3:1316k 4:1285k 5:1257k 6:204k 7:188k 8:266k 9:237k 10:180k 11:106k 12:72k | max 1404870
+   46 calls, max CU 1408835 (stall-1408 chain from 0 work 2498), headroom to 1000000: -408835; max tx CU 1439019; max CU − 130·work 1101976; max CU/work 10652.87
+ALL: 46 calls, max CU 1408835 (stall-1408 chain from 0 work 2498), bound 1000000, headroom -408835; meter honesty CU ≤ 130·work + 150000: max CU − 130·work = 1101976; failures 42
+FAIL stall-1249 chain from 0: 1388040 CU > bound 1000000
+FAIL stall-1249 chain from 0: 1388040 CU > 130 × 2307 work + 150000 (meter honesty)
+FAIL stall-1249 chain from 6: 292568 CU > 130 × 1061 work + 150000 (meter honesty)
+FAIL stall-1249 from 1: 1360376 CU > bound 1000000
+FAIL stall-1249 from 1: 1360376 CU > 130 × 2149 work + 150000 (meter honesty)
+FAIL stall-1249 from 2: 1332256 CU > bound 1000000
+FAIL stall-1249 from 2: 1332256 CU > 130 × 1991 work + 150000 (meter honesty)
+FAIL stall-1249 from 3: 1303893 CU > bound 1000000
+FAIL stall-1249 from 3: 1303893 CU > 130 × 1833 work + 150000 (meter honesty)
+FAIL stall-1249 from 4: 1274601 CU > bound 1000000
+FAIL stall-1249 from 4: 1274601 CU > 130 × 1671 work + 150000 (meter honesty)
+FAIL stall-1249 from 5: 1245480 CU > bound 1000000
+FAIL stall-1249 from 5: 1245480 CU > 130 × 1509 work + 150000 (meter honesty)
+FAIL stall-1249 from 6: 292568 CU > 130 × 1061 work + 150000 (meter honesty)
+FAIL stall-1249 from 7: 288931 CU > 130 × 895 work + 150000 (meter honesty)
+FAIL stall-1408 chain from 0: 1408835 CU > bound 1000000
+FAIL stall-1408 chain from 0: 1408835 CU > 130 × 2498 work + 150000 (meter honesty)
+FAIL stall-1408 chain from 3: 419806 CU > 130 × 1069 work + 150000 (meter honesty)
+FAIL stall-1408 chain from 7: 310326 CU > 130 × 951 work + 150000 (meter honesty)
+FAIL stall-1408 from 1: 1378539 CU > bound 1000000
+FAIL stall-1408 from 1: 1378539 CU > 130 × 2340 work + 150000 (meter honesty)
+FAIL stall-1408 from 2: 1294562 CU > bound 1000000
+FAIL stall-1408 from 2: 1294562 CU > 130 × 1509 work + 150000 (meter honesty)
+FAIL stall-1408 from 3: 419806 CU > 130 × 1069 work + 150000 (meter honesty)
+FAIL stall-1408 from 4: 430981 CU > 130 × 1069 work + 150000 (meter honesty)
+FAIL stall-1408 from 5: 431815 CU > 130 × 1069 work + 150000 (meter honesty)
+FAIL stall-1408 from 6: 346222 CU > 130 × 1142 work + 150000 (meter honesty)
+FAIL stall-1408 from 7: 322486 CU > 130 × 959 work + 150000 (meter honesty)
+FAIL stall-1408 from 8: 274403 CU > 130 × 768 work + 150000 (meter honesty)
+FAIL stall-1408 from 9: 227241 CU > 130 × 577 work + 150000 (meter honesty)
+FAIL stall-1783 chain from 0: 1404870 CU > bound 1000000
+FAIL stall-1783 chain from 0: 1404870 CU > 130 × 2380 work + 150000 (meter honesty)
+FAIL stall-1783 from 1: 1390316 CU > bound 1000000
+FAIL stall-1783 from 1: 1390316 CU > 130 × 2218 work + 150000 (meter honesty)
+FAIL stall-1783 from 2: 1360284 CU > bound 1000000
+FAIL stall-1783 from 2: 1360284 CU > 130 × 2056 work + 150000 (meter honesty)
+FAIL stall-1783 from 3: 1316344 CU > bound 1000000
+FAIL stall-1783 from 3: 1316344 CU > 130 × 1829 work + 150000 (meter honesty)
+FAIL stall-1783 from 4: 1285529 CU > bound 1000000
+FAIL stall-1783 from 4: 1285529 CU > 130 × 1667 work + 150000 (meter honesty)

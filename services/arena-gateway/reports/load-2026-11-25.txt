@@ -1,0 +1,39 @@
+heavy-lock: acquired (w2-load) after 105s
+{
+  "beats": 777,
+  "beats_verified": 777,
+  "gateway_alone_us_per_tick_est": 100.0,
+  "gateway_cpu_ms_per_beat_incl_mock_chain": 6.56,
+  "gateway_cpu_s": 5.1,
+  "gateway_cpu_us_per_tick_incl_mock_chain": 116.0,
+  "gateway_peak_rss_mb": 23.3,
+  "matches": 4,
+  "preview_only_us_per_tick": 16.0,
+  "realtime_matches_per_core_est": 334.0,
+  "seats_per_match": 12,
+  "spectator_mb": 209.25207,
+  "spectator_msgs": 582140,
+  "spectators_per_match": 10,
+  "ticks": 44108,
+  "wall_s": 2.2
+}
+gateway log lines:     4345  alerts: 0
+{
+  "beats": 1471,
+  "beats_verified": 1471,
+  "gateway_alone_us_per_tick_est": 195.0,
+  "gateway_cpu_ms_per_beat_incl_mock_chain": 11.84,
+  "gateway_cpu_s": 17.41,
+  "gateway_cpu_us_per_tick_incl_mock_chain": 212.0,
+  "gateway_peak_rss_mb": 57.8,
+  "matches": 8,
+  "preview_only_us_per_tick": 17.0,
+  "realtime_matches_per_core_est": 170.0,
+  "seats_per_match": 12,
+  "spectator_mb": 968.136474,
+  "spectator_msgs": 2754325,
+  "spectators_per_match": 25,
+  "ticks": 82111,
+  "wall_s": 5.2
+}
+gateway log lines:     8715  alerts: 0

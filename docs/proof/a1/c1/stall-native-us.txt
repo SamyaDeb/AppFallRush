@@ -1,0 +1,43 @@
+rush-sim c1 stall --reps 200 (min of 200 per measure), M2 Air, run back to back: before = 54ea903 rush-core (+ the c1 tool only), after = 410e506. End hashes must match (same result).
+
+### before (54ea903)
+stall-1249.bin tick 1249 map 0 intents [[4, 255], [5, 255], [2, 6], [0, 255], [1, 1], [4, 255], [5, 255], [4, 255], [4, 255], [1, 3], [2, 4], [3, 2]]
+  bot_input per slot (min of 200): 0:0.4us/0w 1:0.4us/0w 2:0.5us/0w 3:0.4us/0w 4:0.4us/0w 5:44.6us/1318w 6:0.8us/0w 7:0.4us/0w 8:0.7us/0w 9:0.3us/0w 10:0.5us/0w 11:0.4us/0w  sum 49.8 us
+  slice 0: from  0 ->  6  54.5 us  work 2307
+  slice 1: from  6 -> 12  11.8 us  work 1061
+  slice 2: from 12 ->  0  3.4 us  work 8
+  end hash 199d432b7010325f
+stall-1408.bin tick 1408 map 0 intents [[1, 3], [0, 255], [4, 255], [1, 0], [1, 3], [5, 255], [4, 255], [5, 255], [0, 255], [3, 5], [0, 255], [1, 2]]
+  bot_input per slot (min of 200): 0:0.5us/0w 1:1.9us/640w 2:48.2us/1318w 3:0.4us/0w 4:0.8us/0w 5:8.2us/300w 6:0.8us/0w 7:0.8us/0w 8:0.7us/0w 9:0.5us/0w 10:0.8us/0w 11:0.8us/0w  sum 64.1 us
+  slice 0: from  0 ->  3  58.9 us  work 2498
+  slice 1: from  3 ->  7  17.8 us  work 1069
+  slice 2: from  7 ->  0  12.4 us  work 951
+  end hash d94d3238f570a4df
+stall-1783.bin tick 1783 map 0 intents [[5, 255], [4, 255], [4, 255], [3, 7], [0, 255], [1, 3], [0, 255], [0, 255], [0, 255], [0, 255], [0, 255], [0, 255]]
+  bot_input per slot (min of 200): 0:0.4us/0w 1:0.4us/0w 2:0.4us/0w 3:0.4us/0w 4:0.4us/0w 5:45.0us/1318w 6:0.7us/0w 7:1.5us/432w 8:0.4us/0w 9:1.6us/410w 10:1.2us/360w 11:0.5us/0w  sum 52.9 us
+  slice 0: from  0 ->  6  53.8 us  work 2380
+  slice 1: from  6 ->  8  8.0 us  work 1142
+  slice 2: from  8 -> 11  9.9 us  work 1810
+  slice 3: from 11 ->  0  4.8 us  work 166
+  end hash 34401671d82b92ca
+
+### after (410e506)
+stall-1249.bin tick 1249 map 0 intents [[4, 255], [5, 255], [2, 6], [0, 255], [1, 1], [4, 255], [5, 255], [4, 255], [4, 255], [1, 3], [2, 4], [3, 2]]
+  bot_input per slot (min of 200): 0:0.4us/0w 1:0.4us/0w 2:0.5us/0w 3:0.4us/0w 4:0.4us/0w 5:8.4us/1318w 6:0.7us/0w 7:0.4us/0w 8:0.7us/0w 9:0.4us/0w 10:0.5us/0w 11:0.4us/0w  sum 13.5 us
+  slice 0: from  0 ->  6  18.1 us  work 2307
+  slice 1: from  6 -> 12  11.5 us  work 1061
+  slice 2: from 12 ->  0  3.4 us  work 8
+  end hash 199d432b7010325f
+stall-1408.bin tick 1408 map 0 intents [[1, 3], [0, 255], [4, 255], [1, 0], [1, 3], [5, 255], [4, 255], [5, 255], [0, 255], [3, 5], [0, 255], [1, 2]]
+  bot_input per slot (min of 200): 0:0.5us/0w 1:1.8us/640w 2:8.4us/1318w 3:0.4us/0w 4:0.7us/0w 5:2.0us/300w 6:0.7us/0w 7:0.7us/0w 8:0.7us/0w 9:0.5us/0w 10:0.7us/0w 11:0.6us/0w  sum 17.5 us
+  slice 0: from  0 ->  3  16.7 us  work 2498
+  slice 1: from  3 ->  7  10.5 us  work 1069
+  slice 2: from  7 ->  0  11.3 us  work 951
+  end hash d94d3238f570a4df
+stall-1783.bin tick 1783 map 0 intents [[5, 255], [4, 255], [4, 255], [3, 7], [0, 255], [1, 3], [0, 255], [0, 255], [0, 255], [0, 255], [0, 255], [0, 255]]
+  bot_input per slot (min of 200): 0:0.4us/0w 1:0.4us/0w 2:0.4us/0w 3:0.5us/0w 4:0.4us/0w 5:8.9us/1318w 6:0.7us/0w 7:1.5us/432w 8:0.4us/0w 9:1.5us/410w 10:1.2us/360w 11:0.4us/0w  sum 16.6 us
+  slice 0: from  0 ->  6  18.7 us  work 2380
+  slice 1: from  6 ->  8  7.6 us  work 1142
+  slice 2: from  8 -> 11  9.6 us  work 1810
+  slice 3: from 11 ->  0  4.8 us  work 166
+  end hash 34401671d82b92ca

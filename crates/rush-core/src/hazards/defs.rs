@@ -75,6 +75,8 @@ macro_rules! scalar_def {
         pub struct $name { $(pub $f: i32),* }
         impl $name {
             pub const WORDS: usize = [$(stringify!($f)),*].len();
+            /// Every field 0 (= `Default`, usable in `const`).
+            pub const ZERO: Self = $name { $($f: 0),* };
             pub fn read(w: &[i32]) -> Self {
                 let mut _i = 0usize;
                 $name { $($f: { let v = w[_i]; _i += 1; v }),* }

@@ -1,0 +1,54 @@
+# Arena gateway (docs/arena/04, 17 §5). Its OWN workspace, deliberately not a member of crates/:
+# - crates/ is rush-core's frozen workspace (Cargo.lock, release profile panic=abort + fat LTO tuned for the sim);
+#   tokio / axum / sqlite would churn that lock file and its profiles;
+# - rush-core is a path dependency, so the gateway always builds the exact source the program and WASM build.
+[package]
+name = "arena-gateway"
+version = "0.1.0"
+edition = "2021"
+license = "UNLICENSED"
+publish = false
+
+[workspace]
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+rush-core = { path = "../../crates/rush-core" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "=0.10.9"
+hmac = "0.12.1"
+hex = "0.4"
+base64 = "0.22"
+async-trait = "0.1.89"
+tokio = { version = "1", features = ["full"] }
+axum = { version = "0.8", features = ["ws", "macros"] }
+futures-util = { version = "0.3", default-features = false, features = ["sink", "std"] }
+getrandom = "0.3"
+reqwest = { version = "0.12", default-features = false, features = ["json"] }
+tokio-tungstenite = { version = "0.28", optional = true }
+
+[dev-dependencies]
+tokio = { version = "1", features = ["sync", "rt", "rt-multi-thread", "macros", "time"] }
+jsonschema = { version = "0.63", default-features = false }
+regex = "1"
+tokio-tungstenite = "0.28"
+reqwest = { version = "0.12", default-features = false, features = ["json"] }
+futures-util = "0.3"
+
+[profile.dev]
+overflow-checks = true
+
+[profile.test]
+opt-level = 2
+
+[[bin]]
+name = "arena-load"
+path = "src/bin/arena-load.rs"
+required-features = ["load"]
+
+[features]
+# the load client (dev tool): pulls in the WebSocket / HTTP client crates
+load = ["dep:tokio-tungstenite"]

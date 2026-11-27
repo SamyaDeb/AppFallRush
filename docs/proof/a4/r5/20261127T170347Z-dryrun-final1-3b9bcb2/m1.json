@@ -1,0 +1,413 @@
+{
+ "match": 1,
+ "seed": 1,
+ "rounds": "final_only",
+ "econ": {
+  "mode": "harness",
+  "bet": {
+   "market": 0,
+   "outcome": 11,
+   "amount": "10 RUSH",
+   "tx": "YuANvUtD3JUHqvBffFGjgev1z5yTXSJCKoimKBtcs8pRc5nNTEK9w3aEtnniUTQRd1vqbch1Sw4MsLTUXy1bVDC",
+   "beat": 0
+  },
+  "drop": {
+   "kind": 3,
+   "tx": "5UExx1VAZEwhmvcVbQ9ehZrA67k5RbP4otzSkuePfatrBaUwR5qbbb5N96RthGggESC1d8zCuQkrDqSDc3uDjzhV",
+   "beat": 3,
+   "tick": 151
+  },
+  "attempts": {
+   "bet": 1,
+   "drop": 1
+  },
+  "openMarkets": {
+   "tx": "53ws7MumGcpjRFBVtociqB4ayNTFxBdnd1d98D3M1s8zMCmbJFp6DnX8nZq5KFh9JmUYk9xnR5awjkv69kVHSACe"
+  },
+  "markets": [
+   {
+    "k": 0,
+    "match": true,
+    "status": 3,
+    "pool": "10000000",
+    "bets": 1,
+    "paid": 1
+   },
+   {
+    "k": 1,
+    "match": true,
+    "status": 3,
+    "pool": "0",
+    "bets": 0,
+    "paid": 0
+   },
+   {
+    "k": 2,
+    "match": true,
+    "status": 3,
+    "pool": "0",
+    "bets": 0,
+    "paid": 0
+   },
+   {
+    "k": 3,
+    "match": true,
+    "status": 3,
+    "pool": "0",
+    "bets": 0,
+    "paid": 0
+   },
+   {
+    "k": 4,
+    "match": true,
+    "status": 3,
+    "pool": "0",
+    "bets": 0,
+    "paid": 0
+   }
+  ],
+  "dropQueueCount": 1,
+  "dropsInReplay": [
+   {
+    "beat": 4,
+    "drop_cut": 1,
+    "drops": "03"
+   },
+   {
+    "beat": 5,
+    "drop_cut": 1,
+    "drops": "03"
+   },
+   {
+    "beat": 6,
+    "drop_cut": 1,
+    "drops": "03"
+   },
+   {
+    "beat": 7,
+    "drop_cut": 1,
+    "drops": "03"
+   },
+   {
+    "beat": 8,
+    "drop_cut": 1,
+    "drops": "03"
+   },
+   {
+    "beat": 9,
+    "drop_cut": 1,
+    "drops": "03"
+   },
+   {
+    "beat": 10,
+    "drop_cut": 1,
+    "drops": "03"
+   },
+   {
+    "beat": 11,
+    "drop_cut": 1,
+    "drops": "03"
+   },
+   {
+    "beat": 12,
+    "drop_cut": 1,
+    "drops": "03"
+   },
+   {
+    "beat": 13,
+    "drop_cut": 1,
+    "drops": "03"
+   },
+   {
+    "beat": 14,
+    "drop_cut": 1,
+    "drops": "03"
+   },
+   {
+    "beat": 15,
+    "drop_cut": 1,
+    "drops": "03"
+   },
+   {
+    "beat": 16,
+    "drop_cut": 1,
+    "drops": "03"
+   },
+   {
+    "beat": 17,
+    "drop_cut": 1,
+    "drops": "03"
+   },
+   {
+    "beat": 18,
+    "drop_cut": 1,
+    "drops": "03"
+   },
+   {
+    "beat": 19,
+    "drop_cut": 1,
+    "drops": "03"
+   },
+   {
+    "beat": 20,
+    "drop_cut": 1,
+    "drops": "03"
+   },
+   {
+    "beat": 21,
+    "drop_cut": 1,
+    "drops": "03"
+   },
+   {
+    "beat": 22,
+    "drop_cut": 1,
+    "drops": "03"
+   },
+   {
+    "beat": 23,
+    "drop_cut": 1,
+    "drops": "03"
+   },
+   {
+    "beat": 24,
+    "drop_cut": 1,
+    "drops": "03"
+   },
+   {
+    "beat": 25,
+    "drop_cut": 1,
+    "drops": "03"
+   },
+   {
+    "beat": 26,
+    "drop_cut": 1,
+    "drops": "03"
+   },
+   {
+    "beat": 27,
+    "drop_cut": 1,
+    "drops": "03"
+   },
+   {
+    "beat": 28,
+    "drop_cut": 1,
+    "drops": "03"
+   },
+   {
+    "beat": 29,
+    "drop_cut": 1,
+    "drops": "03"
+   },
+   {
+    "beat": 30,
+    "drop_cut": 1,
+    "drops": "03"
+   },
+   {
+    "beat": 31,
+    "drop_cut": 1,
+    "drops": "03"
+   },
+   {
+    "beat": 32,
+    "drop_cut": 1,
+    "drops": "03"
+   },
+   {
+    "beat": 33,
+    "drop_cut": 1,
+    "drops": "03"
+   },
+   {
+    "beat": 34,
+    "drop_cut": 1,
+    "drops": "03"
+   },
+   {
+    "beat": 35,
+    "drop_cut": 1,
+    "drops": "03"
+   },
+   {
+    "beat": 36,
+    "drop_cut": 1,
+    "drops": "03"
+   },
+   {
+    "beat": 37,
+    "drop_cut": 1,
+    "drops": "03"
+   }
+  ]
+ },
+ "kill": null,
+ "pace": "1",
+ "world": "w-366ce04e58041a29",
+ "createS": 1.686,
+ "matchPda": "Ft4dMtURKRa87Ns1T9n2D9Nm2nbfirGVgoHMBBctMBQp",
+ "arenaId": 5,
+ "houseSeats": 3,
+ "outcome": "finished",
+ "champion": 255,
+ "chainStatus": "created",
+ "wallS": 256.297,
+ "beats": 38,
+ "decisionBeats": 26,
+ "beatMs": {
+  "n": 38,
+  "p50": 3683,
+  "p95": 3821,
+  "max": 3864
+ },
+ "preview": {
+  "replayBeats": 38,
+  "chainGates": 39,
+  "compared": 38,
+  "equal": 38,
+  "mismatch": [],
+  "missingChain": [],
+  "notVerified": [],
+  "tickDiff": [],
+  "verifyFrames": 38,
+  "verifyOk": 38,
+  "verifyBad": [],
+  "verifyMissingChain": 0,
+  "reloads": 0
+ },
+ "p0": {
+  "total": 0,
+  "alerts": [],
+  "gatewayCounterGlobal": 0
+ },
+ "intents": {
+  "submitted": 67,
+  "nonAuto": 58,
+  "auto": 9,
+  "refused": 0,
+  "byMode": {
+   "final": 58
+  },
+  "decisionBeats": 26,
+  "late": 0
+ },
+ "tx": {
+  "commitEvents": 100,
+  "commitTxs": 38,
+  "revealEvents": 100,
+  "revealTxs": 38,
+  "advanceEvents": 38,
+  "advanceTxs": 38,
+  "settleTx": [],
+  "abortTx": []
+ },
+ "bridge": null,
+ "bridgeAlerts": [],
+ "bridgeResume": [
+  {
+   "t": "2026-11-27T17:09:53.405Z",
+   "ev": "resume",
+   "Ft4dMtURKRa87Ns1T9n2D9Nm2nbfirGVgoHMBBctMBQp": "finish"
+  }
+ ],
+ "crankCu": {
+  "n": 60,
+  "inspected": 63,
+  "max": 97724,
+  "p50": 86072,
+  "avg": 70270,
+  "of": "latest landed cranks on the WorldAcc"
+ },
+ "harnessSettle": {
+  "by": "r5 harness (bridge Track F stub)",
+  "settle": [
+   {
+    "k": 0,
+    "tx": "SsRr1fewMUEUW8njsaXD2swWrjSERxa9t4XJePoACcSLpDD67pX3Xyjgmjz2FWZcTvXAxConMo4Xwvgqya97N9z",
+    "err": null
+   },
+   {
+    "k": 1,
+    "tx": "51Tph9rsYkYrGM4ZbBbsDvZVCr7eHKtvq56mieyj6cL3EiBZq9CpdxbW5cFeBBzyQomt1eqMrkKfx6aktopuLuU7",
+    "err": null
+   },
+   {
+    "k": 2,
+    "tx": "2UjjN292ENkeCmk74F7HSP6ZPCA5jtHifTCooe4UhgnhURPdgXaVN64mMre9w2dcezXQSHMkRuDHhFZqxxQU1VHh",
+    "err": null
+   },
+   {
+    "k": 3,
+    "tx": "3w4oZFZr7DiLiTD1tRpunf6iVqLn3RKYApRxCrEp8pa1o3vJYArexTVWKK4dgHjFyqi65oJhe2H6QTeaDvuQohPE",
+    "err": null
+   },
+   {
+    "k": 4,
+    "tx": "3W4npuQhTQ5CkvuGHkV4fwcmVHnAyM5zRNQAi9m1D7mkv2i5BGJ9dj1Q7VFWs9V9NxGAa9kJFJR41sETEcZp8KKk",
+    "err": null
+   }
+  ],
+  "t": 137120,
+  "writeReceipt": {
+   "tx": "4YaCCDjmjMGsSm7rZLTNiNKQejF24WoxceEjz7yYKxVHKsXXffiDsnGqnAi4m9zb266JzFYX8ZMSuZxLMTdouFYA",
+   "err": null
+  },
+  "finalize": {
+   "tx": "4Qd6chz17REN3RuKhEDrpMSy8TiNQ6YDFuTT7J3Py3MRcC2mvrU3MnxVAmncAUbAgxtYePdzmEsj2ZPU4uyh1cmc",
+   "err": null
+  },
+  "backOnSolana": false,
+  "bridgeRestarted": true
+ },
+ "settle": {
+  "owner": "DELeGGvXpWV2fqJUhqcF5ZSYMS4JTLjteaAMARRSaeSh",
+  "status": "created",
+  "flags": 0,
+  "champion": 255,
+  "currentRound": 0,
+  "receipt": {
+   "flags": 0,
+   "drops": 0,
+   "dropSpent": "0",
+   "crown": "11111111111111111111111111111111",
+   "markets": [
+    {
+     "pool": "0",
+     "winners": 0,
+     "status": 0
+    },
+    {
+     "pool": "0",
+     "winners": 0,
+     "status": 0
+    },
+    {
+     "pool": "0",
+     "winners": 0,
+     "status": 0
+    },
+    {
+     "pool": "0",
+     "winners": 0,
+     "status": 0
+    },
+    {
+     "pool": "0",
+     "winners": 0,
+     "status": 0
+    }
+   ],
+   "xflags": 0,
+   "vault": null
+  },
+  "crown": {
+   "exists": false,
+   "note": "no Crown (no W3c vault flag in this build's receipt)"
+  }
+ },
+ "gatewayAlerts": [],
+ "ws": {
+  "frames": 2437,
+  "reconnects": 0
+ },
+ "pollErrors": 0
+}

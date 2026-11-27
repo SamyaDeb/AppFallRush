@@ -235,3 +235,109 @@ seed. 40 s of RUSH per arm.
   build is never byte-identical to the live program; W3's "feature-off .so unchanged" check compares before / after W3
   within this repo.
 - FallRush untouched: HEAD `d0a7bfe` and its working-tree status identical before and after.
+
+## 9. C1: bounded CU per `step_slice` (2026-11-27, branch `cp/a-core`)
+
+Finding C1 (`docs/arena/reviews/PHASE1-REVIEW.md`): in 2 of 13 gated matches one bot's step needed > 1.4M CU at
+`SLICE_WORK`, so the match stalled. Fixed with **identical-results speed-ups only** (no version gate, no new pins);
+the escalation (`WORLD_VERSION_METER`) was not needed. Code: `2249fbc`; bound test: `565e05a`; every result below was
+run at `410e506` (rush-core tree clean; files in `docs/proof/a1/c1/`).
+
+### 9.1 What changed (rush-core; every `Scene::spend` keeps its place, amount and order)
+- `hazards::sweeper_contact` / `mallet_contact`: the vertical test and an **exact** reach cull run before the pose
+  (phase + trig). Bounds proven in the comments (`sweeper_out_of_reach`: bar point `|b| < arm + arm/2^14 + 1` from the
+  table's `sin² + cos² ≤ (2^15 + 2)²`; `mallet_out_of_reach`: head inside `pivot ± |arm|` on the swing axis and in y);
+  tests `trig_table_norm_bounds` (all 65,536 phases; worst `sin² + cos² = 1,073,808,346`) and
+  `culls_are_exact_near_the_reach` (brute force over phases).
+- `nav::hazard_at`: a per-path-check `Knock` memo (spinner / mallet defs, sweeper start, ball count decoded once per
+  `path_clear` / `path_clear_ahead`, filled after the first probe's `spend`), no `Hazards` copy per probe;
+  `ball_near` skips a lane whose box (grown by the test margins) cannot pass (`ball_lane_near`: every `BallK::pos` lies
+  in the lane's per-axis box).
+- Route planning: `best_route` walks each route once (`metrics`), SAFE skips the length walk of a riskier route than
+  the best so far (lexicographic key, same pick), `usable` reads only action / arg and is memoised per section in
+  `RouteTable` (`use_sec`, `usable`; `Scene` 3,912 → 3,920 B, test `scene_fits_one_sbf_frame` ≤ 3,936), route words
+  read from the section bytes (`MapView::bot_bytes`). The per-section metrics cache in `RouteTable` and the per-`t60`
+  pose memo shared by all bots were **not** built: `Scene` has ~170 B left in the 4 KB frame the program builds it in
+  (`heap_scene`), and the bound is met without them.
+- `bots::diag` (doc-hidden hooks for the harness), `rush-sim c1 stall`, `crates/rush-sim/c1-diff/`.
+
+### 9.2 Identical results
+| Proof | Command | Result |
+|---|---|---|
+| Golden vectors | `rush-sim vectors check` (+ `--intents`), release; debug + WASM in `p1-check.sh` | 10/10 files OK (6 P1–P4 + 4 intent files), digests unchanged |
+| AUTO identity vs `6a27a18` (A1 §0 method) | `rush-sim run --rate 30`, seeds 1–12, whole tick and `SLICE=2000`, old built from `git archive 6a27a18` | **24/24 transcripts identical** (`auto-identity.txt`) |
+| Differential, full matches with intents | `crates/rush-sim/c1-diff/run.sh matches 1 48` (54ea903 built as `rush_core_old`): League on, rosters all-agents / 6 agents / random, every 4th a gated Final, random intents every beat (1 in 16 arbitrary bytes), random Chaos Drops, `step_slice(SLICE_WORK)` | **48/48 identical**: 396,582 ticks, 950,166 slice boundaries (next, work, capped, World hash), World bytes every tick, 4,875 beats, 38,996 intents set, 9,384 capped steps; all 48 reach DONE (`diff-matches.txt`) |
+| Committed gated dumps | `run.sh dumps docs/proof/a3/local/r4-local-m{1,2,3}.bin` (W3PV1, the local-stack R4 run) | **3 files, 508 gates**: old = new = the chain's World at every gate; end hashes `b70fcd18…`, `3efb5676…`, `2de17c92…` = `preview-r4.txt` (`diff-dumps.txt`). The 13 Phase-1 LiteSVM pins' dumps are not committed (E3), so the 48 matches stand in for them. |
+| Fuzz, old vs new | `run.sh fuzz 1000000 1` (seeded): per map (6 blobs), `hazard_at` in path-check runs of 1–128 probes sharing the memo with a random work meter / cap (results, work spent, probes left), `ball_near`, `best_route` (all prefs incl. FOLLOW, random routes / positions) | **0 differences**; ≥ 1,000,000 cases each per map (6.0M probes, 19.6k–49k hits on hazard maps; 6M `ball_near`; 6M `best_route`) (`diff-fuzz.txt`) |
+| `scripts/p1-check.sh` | | OK: 88 + 4 + 1 + 1 tests (2 ignored), clippy `-D warnings`, float scan, 10/10 vectors native (debug) and WASM, no_std build (`p1-check.txt`) |
+| sBPF parity | `cargo build-sbf` + `tests/parity.rs` | 10/10 files OK (`sbf-parity.txt`) |
+
+### 9.3 Native µs (`stall-native-us.txt`, min of 200, back to back, same end hashes)
+| Stall World | heavy seat `bot_input` before → after | slice 0 before → after |
+|---|---|---|
+| stall-1249 (slot 5, PATIENT) | 44.6 → 8.4 µs | 54.5 → 18.1 µs |
+| stall-1408 (slot 2, PATIENT) | 48.2 → 8.4 µs | 58.9 → 16.7 µs |
+| stall-1783 (slot 5, TAKE_ROUTE 3) | 45.0 → 8.9 µs | 53.8 → 18.7 µs |
+
+### 9.4 The hard bound (sBPF, `tests/bound.rs`, `sbf-bound.txt`)
+`[0x20, 8, from, budget, 12 intents]` runs one `step_slice` with the beat's intents; CU = `sol_remaining_compute_units`
+around the call (tx CU adds ≈ 30k). Every call is checked against native `step_slice` (next + World bytes).
+Fixtures: (a) the 3 stall Worlds; (b) 45 clones (every seat = the heavy seat, 3 glance ticks, 5 intents); (c) 54
+"parked" Worlds (12 bots on BlockPartyDash's WaitClear look-ahead points, 3 glance ticks × 6 hazard phases, the
+route / margin intents); (d) 30 scan fixtures = the heaviest native slices of 4 League matches on every map. Each
+(a)–(c) fixture runs its tick's chain from 0 and a slice from every `from` 1..=12. **2,044 calls, 0 failures.**
+
+| Fixtures | max CU per call | headroom to 1.0M |
+|---|---|---|
+| stall Worlds (before C1: **1,408,835**, baseline at 54ea903) | 499,662 (stall-1783 from 0, 2,380 work); 525,752 after §9.6 | 500,338 (474,248 after §9.6) |
+| clones | 431,493 | |
+| parked WaitClear | 465,702 | |
+| scan (all maps) | 484,704 | |
+| **all** | **499,662** | **500,338** |
+
+Meter honesty: `CU ≤ 130 × work + 250,000` holds for every call; worst `CU − 130·work` = 217,213. By players stepped
+in the call: 0 (end of tick only) 192,005 · 1: 209,887 · 2: 209,642 · 3: 217,213 · 4–6: ≤ 204,259. So the unmetered part
+is a fixed cost (scene pose + director + end-of-tick ≈ 72–85k, + `separate` / rules when the call ends the tick) plus
+≈ 20k per light player beyond `PLAYER_BASE_WORK`; 250,000 = measured worst + ≈ 15 %. Before C1 the heavy seat alone
+broke it (worst 1,101,976 over 130·work).
+
+Side effect (`sbf-intents-cu.md`, whole tick per tx): BlockPartyDash intents worst tick 1,971,796 → 1,101,760 CU,
+p50 915,710 → 896,691; the 3-agent Final 278,598 (bar ≤ 300,000).
+
+Run: `scripts/c1-bound.sh` (or `scripts/a1-sbf.sh`, which now includes `--test bound`).
+
+### 9.5 Not done / notes
+- The bound holds on today's maps and bot tiers with ≈ 2× headroom; it is a measured bound over the fixtures, not a
+  proof by construction. A new map with many more hazards / waypoints, or a new tier, should re-run `c1-bound.sh`; if
+  it fails, the version-gated meter (review §C1 escalation) is the fallback.
+- `rc_hazards` was already exported by `rush-core-ffi` (it `include!`s `rush-core-wasm/src/abi.rs`); added the vector
+  test `crates/rush-core-ffi/tests/hazards.rs` (golden `hazards_v1.txt`, 18 cases, 6 maps × 3 seeds) and
+  `tests/hazards-wasm.mjs` (the WASM build matches the same golden: OK).
+
+### 9.6 Review fixes (`7a38dc9`, `7bafd2d`; results re-run at `7bafd2d`, `a1/c1/review-*.txt`, `sbf-bound.txt`)
+- **Low 1 / Low 2 (overflow and wrap at absurd magnitudes):** every cull now runs only when all the magnitudes it
+  and the full test touch are below `hazards::CULL_LIM` = 2^29 mm (sweeper: reach, arm, `qx`, `qz`; mallet: reach,
+  arm, head half width, pivot, feet; ball lane: reach, radius, lane ends, probe). Inside, no i32 wrap
+  (`mallet_head`, `BallK::pos`, the differences) and no i64 overflow (`lim² < 2^62`, the full tests' sums of
+  squares < 2^63) on either side, so the real-number bounds are exact; outside, the pre-C1 full test runs unchanged.
+  I did not rely on map validation: `MapView::new` checks section bounds, not coordinate ranges. The mallet / lane
+  range bits are computed once per path check (`Knock`) and the probe's once per probe (`mallet_contact_with`,
+  `mallet_def_small`, `lane_small`). A first per-call version cost ≈ 155k CU on the stall slice; hoisted, it costs
+  ≈ 26k.
+- **Tests:** `huge_sweeper_counter_example_is_identical` (reach 2·10^9, arm 1.1·10^9, the capsule on the pivot:
+  contact in both), `culls_match_the_full_test_on_extreme_arguments` (200,000 cases vs the 54ea903 functions copied
+  into the test; equal, or both panic under overflow checks); `cargo test -p rush-core --release`: 90 + 4 pass
+  (2 ignored).
+- **c1-diff fuzz** (`run.sh fuzz 250000 11`): plus 250,000 extreme-argument cases × (sweeper, mallet, one ball lane):
+  390,470 equal (44,730 contacts), 359,530 both panic, 0 differ. Plus `usable` compared on every route; **no shipped
+  map has an unusable route** (0 of 11,500 / 8,500 checks on BlockPartyDash / GooTower), so `run.sh` also builds a
+  BlockPartyDash with every gate door closed for good (mode 0, open 10 ticks): 5,500 of 11,500 route checks
+  unusable, best_route and usable equal. 0 differences in total.
+- **Matches** 101–116: 16/16 identical (113,470 ticks, 297,233 slice boundaries, 11,261 intents set). **Dumps:** 3
+  files, 508 gates, old = new = the chain. **Vectors:** 10/10 OK.
+- **bound.rs:** each fixture group must run > 0 calls (asserted; an empty stall dir fails); the transaction CU is
+  bounded too (≤ 1,300,000). Re-run (`c1-bound.sh` steps under the heavy lock): 2,044 calls, 0 failures. Max CU per
+  call: stall 525,752 · clones 456,732 · parked 490,802 · scan 511,179; headroom 474,248; max transaction 555,936; the
+  worst CU − 130·work is 224,534 (allowance 250,000).
+- `scene_fits_one_sbf_frame` lives in `crates/rush-sim/src/c1.rs` and asserts `size_of::<Scene>() ≤ 3,936` B (3,920
+  now).

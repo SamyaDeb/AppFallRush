@@ -25,6 +25,8 @@
 //! - WaitClear with `Arg ≥ 1` samples the next `Arg` points at run speed (no per-point dwell / jump arc); the G4.2 run-up
 //!   before jumps is dropped; the 7-heading rolling-ball dodge becomes "side-step or stop".
 
+#[doc(hidden)]
+pub mod diag;
 pub mod intent;
 mod nav;
 mod plans;

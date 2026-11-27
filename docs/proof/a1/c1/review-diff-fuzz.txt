@@ -1,0 +1,10 @@
+c1-diff: old = 54ea903 (54ea903), new = 7bafd2d rush-core
+extremes: 250000 cases x 3 (sweeper, mallet, ball lane): 390470 equal (44730 contacts), 359530 both panic, 0 differ
+BlockPartyDash: hazard_at 250018 probes (4879 hit) in path-check runs, ball_near 250000 (4122 near), best_route 250000 (126334 picked a route), usable 11500 route checks (0 unusable); batches 500
+GooTower: hazard_at 250060 probes (6904 hit) in path-check runs, ball_near 250000 (2727 near), best_route 250000 (175159 picked a route), usable 8500 route checks (0 unusable); batches 500
+StarScramble: hazard_at 250065 probes (13306 hit) in path-check runs, ball_near 250000 (0 near), best_route 250000 (0 picked a route), usable 0 route checks (0 unusable); batches 500
+CrumbleShelf: hazard_at 250041 probes (0 hit) in path-check runs, ball_near 250000 (0 near), best_route 250000 (0 picked a route), usable 0 route checks (0 unusable); batches 500
+Lobby: hazard_at 250032 probes (0 hit) in path-check runs, ball_near 250000 (0 near), best_route 250000 (0 picked a route), usable 0 route checks (0 unusable); batches 500
+Sandbox: hazard_at 250097 probes (9900 hit) in path-check runs, ball_near 250000 (4828 near), best_route 250000 (0 picked a route), usable 0 route checks (0 unusable); batches 500
+BlockPartyDash-doors-closed: hazard_at 250050 probes (5029 hit) in path-check runs, ball_near 250000 (4223 near), best_route 250000 (101597 picked a route), usable 11500 route checks (5500 unusable); batches 500
+fuzz: 0 differences

@@ -1,0 +1,28 @@
+{
+  "view": "player", "status": "running", "phase": "decide", "format": "league", "rounds": "full",
+  "round": 4, "round_name": "Lid Flip (Final)", "mode": "final", "beat": 17, "moves": 61, "deadline_s": 8.7,
+  "applied_to_beat": null,
+  "you": {"id": "byte-7a1", "name": "Byte", "kind": "BYTE", "slot": 3, "alive": true, "qualified": false,
+          "intent": "go_region NE", "height_m": 2.0, "falls": 1, "hits": 2},
+  "round_facts": {"final": {"lit_now": [12, 31], "lighting_next_beat": [7], "open": [40], "your_lid": 22,
+                            "your_shelf": "upper", "sweeper_next_lids": [23, 24], "ring_retires_in_beats": 4}},
+  "rivals": [
+    {"id": "byte-7a1", "name": "Byte", "kind": "BYTE", "alive": true, "out": false, "qualified": false, "is_you": true,
+     "rank": 2, "score": 0, "intent_seen": "go_region NE"},
+    {"id": "house-bolt", "name": "Bolt the Bully", "kind": "HOUSE", "alive": true, "out": false, "qualified": false,
+     "is_you": false, "rank": 1, "score": 0, "distance_m": 2.2, "intent_seen": "hunt byte-7a1"},
+    {"id": "house-nell", "name": "Nervous Nell", "kind": "HOUSE", "alive": true, "out": false, "qualified": false,
+     "is_you": false, "rank": 3, "score": 0, "distance_m": 6.4, "intent_seen": "hold_ground"}
+  ],
+  "events": ["bumped_by: house-bolt", "lid_open: 40"],
+  "radio": [{"from": "house-bolt", "text": "Going down, Byte."}],
+  "plan": {"sealed": true, "revealed": "hunter:NE:house-bolt"},
+  "onchain": {"match": "9fQe1bXb6s7h2vTqkq5q1Q9dqTn6bLwKz8u3WmZtYp2D",
+              "beat": {"beat": 16, "committed": true, "revealed": true, "advanced": true, "verified": true},
+              "last_tx": "5KxZ9rjQe8yYw1mH3n4p5q6r7s8t9u1v2w3x4y5z6a7b8c9d"},
+  "legal_intents": [{"name": "auto", "arg_kind": "none"}, {"name": "go_region", "arg_kind": "region"},
+                    {"name": "hold_ground", "arg_kind": "none"}, {"name": "hunt", "arg_kind": "rival"},
+                    {"name": "take_shelf", "arg_kind": "shelf"}, {"name": "bait", "arg_kind": "rival"}],
+  "result": {"champion": false, "rounds_survived": 3, "place": null, "crown_vault": null},
+  "error": null
+}

@@ -490,9 +490,8 @@ pub fn sweeper_dir(d: &SweeperDef, t60: i64) -> (i32, i32) {
 }
 
 pub fn sweeper_contact(d: &SweeperDef, t60: i64, f: IVec3, r: i32, h: i32) -> Option<[i32; 2]> {
-    let p = phase_at(t60, d.period_ticks, d.phase16);
-    let c = cs(p) as i64;
-    let s = sn(p) as i64;
+    // C1: the vertical test and the exact horizontal cull below run before the pose (phase + trig); both are
+    // functions of the def and the capsule only, so the result is the same as testing them after it.
     let by = (d.pivot_y + d.bar_height) as i64;
     let y0 = (f.y + r) as i64;
     let y1 = (f.y + h - r) as i64;
@@ -503,6 +502,12 @@ pub fn sweeper_contact(d: &SweeperDef, t60: i64, f: IVec3, r: i32, h: i32) -> Op
     }
     let qx = (f.x - d.pivot_x) as i64;
     let qz = (f.z - d.pivot_z) as i64;
+    if d.arm >= 0 && cull_small(reach) && cull_small(d.arm as i64) && cull_small(qx) && cull_small(qz) && sweeper_out_of_reach(d.arm, reach, qx, qz) {
+        return None;
+    }
+    let p = phase_at(t60, d.period_ticks, d.phase16);
+    let c = cs(p) as i64;
+    let s = sn(p) as i64;
     let tt = round_shift(qx * c + qz * s, 15).clamp(-(d.arm as i64), d.arm as i64);
     let ex = qx - round_shift(c * tt, 15);
     let ez = qz - round_shift(s * tt, 15);
@@ -518,6 +523,38 @@ pub fn sweeper_contact(d: &SweeperDef, t60: i64, f: IVec3, r: i32, h: i32) -> Op
     } else {
         Some([nrm[0], nrm[2]])
     }
+}
+
+/// The C1 culls run only when every magnitude they and the full test touch is below [`CULL_LIM`] (2^29 mm ≈ 537 km;
+/// every map is far inside). Then neither the cull nor the full test can overflow (i32 differences, i64 squares), and
+/// the real-number bounds below hold exactly. Otherwise the full test runs unchanged (same result by construction,
+/// including any wrap or overflow panic the full test itself has at absurd values).
+pub const CULL_LIM: i64 = 1 << 29;
+
+/// `|v| < CULL_LIM` in one unsigned compare (the culls' range guard; cheap on sBPF).
+#[inline(always)]
+pub const fn cull_small(v: i64) -> bool {
+    (v.wrapping_add(CULL_LIM) as u64) < (2 * CULL_LIM) as u64
+}
+
+/// C1 exact cull of [`sweeper_contact`]: true only when the bar cannot reach the capsule axis at any phase.
+/// Called only within [`CULL_LIM`] (`reach`, `arm`, `qx`, `qz`): `lim < 2^31`, so `lim²` and `qx² + qz²` fit i64, and
+/// the full test's `|ex|, |ez| < 2^30` and `dv < reach < 2^29` keep its sums of squares below 2^62 (no overflow).
+///
+/// The bar's closest point is `b = (round(c·tt / 2^15), round(s·tt / 2^15))` with `|tt| ≤ arm` and, over the whole
+/// trig table, `c² + s² ≤ (2^15 + 2)²` (test `trig_table_norm_bounds`; the worst is ≈ (2^15 + 1.02)²). Each rounding adds at most ½, so
+/// `|b| ≤ arm·(2^15 + 2)/2^15 + ½·√2 < arm + arm/2^14 + 1 ≤ B = arm + ⌊arm/2^14⌋ + 2`. The contact test needs
+/// `|e|² + dv² < reach²` with `e = q − b`, and `|e| ≥ |q| − |b| > |q| − B`. So `|q| ≥ reach + B` ⇒ `|e| > reach` ⇒ no
+/// contact. `|q| ≥ max(|qx|, |qz|)`, so the per-axis test comes first. Skipped for a negative `arm` (the full test's
+/// clamp panics there).
+#[inline]
+fn sweeper_out_of_reach(arm: i32, reach: i64, qx: i64, qz: i64) -> bool {
+    let a = (arm as i64).abs();
+    let lim = reach + a + a / 16384 + 2;
+    if qx.abs() >= lim || qz.abs() >= lim {
+        return true;
+    }
+    qx * qx + qz * qz >= lim * lim
 }
 
 // ------------------------------------------------------------------ conveyor
@@ -628,12 +665,29 @@ pub fn mallet_head(d: &MalletDef, t60: i64) -> (IVec3, i32) {
 
 /// `MalletContactMm`.
 pub fn mallet_contact(d: &MalletDef, t60: i64, f: IVec3, r: i32, h: i32) -> Option<[i32; 2]> {
-    let (hd, vs) = mallet_head(d, t60);
+    mallet_contact_with(d, t60, f, r, h, mallet_def_small(d) && cull_small(f.x as i64) && cull_small(f.y as i64) && cull_small(f.z as i64))
+}
+
+/// The def half of the [`mallet_contact`] cull guard: arm, head half width and pivot within [`CULL_LIM`].
+#[inline]
+pub fn mallet_def_small(d: &MalletDef) -> bool {
+    cull_small(d.arm as i64) && cull_small(d.head_half_width as i64) && cull_small(d.pivot_x as i64) && cull_small(d.pivot_y as i64) && cull_small(d.pivot_z as i64)
+}
+
+/// [`mallet_contact`] with the range guard given: `small` = [`mallet_def_small`] and the feet within [`CULL_LIM`]
+/// (the bot probes check the def once per path check and the feet once per probe). Same result for any `small`
+/// that is true only when those hold (false = no cull).
+#[inline]
+pub fn mallet_contact_with(d: &MalletDef, t60: i64, f: IVec3, r: i32, h: i32, small: bool) -> Option<[i32; 2]> {
     let y0 = (f.y + r) as i64;
     let y1 = (f.y + h - r) as i64;
+    let reach = (r + d.head_radius) as i64;
+    if small && cull_small(reach) && mallet_out_of_reach(d, f, y0, y1, reach) {
+        return None; // C1: exact cull before the pose (see `mallet_out_of_reach`)
+    }
+    let (hd, vs) = mallet_head(d, t60);
     let hy = hd.y as i64;
     let dv = if hy < y0 { y0 - hy } else if hy > y1 { hy - y1 } else { 0 };
-    let reach = (r + d.head_radius) as i64;
     if dv >= reach {
         return None;
     }
@@ -645,6 +699,42 @@ pub fn mallet_contact(d: &MalletDef, t60: i64, f: IVec3, r: i32, h: i32) -> Opti
     }
     let dir = if vs != 0 { vs } else if dw >= 0 { 1 } else { -1 };
     Some(if d.swing_axis == 0 { [dir * ONE_Q15, 0] } else { [0, dir * ONE_Q15] })
+}
+
+/// C1 exact cull of [`mallet_contact`]: true only when the head cannot reach the capsule at any phase.
+///
+/// [`mallet_head`]: the head is the pivot moved by `off = round(arm·sin a / 2^15)` along the swing axis and by
+/// `−round(arm·cos a / 2^15)` in y; the other horizontal axis is the pivot's exactly. With `|sin|, |cos| ≤ 2^15` over
+/// the trig table (test `trig_table_norm_bounds`), `|arm·sin| ≤ A·2^15` (A = |arm|) rounds to at most A. So the head
+/// lies in `[pivot − A, pivot + A]` on the swing axis and in y. The contact test needs `dv < reach` and
+/// `eu² + dw² + dv² < reach²`, where `eu` is exact and `|dw| ≥ max(0, |f_w − pivot_w| − A)`. `dv` (the distance of the
+/// head's y from the capsule's `[y0, y1]`, as the contact test computes it) is non-increasing for `hy < y0` and
+/// non-decreasing for `hy ≥ y0`, so over `hy ∈ [L, U]` it is at least `y0 − U` when `U < y0`, `L − y1` when
+/// `L ≥ y0` and `L > y1`, else 0. Lower bounds that already fail the test ⇒ no contact at any phase.
+/// Called only within [`CULL_LIM`] (reach, arm, half width, pivot, feet): the head's `pivot ± A` and `f − head` stay
+/// inside i32 (no wrap in [`mallet_head`] / the full test), and every square is of a value < 2^31 (no i64 overflow).
+#[inline]
+fn mallet_out_of_reach(d: &MalletDef, f: IVec3, y0: i64, y1: i64, reach: i64) -> bool {
+    let a = (d.arm as i64).abs();
+    let (lo, hi) = (d.pivot_y as i64 - a, d.pivot_y as i64 + a);
+    let dv = if hi < y0 {
+        y0 - hi
+    } else if lo >= y0 && lo > y1 {
+        lo - y1
+    } else {
+        0
+    };
+    if dv >= reach {
+        return true;
+    }
+    let (fw, fu, pw, pu) = if d.swing_axis == 0 { (f.x, f.z, d.pivot_x, d.pivot_z) } else { (f.z, f.x, d.pivot_z, d.pivot_x) };
+    let dw = ((fw as i64 - pw as i64).abs() - a).max(0);
+    let au = (fu as i64 - pu as i64).abs();
+    let eu = if au > d.head_half_width as i64 { au - d.head_half_width as i64 } else { 0 };
+    if dw >= reach || eu >= reach {
+        return true;
+    }
+    eu * eu + dw * dw + dv * dv >= reach * reach
 }
 
 // ------------------------------------------------------------------ bumper
@@ -990,4 +1080,182 @@ pub fn drop_pos(d: &StarFieldDef, p0: IVec3, seedish: u32, age: i64) -> IVec3 {
 /// Integer √ helper re-export for hazard callers.
 pub fn isqrt(v: i64) -> i64 {
     isqrt_i64(v)
+}
+
+#[cfg(test)]
+mod c1_tests {
+    use super::*;
+
+    /// The trig facts the C1 culls (`sweeper_out_of_reach`, `mallet_out_of_reach`) rely on, over every Q16 phase:
+    /// |sin|, |cos| ≤ 2^15 and sin² + cos² ≤ (2^15 + 2)² (the table's worst is 1,073,808,346 ≈ (2^15 + 1.02)²).
+    #[test]
+    fn trig_table_norm_bounds() {
+        let one = ONE_Q15 as i64;
+        let mut mx = 0;
+        let mut p = 0;
+        while p < 65536 {
+            let (s, c) = (sin_q15(p) as i64, cos_q15(p) as i64);
+            assert!(s.abs() <= one && c.abs() <= one, "phase {p}");
+            assert!(s * s + c * c <= (one + 2) * (one + 2), "phase {p}: {}", s * s + c * c);
+            mx = mx.max(s * s + c * c);
+            p += 1;
+        }
+        eprintln!("max sin² + cos² = {mx}");
+    }
+
+    /// The culls never reject a contact: brute force over phases for capsules around each hazard (the exhaustive
+    /// old-vs-new comparison is `rush-sim/c1-diff fuzz`).
+    #[test]
+    fn culls_are_exact_near_the_reach() {
+        let sw = SweeperDef { pivot_x: 100, pivot_y: 0, pivot_z: -50, arm: 4000, bar_radius: 150, bar_height: 600, period_ticks: 90, ..Default::default() };
+        let ml = MalletDef { pivot_x: -200, pivot_y: 3000, pivot_z: 300, swing_axis: 1, arm: 2500, head_radius: 400, head_half_width: 600, amplitude_phase16: 12000, period_ticks: 75, ..Default::default() };
+        let mut hits = (0, 0);
+        let mut x = -7000;
+        while x <= 7000 {
+            let mut z = -7000;
+            while z <= 7000 {
+                for y in [-1500, -400, 0, 900, 1500, 2600] {
+                    let f = IVec3::new(x, y, z);
+                    let reach = (310 + sw.bar_radius) as i64;
+                    let any_sw = (0..180).any(|t| sweeper_contact(&sw, t, f, 310, 1000).is_some());
+                    let (qx, qz) = ((x - sw.pivot_x) as i64, (z - sw.pivot_z) as i64);
+                    if any_sw {
+                        hits.0 += 1;
+                        assert!(!sweeper_out_of_reach(sw.arm, reach, qx, qz), "sweeper cull at {f:?}");
+                    }
+                    let any_ml = (0..150).any(|t| mallet_contact(&ml, t, f, 310, 1000).is_some());
+                    if any_ml {
+                        hits.1 += 1;
+                        assert!(!mallet_out_of_reach(&ml, f, (f.y + 310) as i64, (f.y + 1000 - 310) as i64, (310 + ml.head_radius) as i64), "mallet cull at {f:?}");
+                    }
+                }
+                z += 250;
+            }
+            x += 250;
+        }
+        assert!(hits.0 > 100 && hits.1 > 100, "{hits:?}");
+    }
+
+    /// `sweeper_contact` as of 54ea903 (no cull): the reference for the C1 guard tests.
+    fn sweeper_ref(d: &SweeperDef, t60: i64, f: IVec3, r: i32, h: i32) -> Option<[i32; 2]> {
+        let p = phase_at(t60, d.period_ticks, d.phase16);
+        let c = cs(p) as i64;
+        let s = sn(p) as i64;
+        let by = (d.pivot_y + d.bar_height) as i64;
+        let y0 = (f.y + r) as i64;
+        let y1 = (f.y + h - r) as i64;
+        let dv = if by < y0 { y0 - by } else if by > y1 { by - y1 } else { 0 };
+        let reach = (r + d.bar_radius) as i64;
+        if dv >= reach {
+            return None;
+        }
+        let qx = (f.x - d.pivot_x) as i64;
+        let qz = (f.z - d.pivot_z) as i64;
+        let tt = round_shift(qx * c + qz * s, 15).clamp(-(d.arm as i64), d.arm as i64);
+        let ex = qx - round_shift(c * tt, 15);
+        let ez = qz - round_shift(s * tt, 15);
+        let dh2 = ex * ex + ez * ez;
+        if dh2 + dv * dv >= reach * reach {
+            return None;
+        }
+        let sign: i64 = (if d.period_ticks >= 0 { 1 } else { -1 }) * (if tt >= 0 { 1 } else { -1 });
+        let (tx, tz) = ((-s * sign) as i32, (c * sign) as i32);
+        let nrm = if dh2 > 0 { normalize_q15(ex, 0, ez) } else { [tx, 0, tz] };
+        if d.tangential != 0 && ex * (-s) * sign + ez * c * sign >= 0 {
+            Some([tx, tz])
+        } else {
+            Some([nrm[0], nrm[2]])
+        }
+    }
+
+    /// `mallet_contact` as of 54ea903 (no cull).
+    fn mallet_ref(d: &MalletDef, t60: i64, f: IVec3, r: i32, h: i32) -> Option<[i32; 2]> {
+        let (hd, vs) = mallet_head(d, t60);
+        let y0 = (f.y + r) as i64;
+        let y1 = (f.y + h - r) as i64;
+        let hy = hd.y as i64;
+        let dv = if hy < y0 { y0 - hy } else if hy > y1 { hy - y1 } else { 0 };
+        let reach = (r + d.head_radius) as i64;
+        if dv >= reach {
+            return None;
+        }
+        let (dw, du) = if d.swing_axis == 0 { ((f.x - hd.x) as i64, (f.z - hd.z) as i64) } else { ((f.z - hd.z) as i64, (f.x - hd.x) as i64) };
+        let au = du.abs();
+        let eu = if au > d.head_half_width as i64 { au - d.head_half_width as i64 } else { 0 };
+        if eu * eu + dw * dw + dv * dv >= reach * reach {
+            return None;
+        }
+        let dir = if vs != 0 { vs } else if dw >= 0 { 1 } else { -1 };
+        Some(if d.swing_axis == 0 { [dir * ONE_Q15, 0] } else { [0, dir * ONE_Q15] })
+    }
+
+    /// Review Low 1: with `reach = 2·10^9`, `arm = 1.1·10^9` and the capsule on the pivot, the unguarded cull's
+    /// `lim²` overflowed i64 (release: wrapped, the cull said "no contact" where the full test says contact). The
+    /// guard (`CULL_LIM`) sends it to the full test.
+    #[test]
+    fn huge_sweeper_counter_example_is_identical() {
+        let d = SweeperDef { arm: 1_100_000_000, bar_radius: 1_000_000_000, pivot_y: 1_050_000_000, period_ticks: 90, ..Default::default() };
+        let f = IVec3::new(0, 0, 0);
+        let (r, h) = (1_000_000_000, 2_100_000_000);
+        for t in 0..64 {
+            let a = sweeper_ref(&d, t, f, r, h);
+            assert!(a.is_some());
+            assert_eq!(sweeper_contact(&d, t, f, r, h), a, "t60 {t}");
+        }
+    }
+
+    /// New = 54ea903 on extreme arguments (arms, radii, coordinates around and past `CULL_LIM` and the i32 range):
+    /// the same value, or both panic (debug overflow checks).
+    #[test]
+    fn culls_match_the_full_test_on_extreme_arguments() {
+        let mut z = 0x00C1_u64;
+        let mut next = || {
+            z = z.wrapping_add(0x9E37_79B9_7F4A_7C15);
+            let mut x = z;
+            x = (x ^ (x >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+            x = (x ^ (x >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+            x ^ (x >> 31)
+        };
+        let pick = |n: &mut dyn FnMut() -> u64| -> i32 {
+            let mags = [0i64, 1, 300, 5_000, 1 << 20, CULL_LIM - 1, CULL_LIM, CULL_LIM + 1, 1 << 30, 1_100_000_000, 2_000_000_000, i32::MAX as i64];
+            let m = mags[(n() % mags.len() as u64) as usize];
+            let j = (n() % 7) as i64 - 3;
+            let v = (m + j).clamp(0, i32::MAX as i64) as i32;
+            if n() % 2 == 0 { v } else { -v }
+        };
+        let (mut same, mut both_panic) = (0, 0);
+        let hook = std::panic::take_hook();
+        std::panic::set_hook(std::boxed::Box::new(|_| {}));
+        for _ in 0..200_000 {
+            let sw = SweeperDef { pivot_x: pick(&mut next), pivot_y: pick(&mut next), pivot_z: pick(&mut next), arm: pick(&mut next).abs(), bar_radius: pick(&mut next).abs(), bar_height: pick(&mut next), period_ticks: 90, tangential: (next() % 2) as i32, ..Default::default() };
+            let ml = MalletDef { pivot_x: pick(&mut next), pivot_y: pick(&mut next), pivot_z: pick(&mut next), swing_axis: (next() % 2) as i32, arm: pick(&mut next), head_radius: pick(&mut next).abs(), head_half_width: pick(&mut next), amplitude_phase16: 12000, period_ticks: 75, ..Default::default() };
+            let f = IVec3::new(pick(&mut next), pick(&mut next), pick(&mut next));
+            let (r, h) = (pick(&mut next).abs(), pick(&mut next).abs());
+            let t = (next() % 400) as i64;
+            let a = std::panic::catch_unwind(|| sweeper_ref(&sw, t, f, r, h));
+            let b = std::panic::catch_unwind(|| sweeper_contact(&sw, t, f, r, h));
+            match (a, b) {
+                (Ok(x), Ok(y)) => {
+                    assert_eq!(x, y, "sweeper {sw:?} t {t} f {f:?} r {r} h {h}");
+                    same += 1;
+                }
+                (Err(_), Err(_)) => both_panic += 1,
+                (x, y) => panic!("sweeper: one panics: {:?} vs {:?} ({sw:?} {f:?} {r} {h})", x.is_ok(), y.is_ok()),
+            }
+            let a = std::panic::catch_unwind(|| mallet_ref(&ml, t, f, r, h));
+            let b = std::panic::catch_unwind(|| mallet_contact(&ml, t, f, r, h));
+            match (a, b) {
+                (Ok(x), Ok(y)) => {
+                    assert_eq!(x, y, "mallet {ml:?} t {t} f {f:?} r {r} h {h}");
+                    same += 1;
+                }
+                (Err(_), Err(_)) => both_panic += 1,
+                (x, y) => panic!("mallet: one panics: {:?} vs {:?} ({ml:?} {f:?} {r} {h})", x.is_ok(), y.is_ok()),
+            }
+        }
+        std::panic::set_hook(hook);
+        std::eprintln!("extreme arguments: {same} equal, {both_panic} both panic");
+        assert!(same > 100_000);
+    }
+
 }

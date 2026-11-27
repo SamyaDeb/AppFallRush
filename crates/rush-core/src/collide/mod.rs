@@ -215,11 +215,14 @@ pub struct RouteTable {
     /// Lowest first-waypoint y of each section (i32::MAX = no route), and how many sections exist.
     pub sec_start: [i32; 32],
     pub sec_count: u8,
+    /// C1: memo of `nav::usable` (bit per route), filled per section: bit `s` of `use_sec` = section `s` filled.
+    pub use_sec: u32,
+    pub usable: u64,
 }
 
 impl Default for RouteTable {
     fn default() -> Self {
-        RouteTable { built: false, count: 0, off: [0; 64], section: [0; 64], pts: [0; 64], sec_start: [i32::MAX; 32], sec_count: 0 }
+        RouteTable { built: false, count: 0, off: [0; 64], section: [0; 64], pts: [0; 64], sec_start: [i32::MAX; 32], sec_count: 0, use_sec: 0, usable: 0 }
     }
 }
 
@@ -361,7 +364,12 @@ impl<'m> Scene<'m> {
         }
         self.bp_cache.borrow_mut().valid = false;
         self.phases.ok = false;
-        self.routes.borrow_mut().built = false;
+        {
+            let mut r = self.routes.borrow_mut();
+            r.built = false;
+            r.use_sec = 0;
+            r.usable = 0;
+        }
         self.balls_n = 255;
         self.work.set(0);
         self.work_cap.set(u32::MAX);

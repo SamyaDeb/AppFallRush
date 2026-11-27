@@ -125,14 +125,17 @@ pub fn point(c: &Ctx, r: &Route, k: usize) -> Wp {
 }
 
 /// `BotBrainSet.UsableRoutes`: a route through a gate the variant keeps (practically) closed is left out.
+/// (C1: reads only each point's action and arg words; same result as walking the full points.)
 fn usable(c: &Ctx, r: &Route) -> bool {
     let hz = c.sc.hz(c.w);
     let nd = hz.count(HazardType::GateDoor);
+    let bb = c.map.bot_bytes();
     let mut k = 0;
     while k < r.n {
-        let p = point(c, r, k);
-        if p.action == act::DOOR && (p.arg as usize) < nd {
-            let d = hz.door(p.arg as usize);
+        let b = r.off + k * PW;
+        let (action, arg) = (bw(bb, b + 4), bw(bb, b + 5));
+        if action == act::DOOR && (arg as usize) < nd {
+            let d = hz.door(arg as usize);
             if d.mode == 0 && d.open_ticks < 30 {
                 return false;
             }
@@ -140,6 +143,41 @@ fn usable(c: &Ctx, r: &Route) -> bool {
         k += 1;
     }
     true
+}
+
+/// [`usable`] of route `i` (false when the route does not exist), memoised per section in the scene's route table
+/// (C1: `usable` reads only the map and the round's door defs, so it is the same for the whole tick).
+fn usable_idx(c: &Ctx, i: usize) -> bool {
+    let r = match route(c, i) {
+        Some(r) => r,
+        None => return false,
+    };
+    if !(0..32).contains(&r.section) {
+        return usable(c, &r);
+    }
+    let sec = r.section as u32;
+    {
+        let t = c.sc.routes.borrow();
+        if t.use_sec >> sec & 1 == 1 {
+            return t.usable >> i & 1 == 1;
+        }
+    }
+    // fill every route of this section
+    let n = route_count(c);
+    let mut m = 0u64;
+    let mut k = 0;
+    while k < n {
+        if let Some(q) = route(c, k) {
+            if q.section == r.section && usable(c, &q) {
+                m |= 1 << k;
+            }
+        }
+        k += 1;
+    }
+    let mut t = c.sc.routes.borrow_mut();
+    t.usable |= m;
+    t.use_sec |= 1 << sec;
+    m >> i & 1 == 1
 }
 
 fn cur(c: &Ctx, b: &BotState) -> Option<Route> {
@@ -159,7 +197,7 @@ fn enter_section(c: &Ctx, b: &mut BotState, section: i32, start_at_first: bool) 
     let mut i = 0;
     while i < n {
         if let Some(r) = route(c, i) {
-            if r.section == section && usable(c, &r) {
+            if r.section == section && usable_idx(c, i) {
                 count += 1;
             }
         }
@@ -177,7 +215,7 @@ fn enter_section(c: &Ctx, b: &mut BotState, section: i32, start_at_first: bool) 
     let mut i = 0;
     while intent_pick.is_none() && i < n {
         if let Some(r) = route(c, i) {
-            if r.section == section && usable(c, &r) {
+            if r.section == section && usable_idx(c, i) {
                 if pick == 0 {
                     b.route = i as u8;
                     break;
@@ -541,71 +579,226 @@ fn course_fallback(c: &Ctx, b: &mut BotState) -> Plan {
 
 // ------------------------------------------------------------------ hazard reading (pure poses: what a player sees)
 
+/// The knock hazards one path check reads (C1): the round's spinner and mallet defs decoded once per check instead
+/// of once per probe. Same values as `hz.sweeper(i)` / `hz.mallet(i)` (the scene and World do not change during a
+/// bot's brain); a map with more of a kind than fits decodes that kind per probe as before. Built on the first probe
+/// that is taken (after its work is spent), so the work meter sees exactly what it saw before.
+pub(crate) struct Knock {
+    ready: bool,
+    /// rolling balls (`hz.count`)
+    nb: usize,
+    /// `hz.sweeper_start()` (two meta words)
+    ss: i32,
+    nsw: usize,
+    nml: usize,
+    sw: [hazards::defs::SweeperDef; KNOCK_SW],
+    ml: [hazards::defs::MalletDef; KNOCK_ML],
+    /// bit i: mallet i's def is within the cull range (`hazards::mallet_def_small`)
+    ml_small: u8,
+    /// bit i: the scene's ball lane i is within the cull range (`lane_small`)
+    bl_small: u8,
+}
+
+/// Spinner / mallet defs a [`Knock`] keeps (every map today: ≤ 3 spinners, ≤ 6 mallets).
+const KNOCK_SW: usize = 4;
+const KNOCK_ML: usize = 8;
+
+impl Knock {
+    pub(crate) const fn new() -> Knock {
+        Knock { ready: false, nb: 0, ss: 0, nsw: 0, nml: 0, ml_small: 0, bl_small: 0, sw: [hazards::defs::SweeperDef::ZERO; KNOCK_SW], ml: [hazards::defs::MalletDef::ZERO; KNOCK_ML] }
+    }
+
+    #[inline(never)]
+    fn fill(&mut self, hz: &hazards::Hazards) {
+        self.ready = true;
+        self.ss = hz.sweeper_start();
+        self.nb = hz.count(HazardType::RollingBall);
+        self.nsw = hz.count(HazardType::SpinnerBar);
+        if self.nsw <= KNOCK_SW {
+            let mut i = 0;
+            while i < self.nsw {
+                self.sw[i] = hz.sweeper(i);
+                i += 1;
+            }
+        }
+        self.nml = hz.count(HazardType::MalletSwing);
+        if self.nml <= KNOCK_ML {
+            let mut i = 0;
+            while i < self.nml {
+                self.ml[i] = hz.mallet(i);
+                if hazards::mallet_def_small(&self.ml[i]) {
+                    self.ml_small |= 1 << i;
+                }
+                i += 1;
+            }
+        }
+    }
+
+    /// The scene's cached ball lanes' range bits (needs the scene; `nb` = the round's ball count).
+    fn fill_balls(&mut self, sc: &crate::collide::Scene) {
+        if (sc.balls_n as usize) == self.nb {
+            let mut i = 0;
+            while i < self.nb && i < 8 {
+                if lane_small(&sc.balls[i]) {
+                    self.bl_small |= 1 << i;
+                }
+                i += 1;
+            }
+        }
+    }
+}
+
 /// Any knock hazard (spinner from its start time, mallet head, rolling ball within `ball_margin`) at (x, y, z)
-/// `ahead` ticks from now, for a capsule of radius `r`.
-fn hazard_at(c: &Ctx, x: i32, y: i32, z: i32, ahead: i64, r: i32, ball_margin: i32) -> bool {
-    let hz = c.sc.hz(c.w);
+/// `ahead` ticks from now, for a capsule of radius `r`. `kn` holds the defs for this path check (see [`Knock`]).
+#[allow(clippy::too_many_arguments)]
+fn hazard_at(c: &Ctx, kn: &mut Knock, x: i32, y: i32, z: i32, ahead: i64, r: i32, ball_margin: i32) -> bool {
     let left = c.probes.get();
     if left == 0 || !c.sc.spend(12) {
         return false; // work budget spent: not sampled = clear (see BOT_PROBES)
     }
     c.probes.set(left - 1);
+    if !kn.ready {
+        kn.fill(&c.sc.hz(c.w));
+        kn.fill_balls(c.sc);
+    }
+    let f_small = hazards::cull_small(x as i64) && hazards::cull_small(y as i64) && hazards::cull_small(z as i64);
     let t60 = c.t60(ahead);
     let f = crate::vec::IVec3::new(x, y, z);
     let h = c.cfg.height;
-    let ss = hz.sweeper_start();
+    let ss = kn.ss;
     if ss == i32::MIN || hazards::t30(t60) >= ss as i64 {
-        let n = hz.count(HazardType::SpinnerBar);
+        let n = kn.nsw;
         let mut i = 0;
         while i < n {
-            if hazards::sweeper_contact(&hz.sweeper(i), t60 + c.sweep_warp(ahead), f, r, h).is_some() {
+            let own;
+            let d = if n <= KNOCK_SW {
+                &kn.sw[i]
+            } else {
+                own = c.sc.hz(c.w).sweeper(i);
+                &own
+            };
+            if hazards::sweeper_contact(d, t60 + c.sweep_warp(ahead), f, r, h).is_some() {
                 return true;
             }
             i += 1;
         }
     }
-    let n = hz.count(HazardType::MalletSwing);
+    let n = kn.nml;
     let mut i = 0;
     while i < n {
-        if hazards::mallet_contact(&hz.mallet(i), t60, f, r, h).is_some() {
+        let own;
+        let d = if n <= KNOCK_ML {
+            &kn.ml[i]
+        } else {
+            own = c.sc.hz(c.w).mallet(i);
+            &own
+        };
+        let small = if n <= KNOCK_ML { f_small && kn.ml_small >> i & 1 == 1 } else { false };
+        if hazards::mallet_contact_with(d, t60, f, r, h, small).is_some() {
             return true;
         }
         i += 1;
     }
-    ball_near(c, x, y, z, t60, ball_margin)
+    ball_near_n(c, kn.nb, x, y, z, t60, ball_margin, if f_small { kn.bl_small } else { 0 })
 }
 
 /// `BallNear`: a rolling ball within (ball r + capsule r + margin) of a standing capsule at (x, y, z) at `t60`.
 fn ball_near(c: &Ctx, x: i32, y: i32, z: i32, t60: i64, margin: i32) -> bool {
-    let hz = c.sc.hz(c.w);
-    let n = hz.count(HazardType::RollingBall);
+    let n = c.sc.hz(c.w).count(HazardType::RollingBall);
+    let f_small = hazards::cull_small(x as i64) && hazards::cull_small(y as i64) && hazards::cull_small(z as i64);
+    let mut m = 0u8;
+    if f_small && (c.sc.balls_n as usize) == n {
+        let mut i = 0;
+        while i < n && i < 8 {
+            if lane_small(&c.sc.balls[i]) {
+                m |= 1 << i;
+            }
+            i += 1;
+        }
+    }
+    ball_near_n(c, n, x, y, z, t60, margin, m)
+}
+
+/// [`ball_near`] with the round's ball count `n`; bit i of `small` = lane i and the probe are within the cull range
+/// (0 = no lane culled).
+#[allow(clippy::too_many_arguments)]
+fn ball_near_n(c: &Ctx, n: usize, x: i32, y: i32, z: i32, t60: i64, margin: i32, small: u8) -> bool {
+    let cached = (c.sc.balls_n as usize) == n;
     let mut i = 0;
     while i < n {
-        let bk = if (c.sc.balls_n as usize) == n { c.sc.balls[i] } else { hazards::BallK::of(&hz.ball(i)) };
+        let own;
+        let bk = if cached {
+            &c.sc.balls[i]
+        } else {
+            own = hazards::BallK::of(&c.sc.hz(c.w).ball(i));
+            &own
+        };
         let reach = (bk.radius + c.cfg.radius + margin) as i64;
-        let d = &bk;
-        let alive = bk.alive.min(16);
-        let mut j = 0;
-        while j < alive {
-            match bk.pos(t60, j) {
-                None => break,
-                Some((p, _)) => {
-                    if (p.y - (y + 500)).abs() <= d.radius + 900 {
-                        let (dx, dz) = ((x - p.x) as i64, (z - p.z) as i64);
-                        if dx * dx + dz * dz < reach * reach {
-                            return true;
-                        }
-                    }
-                }
-            }
-            j += 1;
+        if lane_hit(bk, x, y, z, t60, reach, i < 8 && small >> i & 1 == 1) {
+            return true;
         }
         i += 1;
     }
     false
 }
 
+/// One lane of [`ball_near`]: the box cull, then the ball positions (the pre-C1 loop body, unchanged).
+fn lane_hit(bk: &hazards::BallK, x: i32, y: i32, z: i32, t60: i64, reach: i64, small: bool) -> bool {
+    if small && !ball_lane_near(bk, x, y, z, reach) {
+        return false;
+    }
+    let d = bk;
+    let alive = bk.alive.min(16);
+    let mut j = 0;
+    while j < alive {
+        match bk.pos(t60, j) {
+            None => break,
+            Some((p, _)) => {
+                if (p.y - (y + 500)).abs() <= d.radius + 900 {
+                    let (dx, dz) = ((x - p.x) as i64, (z - p.z) as i64);
+                    if dx * dx + dz * dz < reach * reach {
+                        return true;
+                    }
+                }
+            }
+        }
+        j += 1;
+    }
+    false
+}
+
+/// The lane's ends and radius within `hazards::CULL_LIM` (the def half of [`ball_lane_near`]'s guard).
+fn lane_small(bk: &hazards::BallK) -> bool {
+    let sm = |v: i32| hazards::cull_small(v as i64);
+    sm(bk.radius) && sm(bk.start.x) && sm(bk.start.y) && sm(bk.start.z) && sm(bk.end.x) && sm(bk.end.y) && sm(bk.end.z)
+}
+
+/// C1 exact cull of one lane in [`ball_near`]: false only when no position of the lane can pass its test.
+/// `BallK::pos` puts each coordinate at `a + div_round((b − a)·num, den)` with `0 ≤ num ≤ den`; `div_round` rounds
+/// the magnitude `(|v| + ⌊den/2⌋) / den` with `|v| ≤ |b − a|·den`, so the offset has the sign of `b − a` and at most
+/// its magnitude: every ball position lies in the lane's box `[min(a, b), max(a, b)]` per axis. The y test needs
+/// `|p.y − (y + 500)| ≤ radius + 900`; the x / z test needs `dx² + dz² < reach²`, so `|dx| < reach` and `|dz| < reach`.
+/// A probe outside the box grown by those margins passes neither test at any time.
+#[inline]
+fn ball_lane_near(bk: &hazards::BallK, x: i32, y: i32, z: i32, reach: i64) -> bool {
+    let (a, b) = (bk.start, bk.end);
+    // only within hazards::CULL_LIM (every map; the caller checks the lane with `lane_small` and the probe): then
+    // `BallK::pos`'s i32 `b − a` and `a + offset`, and this test's `p.y − (y + 500)` / `x − p.x`, cannot wrap, and
+    // the box argument above is exact; otherwise no cull (the full loop)
+    if reach <= 0 || !hazards::cull_small(reach) {
+        return true;
+    }
+    let ry = (bk.radius + 900) as i64;
+    let yy = (y + 500) as i64;
+    if yy > a.y.max(b.y) as i64 + ry || yy < a.y.min(b.y) as i64 - ry {
+        return false;
+    }
+    let (x, z) = (x as i64, z as i64);
+    !(x >= a.x.max(b.x) as i64 + reach || x <= a.x.min(b.x) as i64 - reach || z >= a.z.max(b.z) as i64 + reach || z <= a.z.min(b.z) as i64 - reach)
+}
+
 /// `PathClear`: the straight run to the next waypoint is free of bars, mallets and balls for its duration + margin.
+#[inline(never)] // its own sBPF frame for the Knock defs
 fn path_clear(c: &Ctx, r: &Route, k: usize) -> bool {
     if k + 1 >= r.n {
         return true;
@@ -618,12 +811,13 @@ fn path_clear(c: &Ctx, r: &Route, k: usize) -> bool {
     let ticks = (len / run + c.t(wait_margin30(c, 12)) as i64).min(120);
     let accel = c.t(3) as i64;
     let rr = c.cfg.radius + 120;
+    let mut kn = Knock::new();
     let mut q = 0;
     while q <= ticks {
         let along = (q - accel).max(0) * run;
         let along = along.min(len);
         let (x, z) = if len > 0 { (s.pos.x + div_round(dx * along, len) as i32, s.pos.z + div_round(dz * along, len) as i32) } else { (s.pos.x, s.pos.z) };
-        if hazard_at(c, x, s.pos.y, z, q, rr, 120) {
+        if hazard_at(c, &mut kn, x, s.pos.y, z, q, rr, 120) {
             return false;
         }
         q += 1;
@@ -633,12 +827,14 @@ fn path_clear(c: &Ctx, r: &Route, k: usize) -> bool {
 
 /// `PathClearAhead` (simplified): sample the next `n` waypoints at run speed; each sample must be clear over a window
 /// around its predicted time (0.8× − 2 + slop … + 6 − 2·slop ticks at 30 Hz).
+#[inline(never)] // its own sBPF frame for the Knock defs
 fn path_clear_ahead(c: &Ctx, r: &Route, k: usize, n: usize) -> bool {
     let s = c.s;
     let run = c.run_per_tick();
     let rr = c.cfg.radius + (150 - 30 * c.sk.timing_slop).max(0);
     let (mut x, mut y, mut z) = (s.pos.x as i64, s.pos.y as i64, s.pos.z as i64);
     let mut kt = c.t(3) as i64;
+    let mut kn = Knock::new();
     let mut samples = 0;
     let mut i = k + 1;
     while i <= k + n && i < r.n && samples < 64 {
@@ -656,7 +852,7 @@ fn path_clear_ahead(c: &Ctx, r: &Route, k: usize, n: usize) -> bool {
             let hi_t = (kk + c.t(wait_margin30(c, 6)) as i64 - 2 * c.sk.timing_slop as i64).max(lo_t).min(lo_t + 16);
             let mut q = lo_t;
             while q <= hi_t {
-                if hazard_at(c, sx, sy, sz, q, rr, 150) {
+                if hazard_at(c, &mut kn, sx, sy, sz, q, rr, 150) {
                     return false;
                 }
                 q += 1;
@@ -956,6 +1152,7 @@ fn route_pref(c: &Ctx) -> Option<u8> {
 /// - safe: the summed [`action_risk`] (length breaks ties);
 /// - left / right: the route centroid's side of the section's mean travel direction (left = +cross, N = +Z, E = +X);
 /// - follow: the rival's current route (DRAFT / BLOCK), 255 when it is elsewhere.
+#[inline(never)] // its own sBPF frame (the per-route centroids)
 pub fn best_route(c: &Ctx, section: i32, p: u8) -> u8 {
     let n = route_count(c);
     if p == pref::FOLLOW {
@@ -966,25 +1163,28 @@ pub fn best_route(c: &Ctx, section: i32, p: u8) -> u8 {
         }
         let rb = c.w.players[t].bot;
         return match route(c, rb.route as usize) {
-            Some(r) if rb.route != 255 && r.section == section && usable(c, &r) => rb.route,
+            Some(r) if rb.route != 255 && r.section == section && usable_idx(c, rb.route as usize) => rb.route,
             _ => 255,
         };
     }
+    // C1: one walk per route ([`metrics`]) instead of one per measure; the left / right centroids are kept for the
+    // second pass. Same values and the same order of comparisons as the per-measure walks.
+    let mut cen = [(0i64, 0i64); MAX_ROUTES];
     // mean start, mean end and mean centroid of the section's usable routes (for left / right)
     let (mut sx, mut sz, mut ex, mut ez, mut mx, mut mz, mut m) = (0i64, 0i64, 0i64, 0i64, 0i64, 0i64, 0i64);
     if p == pref::LEFT || p == pref::RIGHT {
         let mut i = 0;
         while i < n {
             if let Some(r) = route(c, i) {
-                if r.section == section && usable(c, &r) {
-                    let (a, z) = (point(c, &r, 0), point(c, &r, r.n - 1));
-                    let (cx, cz) = centroid(c, &r);
-                    sx += a.x as i64;
-                    sz += a.z as i64;
-                    ex += z.x as i64;
-                    ez += z.z as i64;
-                    mx += cx;
-                    mz += cz;
+                if r.section == section && usable_idx(c, i) {
+                    let mt = metrics(c, &r);
+                    sx += mt.first.0 as i64;
+                    sz += mt.first.1 as i64;
+                    ex += mt.last.0 as i64;
+                    ez += mt.last.1 as i64;
+                    mx += mt.centroid.0;
+                    mz += mt.centroid.1;
+                    cen[i] = mt.centroid;
                     m += 1;
                 }
             }
@@ -1002,19 +1202,28 @@ pub fn best_route(c: &Ctx, section: i32, p: u8) -> u8 {
     let mut i = 0;
     while i < n {
         if let Some(r) = route(c, i) {
-            if r.section == section && usable(c, &r) {
+            if r.section == section && usable_idx(c, i) {
                 let key = match p {
-                    pref::SAFE => (route_risk(c, &r), route_len(c, &r)),
+                    pref::SAFE => {
+                        // (risk, len) compares risk first: a route riskier than the best so far can't win, so its
+                        // length (the isqrt walk) is skipped — same pick
+                        let risk = route_risk(c, &r);
+                        if risk > best_key.0 {
+                            i += 1;
+                            continue;
+                        }
+                        (risk, metrics(c, &r).len)
+                    }
                     pref::LEFT | pref::RIGHT => {
-                        let (cx, cz) = centroid(c, &r);
+                        let (cx, cz) = cen[i];
                         // cross(travel, centroid − mean centroid), in metres² to stay well inside i64
                         let cross = (dx / 1000) * ((cz - oz) / 1000) - (dz / 1000) * ((cx - ox) / 1000);
                         (if p == pref::LEFT { -cross } else { cross }, 0)
                     }
                     _ => {
-                        let a = point(c, &r, 0);
-                        let (ax, az) = ((a.x - c.s.pos.x) as i64, (a.z - c.s.pos.z) as i64);
-                        (isqrt_i64(ax * ax + az * az) + route_len(c, &r), 0)
+                        let mt = metrics(c, &r);
+                        let (ax, az) = ((mt.first.0 - c.s.pos.x) as i64, (mt.first.1 - c.s.pos.z) as i64);
+                        (isqrt_i64(ax * ax + az * az) + mt.len, 0)
                     }
                 };
                 if key < best_key {
@@ -1028,38 +1237,58 @@ pub fn best_route(c: &Ctx, section: i32, p: u8) -> u8 {
     best
 }
 
-fn route_len(c: &Ctx, r: &Route) -> i64 {
-    let mut l = 0i64;
-    let mut k = 1;
-    while k < r.n {
-        let (a, b) = (point(c, r, k - 1), point(c, r, k));
-        let (dx, dz) = ((b.x - a.x) as i64, (b.z - a.z) as i64);
-        l += isqrt_i64(dx * dx + dz * dz);
-        k += 1;
+/// `map.bot_word(i)` from the route section's bytes (one bounds check, no section lookup per word).
+#[inline]
+fn bw(b: &[u8], i: usize) -> i32 {
+    match b.get(i * 4..i * 4 + 4) {
+        Some(q) => i32::from_le_bytes([q[0], q[1], q[2], q[3]]),
+        None => 0,
     }
-    l
 }
 
+/// Summed [`action_risk`] of a route's points.
 fn route_risk(c: &Ctx, r: &Route) -> i64 {
+    let b = c.map.bot_bytes();
     let mut s = 0i64;
     let mut k = 0;
     while k < r.n {
-        s += action_risk(point(c, r, k).action);
+        s += action_risk(bw(b, r.off + k * PW + 4));
         k += 1;
     }
     s
 }
 
-fn centroid(c: &Ctx, r: &Route) -> (i64, i64) {
-    let (mut x, mut z) = (0i64, 0i64);
+/// What [`best_route`] measures on a route, from one walk of its points (x and z words only).
+struct Metrics {
+    /// Polyline length in X/Z (the sum of `isqrt` per segment, as `route_len`).
+    len: i64,
+    /// Mean point (truncating division, as `centroid`).
+    centroid: (i64, i64),
+    first: (i32, i32),
+    last: (i32, i32),
+}
+
+fn metrics(c: &Ctx, r: &Route) -> Metrics {
+    let b = c.map.bot_bytes();
+    let w = |k: usize, i: usize| bw(b, r.off + k * PW + i);
+    let (mut len, mut x, mut z) = (0i64, 0i64, 0i64);
+    let (mut px, mut pz) = (0i32, 0i32);
     let mut k = 0;
     while k < r.n {
-        let p = point(c, r, k);
-        x += p.x as i64;
-        z += p.z as i64;
+        let (qx, qz) = (w(k, 0), w(k, 2));
+        if k > 0 {
+            // i32 differences, as `route_len` took them
+            let (dx, dz) = ((qx - px) as i64, (qz - pz) as i64);
+            len += isqrt_i64(dx * dx + dz * dz);
+        }
+        x += qx as i64;
+        z += qz as i64;
+        px = qx;
+        pz = qz;
         k += 1;
     }
-    (x / r.n.max(1) as i64, z / r.n.max(1) as i64)
+    let nn = r.n.max(1) as i64;
+    Metrics { len, centroid: (x / nn, z / nn), first: (w(0, 0), w(0, 2)), last: (px, pz) }
 }
 
 /// WaitClear look-ahead margin (30 Hz ticks): PATIENT / STEADY_CLIMB +50 %, ALL_IN a third (AUTO: `base`).
@@ -1123,4 +1352,29 @@ fn intent_steer(c: &Ctx, cmd: &mut InputCmd, dive: &mut bool, dx: i64, dz: i64) 
         }
         _ => {}
     }
+}
+
+// ------------------------------------------------------------------ C1 differential hooks (`bots::diag`)
+
+pub(super) fn diag_hazard_seq(c: &Ctx, probes: &[[i32; 6]], out: &mut [bool]) {
+    let mut kn = Knock::new(); // one path check: the probes share the defs memo
+    let mut k = 0;
+    while k < probes.len() {
+        let p = probes[k];
+        out[k] = hazard_at(c, &mut kn, p[0], p[1], p[2], p[3] as i64, p[4], p[5]);
+        k += 1;
+    }
+}
+pub(super) fn diag_ball_near(c: &Ctx, x: i32, y: i32, z: i32, t60: i64, margin: i32) -> bool {
+    ball_near(c, x, y, z, t60, margin)
+}
+pub(super) fn diag_best_route(c: &Ctx, section: i32, p: u8) -> u8 {
+    best_route(c, section, p)
+}
+pub(super) fn diag_ball_lane(bk: &hazards::BallK, x: i32, y: i32, z: i32, t60: i64, reach: i64) -> bool {
+    let small = lane_small(bk) && hazards::cull_small(x as i64) && hazards::cull_small(y as i64) && hazards::cull_small(z as i64);
+    lane_hit(bk, x, y, z, t60, reach, small)
+}
+pub(super) fn diag_usable(c: &Ctx, i: usize) -> bool {
+    usable_idx(c, i)
 }

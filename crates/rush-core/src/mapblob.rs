@@ -520,6 +520,12 @@ impl<'a> MapView<'a> {
         self.word(tag::BOT_ROUTES, i)
     }
 
+    /// The bot route section's bytes (`bot_word(i)` = LE word `i` of it, 0 past its end).
+    pub fn bot_bytes(&self) -> &'a [u8] {
+        let (o, l) = self.section(tag::BOT_ROUTES);
+        &self.data[o..o + l]
+    }
+
     pub fn bot_words(&self) -> usize {
         self.words(tag::BOT_ROUTES)
     }

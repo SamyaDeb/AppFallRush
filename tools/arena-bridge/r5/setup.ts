@@ -1,0 +1,126 @@
+// R5 set-up on the local MagicBlock stack (idempotent; as tools/keeper/setup.ts + econ.ts setupEcon, raw instructions):
+//   config → the 5 sealed map blobs (shared by every pool arena) → per arena: init_arena, 12 InputBufs (the Arena
+//   build's init_input), set_arena (maps, PARTS, slot_ms 50), delegation (arena, world, event log, inputs), the econ
+//   accounts (DropQueue + 5 Markets, created + delegated), set_input_lead LEAD (13) on the rollup → the treasury →
+//   the drop buyer's ChipBalance (init + delegate + faucet) → SOL for the bridge's payers.
+// Env: R5_STATE (keys dir parent, outside the repo), R5_ARENAS (5,6), R5_PARTS (1), R5_LEAD (13), R5_PAYERS (pubkeys to
+// fund, comma list). Prints a JSON summary (public keys and signatures only).
+import { Keypair, PublicKey, SystemProgram } from "@solana/web3.js";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { E, I, MAP_STEMS, MARKETS, N, P, ROOT, X, airdrop, base, configHash, er, info, loadKp, must, send, sha256, waitFor } from "./lib.ts";
+import { DELEGATION_PROGRAM } from "../src/ix.ts";
+
+const STATE = process.env.R5_STATE ?? join(homedir(), ".local/state/fall-rush/arena-r5");
+const KEYS = join(STATE, "keys");
+mkdirSync(KEYS, { recursive: true, mode: 0o700 });
+const ARENAS = (process.env.R5_ARENAS ?? "5,6").split(",").map(Number);
+const PARTS = Number(process.env.R5_PARTS ?? 1);
+const LEAD = Number(process.env.R5_LEAD ?? 13);
+const wallet = loadKp(process.env.R5_AUTHORITY ?? join(homedir(), ".config/solana/id.json"));
+const auth = wallet.publicKey;
+const out: any = { authority: auth.toBase58(), arenas: {}, sigs: {} };
+const t0 = Date.now();
+
+/** A keypair in the state dir (0600), created when missing; secret keys are never printed. */
+export function stateKey(name: string): Keypair {
+  const p = join(KEYS, `${name}.json`);
+  if (existsSync(p)) return loadKp(p);
+  const k = Keypair.generate();
+  writeFileSync(p, JSON.stringify(Array.from(k.secretKey)), { mode: 0o600 });
+  return k;
+}
+
+// 1. config
+if (!(await info(base, P.config()))) {
+  out.sigs.config = await must(base, [I.initializeConfig(auth, auth, configHash("ruleset_v1.json"), configHash("map_pool_v1.json"))], [wallet], "initialize_config");
+}
+// 2. maps (sealed against maps/map_blob_hashes_v1.txt)
+const hashes = Object.fromEntries(readFileSync(join(ROOT, "maps/map_blob_hashes_v1.txt"), "utf8").split("\n").filter((l) => l.trim() && !l.startsWith("#")).map((l) => { const [h, f] = l.trim().split(/\s+/); return [f.replace(/^.*\//, "").replace(".mapblob", ""), h]; }));
+const maps: PublicKey[] = [];
+for (const stem of MAP_STEMS) {
+  const blob = readFileSync(join(ROOT, `maps/${stem}.mapblob`));
+  const want = hashes[stem];
+  if (sha256(blob).toString("hex") !== want) throw new Error(`${stem}: blob hash differs from map_blob_hashes_v1.txt`);
+  const kp = stateKey(`map-${stem}`);
+  maps.push(kp.publicKey);
+  let a = await info(base, kp.publicKey);
+  if (a && a.data[44] === 1) continue;
+  if (!a) {
+    const space = 80 + blob.length;
+    const lamports = await base.t("getMinimumBalanceForRentExemption", [space]);
+    await must(base, [SystemProgram.createAccount({ fromPubkey: auth, newAccountPubkey: kp.publicKey, lamports, space, programId: P.program })], [wallet, kp], `create map ${stem}`);
+    a = await waitFor(() => info(base, kp.publicKey), 30_000);
+  }
+  const mapId = stem === "Lobby" ? 254 : MAP_STEMS.indexOf(stem);
+  const CH = 900;
+  for (let o = 0; o < blob.length; o += CH) {
+    const have = a!.data.subarray(80 + o, 80 + Math.min(blob.length, o + CH));
+    if (a!.data[0] !== 0 && have.equals(blob.subarray(o, o + CH))) continue;
+    await must(base, [I.uploadMapChunk(auth, kp.publicKey, mapId, o, blob.length, Buffer.from(blob.subarray(o, o + CH)))], [wallet], `${stem} chunk ${o}`);
+  }
+  out.sigs[`seal_${stem}`] = await must(base, [I.sealMap(auth, kp.publicKey, Buffer.from(want, "hex"))], [wallet], `seal ${stem}`);
+}
+out.maps = maps.map((m) => m.toBase58());
+// 3. arenas
+for (const id of ARENAS) {
+  const arena = P.arena(id);
+  const s: any = (out.arenas[id] = { arena: arena.toBase58() });
+  if (!(await info(base, arena))) s.init = await must(base, [I.initArena(auth, id, PARTS)], [wallet], `init_arena ${id}`);
+  for (let k = 0; k < N; k += 4) {
+    const todo = [];
+    for (let j = k; j < k + 4; j++) if (!(await info(base, P.input(arena, j)))) todo.push(I.initInput(auth, id, j));
+    if (todo.length) await must(base, todo, [wallet], `init_input ${id}/${k}`);
+  }
+  const ai = await info(base, arena);
+  if (ai && ai.owner === P.program.toBase58()) s.setArena = await must(base, [I.setArena(auth, id, maps, PARTS, 50)], [wallet], `set_arena ${id}`);
+  const del: [number, number, PublicKey][] = [[0, 0, arena], [1, 0, P.world(arena)], [2, 0, P.evlog(arena)], ...Array.from({ length: N }, (_, j) => [3, j, P.input(arena, j)] as [number, number, PublicKey])];
+  // econ (W3c review M2: the gated start needs them; v1.2-P: the DropQueue for advance_beat / crank, markets for bets)
+  for (let k = 0; k <= MARKETS; k++) {
+    const acc = k < MARKETS ? X.market(id, k) : P.drops(arena);
+    if (!(await info(base, acc))) await must(base, [E.initEcon(auth, id, k)], [wallet], `init_econ ${id}/${k}`);
+    del.push([k < MARKETS ? 4 : 5, k < MARKETS ? k : 0, acc]);
+  }
+  let n = 0;
+  for (const [kind, slot, k] of del) {
+    const a = await waitFor(() => info(base, k), 30_000);
+    if (!a) throw new Error(`account ${k.toBase58()} missing before delegation`);
+    if (a.owner === DELEGATION_PROGRAM.toBase58()) continue;
+    await must(base, [I.delegateSim(auth, kind, id, slot, k)], [wallet], `delegate ${kind}/${slot} arena ${id}`);
+    n++;
+  }
+  s.delegated = n;
+  if (!(await waitFor(() => info(er, arena), 60_000))) throw new Error(`arena ${id} never appeared on the rollup`);
+  if (!(await waitFor(() => info(er, P.world(arena)), 60_000))) throw new Error(`world ${id} never appeared on the rollup`);
+  const lead = await send(er, [I.setInputLead(auth, id, LEAD)], [wallet]);
+  s.inputLead = lead.err ? `error ${JSON.stringify(lead.err)}` : LEAD;
+  s.drops = P.drops(arena).toBase58();
+}
+// 4. treasury (Core asset rent in mint_rewards: the W3c Crown)
+const tb = await base.t("getBalance", [X.treasury().toBase58(), { commitment: "confirmed" }]);
+if (tb.value < 1_000_000_000) out.sigs.treasury = await must(base, [SystemProgram.transfer({ fromPubkey: auth, toPubkey: X.treasury(), lamports: 2_000_000_000 - tb.value })], [wallet], "fund treasury");
+// 5. the drop buyer / bettor (harness key, holds chips only on this local stack)
+const buyer = stateKey("buyer");
+out.buyer = buyer.publicKey.toBase58();
+await airdrop(buyer.publicKey, 5);
+const chips = X.chips(buyer.publicKey);
+const ci = await info(base, chips);
+if (!ci) await must(base, [E.initChips(buyer.publicKey), I.delegateSim(buyer.publicKey, 6, 0, 0, chips)], [buyer], "init+delegate chips");
+else if (ci.owner === P.program.toBase58()) await must(base, [I.delegateSim(buyer.publicKey, 6, 0, 0, chips)], [buyer], "delegate chips");
+if (await waitFor(() => info(er, chips), 30_000)) {
+  const f = await send(er, [E.faucet(buyer.publicKey)], [buyer]);
+  out.faucet = f.err ? `error ${JSON.stringify(f.err)}` : "ok";
+}
+// 6. SOL for the bridge's payers
+for (const k of (process.env.R5_PAYERS ?? "").split(",").filter(Boolean)) await airdrop(new PublicKey(k), 20);
+// what the local base layer has (the committor / Core programs: finalize's commit and the Crown need them)
+out.basePrograms = {};
+for (const [n, k] of [["committor", "ComtrB2KEaWgXsW1dhr1xYL4Ht4Bjj3gXnnL6KMdABq"], ["mplCore", "CoREENxT6tW1HoK8ypY1SxRMZTcVPm7R94rH4PZNhX7d"], ["delegation", "DELeGGvXpWV2fqJUhqcF5ZSYMS4JTLjteaAMARRSaeSh"]]) {
+  const a = await info(base, new PublicKey(k));
+  out.basePrograms[n] = a ? { owner: a.owner, bytes: a.data.length } : null;
+}
+out.ms = Date.now() - t0;
+writeFileSync(join(STATE, "setup.json"), JSON.stringify(out, null, 1));
+console.log(JSON.stringify(out));
+process.exit(0);

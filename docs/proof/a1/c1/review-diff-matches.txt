@@ -1,0 +1,17 @@
+match seed 101 mask 883: 4138 ticks, 16203 slices, 48 beats, 181 intents set, 14 drops, 2 capped steps, champion 11, hash 3318a8641350557c: IDENTICAL
+match seed 102 mask fff: 8875 ticks, 23939 slices, 134 beats, 1523 intents set, 59 drops, 192 capped steps, champion 9, hash e88583907eb4780f: IDENTICAL
+match seed 103 mask 03f final 888: 573 ticks, 574 slices, 0 beats, 0 intents set, 0 drops, 0 capped steps, champion 3, hash f8b96f4fd15a95bf: IDENTICAL
+match seed 104 mask f99: 11641 ticks, 35337 slices, 114 beats, 874 intents set, 34 drops, 308 capped steps, champion 3, hash 3debf7b9b22ebefc: IDENTICAL
+match seed 105 mask fff: 10885 ticks, 25864 slices, 169 beats, 1906 intents set, 55 drops, 280 capped steps, champion 7, hash 84dccd714f1b7d70: IDENTICAL
+match seed 106 mask 03f: 9214 ticks, 23746 slices, 105 beats, 597 intents set, 39 drops, 305 capped steps, champion 3, hash 409284b8d019ca70: IDENTICAL
+match seed 107 mask 13b final 888: 573 ticks, 574 slices, 0 beats, 0 intents set, 0 drops, 0 capped steps, champion 3, hash 113526af1786269a: IDENTICAL
+match seed 108 mask fff: 8893 ticks, 25307 slices, 135 beats, 1519 intents set, 43 drops, 313 capped steps, champion 11, hash 0521d4b9c024b944: IDENTICAL
+match seed 109 mask 03f: 11606 ticks, 33526 slices, 110 beats, 620 intents set, 39 drops, 258 capped steps, champion 0, hash ce1cac2d0c9710b5: IDENTICAL
+match seed 110 mask 62f: 9531 ticks, 22328 slices, 107 beats, 711 intents set, 39 drops, 83 capped steps, champion 3, hash 0d92c2b6c0ca2a20: IDENTICAL
+match seed 111 mask fff final 888: 4173 ticks, 4183 slices, 60 beats, 504 intents set, 22 drops, 0 capped steps, champion 7, hash c8c09be010a37f95: IDENTICAL
+match seed 112 mask 03f: 9310 ticks, 24085 slices, 100 beats, 563 intents set, 30 drops, 185 capped steps, champion 4, hash 475586818024005c: IDENTICAL
+match seed 113 mask 011: 2581 ticks, 13730 slices, 18 beats, 33 intents set, 7 drops, 0 capped steps, champion 0, hash 8fb3b9abce1fd846: IDENTICAL
+match seed 114 mask fff: 8950 ticks, 23447 slices, 127 beats, 1449 intents set, 46 drops, 241 capped steps, champion 7, hash ab61f57fab616ecb: IDENTICAL
+match seed 115 mask 03f final 888: 573 ticks, 574 slices, 0 beats, 0 intents set, 0 drops, 0 capped steps, champion 3, hash afb013090dbd5246: IDENTICAL
+match seed 116 mask b19: 11954 ticks, 23816 slices, 135 beats, 781 intents set, 35 drops, 89 capped steps, champion 9, hash fbf91306fbb73596: IDENTICAL
+matches 101..=116: 16 matches, 113470 ticks, 297233 slice boundaries, 1362 beats, 11261 intents set, 2256 capped steps compared; 0 different or unfinished

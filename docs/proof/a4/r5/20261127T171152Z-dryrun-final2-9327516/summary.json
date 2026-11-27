@@ -1,0 +1,44 @@
+{
+ "matches": 1,
+ "finished": 0,
+ "p0Total": 0,
+ "wallS": 269.916,
+ "bridgeStarts": 2,
+ "bridgeKills": [
+  {
+   "at": 238964,
+   "signal": "SIGTERM",
+   "why": "release arena 5 after the harness settle of m1"
+  },
+  {
+   "at": 269809,
+   "signal": "SIGTERM",
+   "why": "end of run"
+  }
+ ],
+ "gatewayStarts": 1,
+ "perMatch": [
+  {
+   "match": 1,
+   "arena": 5,
+   "outcome": "finished",
+   "chain": "created",
+   "champion": 255,
+   "beats": 38,
+   "decisionBeats": 26,
+   "equal": "38/38",
+   "missingChain": 0,
+   "notVerified": 0,
+   "p0": 0,
+   "wallS": 267.293,
+   "beatMsP50": 3785,
+   "beatMsP95": 4419,
+   "nonAuto": 58,
+   "refused": 0,
+   "drop": true,
+   "bet": true,
+   "kill": null,
+   "crankCuMax": 97543
+  }
+ ]
+}

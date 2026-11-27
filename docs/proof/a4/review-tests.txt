@@ -1,0 +1,47 @@
+# review tests on 7a4e9cf (before the fixes), node --test
+✔ C1: two concurrent creates lease different arenas; the third is Busy (1343.840166ms)
+✖ H1: an advance that landed as A and was re-signed as B returns A (not WrongBeat), and the beat is cranked (1696.523166ms)
+✖ M5: recovering an advance while getSignatureStatuses fails is transport (503), not WrongBeat (13073.675958ms)
+✖ H2 + M2: the stuck abort is one transaction (abort_match + abort_arena), retried on failure; decision jobs refused meanwhile (2145.783916ms)
+✖ H2: a Match with markets (MATCH_ECON) is not finalized before its markets settle (36796.964209ms)
+✖ H3: version 1.2 (v1.2-P) creates with join_agent(slot, wallet) and 5 accounts; W3c is a separate mode (3835.335916ms)
+✖ H4: crank throughput: ≥ 34 distinct landed cranks/s, no byte-identical duplicates (4443.994833ms)
+✖ M1: a failed create is aborted and finalized after its TTL; the arena is free from chain state (15808.65825ms)
+✖ M1: a VRF timeout aborts and finalizes the Match (the arena does not leak) (15987.949875ms)
+✖ M1: settle retries a failed finalize; Settled only once the Match is back on Solana (42386.025541ms)
+✖ M3: a torn WAL tail is terminated before the next append (9.749834ms)
+✔ M4: a lane failover between adding a reveal and its batch binds the payer at send time (1556.854208ms)
+ℹ pass 2
+ℹ fail 11
+✖ H1: an advance that landed as A and was re-signed as B returns A (not WrongBeat), and the beat is cranked (1696.523166ms)
+✖ M5: recovering an advance while getSignatureStatuses fails is transport (503), not WrongBeat (13073.675958ms)
+✖ H2 + M2: the stuck abort is one transaction (abort_match + abort_arena), retried on failure; decision jobs refused meanwhile (2145.783916ms)
+✖ H2: a Match with markets (MATCH_ECON) is not finalized before its markets settle (36796.964209ms)
+# sharpened C1, the M4 unit and the IDL v1.2-P check on 7a4e9cf
+✖ C1: two concurrent creates lease different arenas; the third is Busy
+✖ M4: the instruction is built with the payer of the lane that sends it (failover between add and flush)
+✖ IDL v1.2-P (cp/b-program): the same with version 1.2
+# after the fixes
+✔ program rules and error mapping (bridge_contract.rs test 1 + CommitMismatch), idempotent advance (2524.293708ms)
+✔ a restart between advance and gate resumes from the chain; stored and lost responses come back with their tx (2761.553292ms)
+✔ stuck verdict: every rung to 1000 lands out of compute → abort_match, crank, abort_arena, Aborted (3711.040542ms)
+✔ ladder without a verdict: a heavy tick fits at 2250 → the ladder steps down, the beat reaches its gate (1852.871333ms)
+✔ RPC outage while cranking (timeouts, 429s) is retried, never a stall verdict (3197.591791ms)
+✔ create while the VRF is slow: 503 within the hold, the retry with the same key joins: one match (4453.144041ms)
+✔ a whole final_only match: decisions pipelined, DONE → end_sim → finalize → Settled; the arena is free again (23389.635791ms)
+✔ C1: two concurrent creates lease different arenas; the third is Busy (1331.452959ms)
+✔ H1: an advance that landed as A and was re-signed as B returns A (not WrongBeat), and the beat is cranked (3224.004084ms)
+✔ M5: recovering an advance while getSignatureStatuses fails is transport (503), not WrongBeat (13073.274084ms)
+✔ H2 + M2: the stuck abort is one transaction (abort_match + abort_arena), retried on failure; decision jobs refused meanwhile (18693.238542ms)
+✔ H2: a Match with markets (MATCH_ECON) is not finalized before its markets settle (22578.566708ms)
+✔ H3: version 1.2 (v1.2-P) creates with join_agent(slot, wallet) and 5 accounts; W3c is a separate mode (939.902ms)
+distinct cranks/s 52.3, duplicates 0
+✔ H4: crank throughput: ≥ 34 distinct landed cranks/s, no byte-identical duplicates (4432.606083ms)
+✔ M1: a failed create is aborted and finalized after its TTL; the arena is free from chain state (2668.226542ms)
+✔ M1: a VRF timeout aborts and finalizes the Match (the arena does not leak) (1385.817208ms)
+✔ M1: settle retries a failed finalize; Settled only once the Match is back on Solana (31268.420209ms)
+✔ M3: a torn WAL tail is terminated before the next append (1.892625ms)
+✔ low: u32 overflow is 400; one key for every role is refused without the dev flag (951.13825ms)
+ℹ pass 19
+ℹ fail 0
+

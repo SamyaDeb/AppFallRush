@@ -1,0 +1,30 @@
+{
+ "commit": "1919d631ae80cf3d93436e003406032bb7fbae1f",
+ "dryRun": true,
+ "so": {
+  "path": "/private/tmp/claude-501/-Users-samya-Downloads-fall-rush-arena/e303826c-4db8-457d-9114-fe45f78a65a0/scratchpad/r5/f746af6-localnet.so",
+  "sha256": "61e2e840311a57a4bbf8f1b6af0bd457dab24da586f7f2d4495f8929c68b00d4",
+  "bytes": 1405088
+ },
+ "gateway": {
+  "bin": "services/arena-gateway/target/debug/arena-gateway",
+  "sha256": "1ef6bccccddf58fba67d524ffe823970ae53df4cccefa01b024021869da969c3"
+ },
+ "args": {
+  "matches": 1,
+  "parallel": 1,
+  "kill": "none",
+  "rounds": "full",
+  "seed": 1,
+  "econ": "bridge",
+  "pace": "1",
+  "bridgeShim": "w3c"
+ },
+ "started": "2026-11-27T17:50:32.292Z",
+ "host": {
+  "node": "v24.21.0"
+ },
+ "ended": "2026-11-27T18:05:53.446Z",
+ "driverExit": 0,
+ "stackLogSha256": "cc77d3757b3329c5dd561e667645ac96ecae3e40aa9a7d9e61983ae3a417223d"
+}
