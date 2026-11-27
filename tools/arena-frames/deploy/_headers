@@ -1,0 +1,17 @@
+# Cloudflare Pages headers for the Arena spectator (doc 08 §8). HTTP headers, not <meta> (Byte ignores a meta CSP).
+# GATEWAY_ORIGIN is filled in by assemble-site.mjs (--gateway): the page may open a socket only to the deploy's gateway.
+# No _redirects on purpose: Pages applies redirects even when a file matches (a `/* /index.html 200` rule would serve
+# index.html for /Build/*), and with no 404.html at the root Pages already serves /index.html for unknown paths (SPA).
+/*
+  Content-Security-Policy: frame-ancestors https://app.bytearena.fun https://bytearena.fun; connect-src 'self' blob: data: GATEWAY_ORIGIN
+  Access-Control-Allow-Origin: *
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+/Build/*
+  Cache-Control: public, max-age=31536000, immutable
+/2d/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+/index.html
+  Cache-Control: no-cache
+/2d/index.html
+  Cache-Control: no-cache

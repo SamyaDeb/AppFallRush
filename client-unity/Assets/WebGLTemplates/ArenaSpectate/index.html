@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Arena Spectator (3D)</title>
+  <style>
+    html, body { margin: 0; height: 100%; background: #bfe3ff; overflow: hidden; }
+    #unity-canvas { width: 100%; height: 100%; display: block; background: #bfe3ff; }
+    #status { position: fixed; left: 12px; top: 12px; font: 600 14px system-ui, sans-serif; color: #2a1250; }
+  </style>
+</head>
+<body>
+  <canvas id="unity-canvas" tabindex="-1"></canvas>
+  <div id="status">loading…</div>
+  <script src="/arena-config.js" onerror="void 0"></script>
+  <script src="/arena-bridge.js"></script>
+  <script>
+    // The hosted entry (/): Byte shows the 3D match (Akash, 27 Nov). /2d/ is the fallback (no WebGL, the context lost
+    // twice, a failed load). Never gated on document.hidden; no click or audio needed to start (doc 08 §1).
+    // World: ?world=<id>, else the last path segment (/w-abc); gateway: ?ws=, else arena-config.js (written at deploy).
+    (function () {
+      var q = new URLSearchParams(location.search);
+      var seg = location.pathname.split('/').filter(Boolean).pop() || '';
+      var world = q.get('world') || (/^[A-Za-z0-9_-]{3,80}$/.test(seg) && seg !== 'index.html' ? seg : '');
+      // hosted (arena-config.js sets the gateway): ?ws= is IGNORED, so a crafted link on the real domain can't point the
+      // official page at another gateway (CSP connect-src enforces the same); ?ws= is for local / dev pages only
+      var def = window.ArenaDefaults && window.ArenaDefaults.gateway;
+      var ws = def || q.get('ws') || ((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host);
+      var chain = q.get('chain') || (window.ArenaDefaults && window.ArenaDefaults.chain) || '';
+      window.ArenaConfig = { watchUrl: ws.replace(/\/$/, '') + '/v1/watch/' + encodeURIComponent(world), gfx: q.get('gfx') || '', chain: chain };
+      // the 2D page gets the resolved world / gateway / cluster explicitly (its own defaults are the page host)
+      var to2d = function (why) {
+        var p = new URLSearchParams(q); p.set('view', '2d'); p.set('why', why); p.set('world', world); p.set('ws', ws); if (chain) p.set('chain', chain);
+        location.replace('/2d/?' + p.toString());
+      };
+      var canvas = document.getElementById('unity-canvas');
+      // detect on a throwaway canvas: a context created on Unity's canvas would fix its attributes before Unity's own
+      var probe = document.createElement('canvas');
+      if (!probe.getContext('webgl2') && !probe.getContext('webgl')) return to2d('no-webgl');
+      // the socket opens before Unity has loaded, so nothing is missed during the download
+      window.ArenaBridge.connect(window.ArenaConfig.watchUrl, -1);
+      // T5: the first context loss reloads once, the second falls back to 2D (doc 08 §7). The count lives in
+      // sessionStorage (in memory when that throws, e.g. a sandboxed iframe) and resets after 10 healthy minutes, so two
+      // losses hours apart don't drop a long stream to 2D.
+      var store = { get: function () { try { return +(sessionStorage.getItem('arena-ctx-lost') || 0); } catch (e) { return window.__arenaLost || 0; } },
+                    set: function (n) { try { sessionStorage.setItem('arena-ctx-lost', String(n)); } catch (e) { window.__arenaLost = n; } } };
+      setTimeout(function () { store.set(0); }, 600000);
+      canvas.addEventListener('webglcontextlost', function (e) {
+        e.preventDefault();
+        var n = store.get() + 1;
+        store.set(n);
+        if (n >= 2) to2d('context-lost'); else location.reload();
+      });
+      var s = document.createElement('script');
+      s.src = '/Build/{{{ LOADER_FILENAME }}}';
+      s.onload = function () {
+        createUnityInstance(canvas, {
+          dataUrl: '/Build/{{{ DATA_FILENAME }}}',
+          frameworkUrl: '/Build/{{{ FRAMEWORK_FILENAME }}}',
+          codeUrl: '/Build/{{{ CODE_FILENAME }}}',
+          companyName: {{{ JSON.stringify(COMPANY_NAME) }}},
+          productName: 'Arena Spectate',
+          productVersion: {{{ JSON.stringify(PRODUCT_VERSION) }}},
+          matchWebGLToCanvasSize: true,
+          devicePixelRatio: 1,
+        }, function (p) { document.getElementById('status').textContent = 'loading ' + Math.round(p * 100) + '%'; })
+          .then(function (u) { window.ArenaUnity = u; document.getElementById('status').remove(); })
+          .catch(function () { to2d('load-failed'); });
+      };
+      s.onerror = function () { to2d('load-failed'); };
+      document.body.appendChild(s);
+    })();
+  </script>
+</body>
+</html>

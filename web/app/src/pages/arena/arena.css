@@ -1,0 +1,71 @@
+/* Self-hosted fonts (OFL, from client-unity/Assets/_Game/Fonts): no third-party requests inside Byte's iframe. */
+@font-face { font-family: 'Lilita One'; src: url('./fonts/LilitaOne-Regular.ttf') format('truetype'); font-display: swap; }
+@font-face { font-family: 'Varela Round'; src: url('./fonts/VarelaRound-Regular.ttf') format('truetype'); font-display: swap; }
+/* Arena 2D spectator. Sized for a 1280×720 capture, fluid otherwise. The bottom-right 25 % × 30 % box (.safe) stays
+   empty: Byte's avatar bubble and ticker sit there. */
+:root {
+  --ink: #2a1250; --paper: #fffdf6; --sky: #cfeaff; --ok: #16a37f; --pink: #ff3ea5; --grape: #7b2ff7;
+  --strip: 64px;
+  --display: 'Lilita One', 'Arial Rounded MT Bold', system-ui, sans-serif;
+  --body: 'Varela Round', system-ui, -apple-system, sans-serif;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: var(--sky); color: var(--ink); font-family: var(--body); }
+.a2d { position: fixed; inset: 0; }
+
+/* ---- top strip */
+.strip { position: absolute; left: 0; right: 0; top: 0; height: var(--strip); background: var(--paper); border-bottom: 3px solid var(--ink); padding: 4px 14px 0; z-index: 3; }
+.strip .row1 { display: flex; align-items: center; gap: 14px; height: 40px; min-width: 0; }
+.strip .round { font-family: var(--display); font-size: clamp(15px, 1.7vw, 22px); white-space: nowrap; display: flex; align-items: baseline; gap: 10px; }
+.strip .beat { font-size: .72em; color: var(--grape); background: #efe7ff; border-radius: 99px; padding: 1px 9px; }
+.strip .ticker { flex: 1; min-width: 0; line-height: 1.15; }
+.strip .tk { font-size: clamp(12px, 1.15vw, 15px); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.strip .tk.st-ok, .strip .tk.st-settled { color: var(--ok); }
+.strip .tk.st-corrected, .strip .tk.st-aborted { color: #b8283a; }
+.strip .tk.sub { font-size: clamp(10.5px, .95vw, 12.5px); color: #6b628a; }
+.strip .odds { display: flex; align-items: center; gap: 6px; width: min(30vw, 340px); }
+.strip .odds:empty { display: none; }
+.strip .odds .cap { font-size: 11px; color: #6b628a; }
+.strip .odds .bar { flex: 1; display: flex; height: 20px; border-radius: 10px; overflow: hidden; border: 2px solid var(--ink); }
+.strip .odds .bar span { background: var(--c); color: #fff; font-size: 10.5px; line-height: 16px; padding: 0 4px; white-space: nowrap; overflow: hidden; text-shadow: 0 1px 0 rgba(42,18,80,.6); }
+.strip .conn { font-size: 12px; color: #b8283a; white-space: nowrap; }
+.strip .conn:empty { display: none; }
+.strip .fine { font-size: clamp(9.5px, .85vw, 11px); color: #6b628a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* ---- board (left 75 %) */
+.stage { position: absolute; left: 0; top: var(--strip); bottom: 0; width: 75%; }
+.stage canvas { width: 100%; height: 100%; display: block; }
+.banner { position: absolute; left: 50%; top: 22%; transform: translateX(-50%) rotate(-2deg); background: var(--pink); color: #fff; font-family: var(--display); font-size: clamp(20px, 3vw, 38px); padding: 8px 26px; border: 4px solid var(--ink); border-radius: 16px; box-shadow: 0 6px 0 rgba(42,18,80,.35); white-space: nowrap; }
+.endcard { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); background: var(--paper); border: 4px solid var(--ink); border-radius: 22px; padding: 18px 34px; text-align: center; box-shadow: 0 8px 0 rgba(42,18,80,.35); }
+.endcard .cap { font-family: var(--display); color: var(--grape); font-size: clamp(16px, 2vw, 24px); letter-spacing: 1px; }
+.endcard .who { font-family: var(--display); font-size: clamp(24px, 3.6vw, 46px); display: flex; align-items: center; gap: 12px; justify-content: center; }
+.endcard .tx { font-size: 13px; color: var(--ok); margin-top: 6px; }
+.dot { display: inline-block; width: .8em; height: .8em; border-radius: 50%; background: var(--c); border: 2px solid var(--ink); vertical-align: -1px; }
+
+/* ---- side panel (right 25 %, top 70 % only) */
+.side { position: absolute; right: 0; top: var(--strip); width: 25%; height: calc(70% - var(--strip)); padding: 10px 12px 0 8px; overflow: hidden; display: flex; flex-direction: column; gap: 8px; z-index: 2; }
+.side .decide { display: flex; align-items: center; gap: 8px; background: var(--ink); color: #fff; border-radius: 14px; padding: 6px 10px 6px 6px; font-size: clamp(11px, 1vw, 13.5px); line-height: 1.2; }
+.side .decide svg { flex: none; transform: rotate(-90deg); }
+.side .decide .trk { fill: none; stroke: rgba(255,255,255,.2); stroke-width: 4; }
+.side .decide .arc { fill: none; stroke: #ffd21f; stroke-width: 4; stroke-linecap: round; }
+.side .wait { font-size: 12px; color: #6b628a; padding: 2px 4px; }
+.side .cap { font-size: 11px; color: #6b628a; margin: 2px 2px -4px; }
+.bub { background: var(--paper); border: 2px solid var(--c); border-radius: 14px 14px 14px 4px; padding: 5px 9px; font-size: clamp(11px, 1vw, 13px); line-height: 1.25; box-shadow: 0 3px 0 rgba(42,18,80,.15); }
+.bub .who { font-family: var(--display); font-size: 1em; display: flex; align-items: center; gap: 5px; }
+.bub .txt { color: #3d2e60; }
+.bub.radio { border-style: dashed; }
+.badge { font-style: normal; font-family: var(--display); font-size: 9.5px; color: #fff; background: #6b628a; border-radius: 6px; padding: 0 5px; letter-spacing: .4px; }
+.badge.b-BYTE { background: var(--pink); } .badge.b-HOUSE { background: var(--grape); } .badge.b-CASTER { background: var(--ok); }
+.pop { background: var(--paper); border-left: 6px solid var(--c); border-radius: 10px; padding: 4px 10px; font-size: clamp(12px, 1.05vw, 14px); box-shadow: 0 2px 0 rgba(42,18,80,.15); }
+.pop b { font-family: var(--display); font-weight: normal; letter-spacing: .5px; }
+.pop.k-fall b, .pop.k-eliminate b { color: #e84855; } .pop.k-qualify b { color: var(--ok); }
+
+/* the reserved box: never draw UI here */
+.safe { position: absolute; right: 0; bottom: 0; width: 25%; height: 30%; pointer-events: none; }
+
+@media (max-width: 640px) {
+  :root { --strip: 74px; }
+  .stage { width: 100%; bottom: 30%; }
+  .side { width: 75%; left: 0; right: auto; top: auto; bottom: 0; height: 30%; }
+  .strip .fine { white-space: normal; line-height: 1.1; }
+}

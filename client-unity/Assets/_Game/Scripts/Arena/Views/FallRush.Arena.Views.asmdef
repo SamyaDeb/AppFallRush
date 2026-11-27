@@ -1,0 +1,25 @@
+{
+    "name": "FallRush.Arena.Views",
+    "rootNamespace": "FallRush.Arena.Views",
+    "references": [
+        "FallRush.Arena.Core",
+        "FallRush.Arena.WebGL",
+        "FallRush.Shared",
+        "FallRush.Net",
+        "FallRush.Client",
+        "Unity.TextMeshPro",
+        "Unity.RenderPipelines.Universal.Runtime",
+        "Unity.RenderPipelines.Core.Runtime"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": false,
+    "defineConstraints": [
+        "UNITY_EDITOR || FALLRUSH_ARENA"
+    ],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

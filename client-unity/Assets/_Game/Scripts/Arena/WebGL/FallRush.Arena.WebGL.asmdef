@@ -1,0 +1,14 @@
+{
+    "name": "FallRush.Arena.WebGL",
+    "rootNamespace": "FallRush.Arena",
+    "references": ["FallRush.Arena.Core"],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": false,
+    "defineConstraints": ["UNITY_EDITOR || FALLRUSH_ARENA"],
+    "versionDefines": [],
+    "noEngineReferences": true
+}

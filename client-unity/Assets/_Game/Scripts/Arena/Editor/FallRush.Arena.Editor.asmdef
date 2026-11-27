@@ -1,0 +1,14 @@
+{
+    "name": "FallRush.Arena.Editor",
+    "rootNamespace": "FallRush.Arena.EditorTools",
+    "references": ["FallRush.Arena.Core", "FallRush.Arena.Views", "FallRush.Client"],
+    "includePlatforms": ["Editor"],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": false,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

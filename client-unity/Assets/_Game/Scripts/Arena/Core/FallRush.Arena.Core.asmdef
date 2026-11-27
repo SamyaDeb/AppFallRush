@@ -1,0 +1,16 @@
+{
+    "name": "FallRush.Arena.Core",
+    "rootNamespace": "FallRush.Arena",
+    "references": [],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": false,
+    "defineConstraints": [
+        "UNITY_EDITOR || FALLRUSH_ARENA"
+    ],
+    "versionDefines": [],
+    "noEngineReferences": true
+}

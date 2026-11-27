@@ -47,6 +47,17 @@
 - C1: bounded with identical results (≤ 0.5M CU per slice on the stall Worlds + adversarial fixtures); merging after
   two low-severity guards. Program P1–P8 / E1–E8 / W3c: in progress.
 - Waiting on Akash: claim-key model (CP-02), custodial-seat disclosure (CP-03).
+- **W6 spectator (27 Nov, `arena-w6`, local only, nothing hosted):** Step 0 + Step 1 done, Step 2 core done, Unity
+  scene waiting on the heavy lock. **Akash: Byte shows the 3D match**; 2D is the in-page fallback.
+  - Frame tools `tools/arena-frames/` (record / replay server / embed harness / identity check) and recordings from the
+    mock-chain gateway snapshot (full 4-round League, Final, Chaos Final, synthetic reload + pending; gzip).
+  - 2D page `web/app/src/pages/arena/` (own Vite entry): 29 tests + contract; 60 fps in a cross-origin iframe at 720p;
+    CSP `frame-ancestors` enforced as a header; 5-min freeze → live in 0.5 s. Independent review: 3 medium bugs fixed.
+  - C# core `Scripts/Arena/Core` (no engine refs, `UNITY_EDITOR || FALLRUSH_ARENA`): 71 tests outside Unity, zero-alloc
+    parse; independent review: 3 bugs + 4 risks fixed. JS bridge + jslib + template; `ArenaBuild.WebGLSpectate`.
+  - Main WebGL identity: source-level check OK (additions only, all FALLRUSH_ARENA-constrained).
+  - Decisions `docs/arena/decisions/W6-DECISIONS.md`; requests to Track C (world_bytes on round_start / beat, real
+    round_start tick, radio / market / chaos / crown on the stream) in `docs/proof/A6-spectator.md` §4.
 
 ## Next
 - **W3 Phase 1 gate: passed** (Akash, 27 Nov) with W2 pin seed 1 + random seed 7 open on the core fix (option 1
