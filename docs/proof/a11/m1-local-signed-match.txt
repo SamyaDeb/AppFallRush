@@ -1,0 +1,33 @@
+# A11 M1 (MD-04): a full on-chain Final on the local stack with every player transaction signed ON THE PHONE (27 Nov 2026)
+# relay: tools/mobile-relay/relay.mjs (holds no player keys); program 7KUtUjMqAB2dy5e15DDdcSPkXCtSNuxX7d3Ef6aGgwv4 (Arena); device fra34 emulator; wallet = the local-stack dev wallet (Keystore), MWA comes with the wallet kill test
+# HONEST NOTE: the emulator ran at 2-6 fps while the validator stack, keeper and relay shared the 8 GB Mac, so 28% of the phone's inputs were applied (the rest late). Proven here: the phone's create_session_v2, join_lobby and submit_input are accepted on chain; NOT proven: the M1 numbers (>= 50 fps, >= 95% applied), which need the phone.
+
+## relay (no keys)
+[mrelay] local stack (Arena program, mobile M0): listening ws://127.0.0.1:8788/ (no player keys; program 7KUtUjMqAB2dy5e15DDdcSPkXCtSNuxX7d3Ef6aGgwv4)
+[mrelay] p1 connected
+[mrelay] p1 hello wallet Br8Z3zEDcpB29ksM3x5uZRtDJtPAY4rNHeRRrDsoKMzW session 9abRvMeEY1YZNWuJQT7QJD6Y4g5sSerbFbwEraEGQQog
+[mrelay] p1 airdrop {"lamports":2000000000}
+[mrelay] p1 session {"state":"creating","rotate":false}
+[mrelay] p1 session {"state":"active","token":"DQKGRiWV19izZTttA1y75NfaWfsptopq6qMnsSuhiHek","sig":"5bD2i4HfQA6bDDN88Ye3GW2FtmryCp5JXFgA9V8TTNbCs9FH5KNLPT5AbSDsEAhwpEXDnHeb8ANMc99DipNNcE5k"}
+[mrelay] p1 waitingLobby {"arenaStatus":0}
+[mrelay] p1 lobbyOpen {"match":"BppzoCBdHRnw9i75jzk2TmSEDYCP8NdaLjeAMCwvXWKd","humanMask":0}
+[mrelay] p1 finalists {"finalists":[1,2,6]}
+[mrelay] p1 lobbyJoined {"slot":1,"sig":"41RN3JmbvCfoDJgP2aZvhiyaKM9JWBEuLjZpYZKG9aX87nT45weda6sScthfHT6EjKeSuwF92oTJJhypq4EYYddj"}
+[mrelay] p1 joined slot 1 match BppzoCBdHRnw9i75jzk2TmSEDYCP8NdaLjeAMCwvXWKd (17 s)
+[mrelay] p1 closed
+
+## phone
+ Unity   : [mobile-tx] wallet dev-wallet (local stack) Br8Z3zEDcpB29ksM3x5uZRtDJtPAY4rNHeRRrDsoKMzW session 9abRvMeEY1YZNWuJQT7QJD6Y4g5sSerbFbwEraEGQQog program 7KUtUjMqAB2dy5e15DDdcSPkXCtSNuxX7d3Ef6aGgwv4
+ Unity   : [onchain] session: target local via mobile-signed-relay ws://127.0.0.1:8788/, lead T+5, 3 ticks per tx, core 0x10003
+ Unity   : [mobile-tx] join: airdrop
+ Unity   : [mobile-tx] join: session creating
+ Unity   : [mobile-tx] signed create_session (395 B)
+ Unity   : [mobile-tx] join: session active
+ Unity   : [mobile-tx] join: waitingLobby
+ Unity   : [mobile-tx] join: lobbyOpen
+ Unity   : [mobile-tx] join: finalists
+ Unity   : [mobile-tx] signed join_lobby (311 B)
+ Unity   : [mobile-tx] join: lobbyJoined
+ Unity   : [onchain] joined 4numtxHxGvnp68SEBYfcyTeJ7a2w9S9dP4EfLNm7qw3z slot 1, map CrumbleShelf
+ Unity   : [onchain] RESULT champion 2 order 2,6,1 own slot 1 arena 4numtxHxGvnp68SEBYfcyTeJ7a2w9S9dP4EfLNm7qw3z tick 2111
+rtt 87 confirm p50 229 p95 1396 rejected 226 applied 28% resent 38 

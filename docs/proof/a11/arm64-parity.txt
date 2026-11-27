@@ -1,0 +1,18 @@
+# A11 M0: rush-core ARM64 parity on Android (2026-11-27T18:51:51Z)
+# device: Google sdk_gphone64_arm64, Android 14 (API 34), abi arm64-v8a, serial kind emulator
+# apk sha256 10c20dd1485a02e2e19c6bfb8f939aa132d1e13aec2353e74275a43ced80085b
+# librush_core.so sha256 ba5be0cb7d6830f9fa72bc22a84c5eab7a03d1dbb3e3e66f6d576b8aab71e84b
+# launch args: -force-gles -m0parity
+# vectors: crates/rush-core/tests/vectors/*.bin, every case run (rc_vectors over the full count), digest vs the header
+[m0parity] device Google sdk_gphone64_arm64 · Android OS 14 / API-34 (UE1A.230829.036.A4/12096271) · ARM64 FP ASIMD AES · 64-bit · core 0x10003
+[m0parity] collide_v1.bin kind 2 cases 4000 digest 2f93c5152ba1c6b8 PASS 131 ms
+[m0parity] drops_v1.bin kind 6 cases 48 digest 213041e7246aefa3 PASS 66 ms
+[m0parity] fx_v1.bin kind 1 cases 10000 digest a037603d70eeae9e PASS 2 ms
+[m0parity] hazard_v2.bin kind 4 cases 6000 digest 2faf4f08b08867f2 PASS 1 ms
+[m0parity] motor_v1.bin kind 3 cases 2000 digest 26021579e7b65c52 PASS 5 ms
+[m0parity] world_v1.bin kind 5 cases 64 digest 8645acb10aa14091 PASS 38 ms
+[m0parity] intents_race_v1.bin kind 7 cases 8 digest 3cf2e817f77975a0 PASS 151 ms
+[m0parity] intents_survival_v1.bin kind 7 cases 8 digest c6b202b5b53da0da PASS 166 ms
+[m0parity] intents_skill_v1.bin kind 7 cases 8 digest 4954ca75995f2c80 PASS 373 ms
+[m0parity] intents_final_v1.bin kind 7 cases 8 digest 4997a42b3a8883fc PASS 139 ms
+[m0parity] PASS 10/10 files in full, 23671 ms

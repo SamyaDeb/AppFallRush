@@ -1,0 +1,18 @@
+# A11 M1: Quick Play (the menu's PLAY path) = a whole 4-round on-chain match, every player tx signed on the phone (27 Nov 2026)
+# emulator fra34 (GLES, MD-11), key-less relay tools/mobile-relay/relay.mjs, Arena program 7KUt…gwv4 on the local stack, keeper MODE=slice (whole match)
+# RESULT: join (create_session_v2 + join_lobby signed on the phone) 3 s; all 4 rounds played on chain (tick 11694); receipt shown; fps p50 30-60 (167 windows).
+# HONEST NOTE: only 4% of the idle player's inputs were applied (25434 rejected). The local chain ran at ~7 ticks/s on this loaded 8 GB Mac (11694 ticks in ~27 min) vs the game's 30; diagnosis run with the relay's status histogram pending. Not an M1 pass for input quality.
+
+  9260  9280 I Unity   : [mplay] quick play: whole on-chain match via ws://127.0.0.1:8788/
+  9260  9280 I Unity   : [mobile-tx] wallet dev-wallet (local stack) VSNYa469zShBpYrxdGmZq3nHgQ6dQoFMBUaHkugFRm9 session CoQHS4cEVemd2z1VgVKGgvrjX24m8mH2o4qpF1QESQbx program 7KUtUjMqAB2dy5e15DDdcSPkXCtSNuxX7d3Ef6aGgwv4
+  9260  9280 I Unity   : [mobile-tx] join: airdrop
+  9260  9280 I Unity   : [mobile-tx] join: session creating
+  9260  9280 I Unity   : [mobile-tx] signed create_session (395 B)
+  9260  9280 I Unity   : [mobile-tx] join: session active
+  9260  9280 I Unity   : [mobile-tx] join: waitingLobby
+  9260  9280 I Unity   : [mobile-tx] join: lobbyOpen
+  9260  9280 I Unity   : [mobile-tx] join: finalists
+  9260  9280 I Unity   : [mobile-tx] signed join_lobby (311 B)
+  9260  9280 I Unity   : [mobile-tx] join: lobbyJoined
+  9260  9280 I Unity   : [onchain] joined 4numtxHxGvnp68SEBYfcyTeJ7a2w9S9dP4EfLNm7qw3z slot 0 (whole match)
+  9260  9280 I Unity   : [onchain] RESULT champion 8 order 8,2,4 own slot 0 arena 4numtxHxGvnp68SEBYfcyTeJ7a2w9S9dP4EfLNm7qw3z tick 11694

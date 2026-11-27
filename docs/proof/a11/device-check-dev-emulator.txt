@@ -1,0 +1,11 @@
+# A11 device check: dev on emulator (sdk_gphone64_arm64, Android 14)
+# apk FallRushArena-dev.apk sha256 10c20dd1485a02e2e19c6bfb8f939aa132d1e13aec2353e74275a43ced80085b · repo d1ba14e
+PASS boot (emulator)
+PASS hostile link 1 ignored
+PASS hostile link 2 ignored
+PASS hostile link 3 ignored
+PASS hostile link 4 ignored
+PASS hostile link 5 ignored
+PASS clean watch link routed
+PASS ARM64 parity 10/10 (emulator): [m0parity] PASS 10/10 files in full, 1858 ms
+# result: PASS · log /Users/samya/Downloads/fall-rush-arena-mobile/.mobile-logs/check-dev-20261128-002208.txt

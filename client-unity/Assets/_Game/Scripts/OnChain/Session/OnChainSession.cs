@@ -157,6 +157,26 @@ namespace FallRush.OnChain
 #endif
             _adapter.Emulator = Cfg.target == "emu";
             _extraLead = Cfg.target == "emu" ? 0 : 2; // rollup: P0.5 saw inputs applied at T+2 (p50) / T+6 (p95)
+#if UNITY_ANDROID
+            // A11 (hard rule 1): never reach the live Fall Rush deployment; no guard installed = no connection
+            var refused = ChainConfig.ConnectGuard == null ? "refused: the mobile live guard is not installed" : ChainConfig.ConnectGuard(Cfg);
+            if (refused != null)
+            {
+                _status = refused;
+                Debug.LogError("[onchain] " + refused);
+                enabled = false;
+                return;
+            }
+
+            // A11 MD-04: the phone's own transport (it signs its transactions; the relay holds no keys)
+            var phoneTx = ChainConfig.TransportFactory?.Invoke(Cfg);
+            if (phoneTx != null)
+            {
+                _tx.Dispose();
+                _tx = phoneTx;
+                PhoneInputStart();
+            }
+#endif
             _tx.Connect(Cfg);
             _tx.Join(NetBootstrap.ClientName(), WantSlot, Spectate, MatchHex, FullMatch);
             _feed.Base = BaseMatch;
@@ -398,6 +418,9 @@ namespace FallRush.OnChain
                 if (c.Status == 0)
                     _acceptedBatches++;
                 OnBatchConfirm(in c, now);
+#if UNITY_ANDROID
+                PhoneCountStatus(c.Status);
+#endif
                 if (c.Status == 1 || c.Status == 2 || c.Status == 3 || c.Status == 5)
                     BatchesRejected++; // late / out of window / bad slot
                 else if (c.Status != 0)
@@ -405,6 +428,9 @@ namespace FallRush.OnChain
                 _confirmMs[_confirmN++ % _confirmMs.Length] = c.LatencyMs;
             }
 
+#if UNITY_ANDROID
+            PhoneInputWindowTick();
+#endif
             AdaptLead(now);
             ResendHeld();
             AdvanceAndSend(cs, now);
@@ -1024,6 +1050,9 @@ namespace FallRush.OnChain
             public byte[] Bytes;
             public int Len;
             public double HeldAt;
+#if UNITY_ANDROID
+            public int Resends; // A11 N2: how often this batch was already resent
+#endif
         }
 
         private readonly Dictionary<uint, SentBatch> _inflight = new Dictionary<uint, SentBatch>();
@@ -1037,6 +1066,9 @@ namespace FallRush.OnChain
             var copy = new byte[len];
             Buffer.BlockCopy(batch, 0, copy, 0, len);
             _inflight[txid] = new SentBatch { Start = start, Bytes = copy, Len = len };
+#if UNITY_ANDROID
+            _phoneLastTxId = txid;
+#endif
         }
 
         /// <summary>
@@ -1050,6 +1082,15 @@ namespace FallRush.OnChain
             if (!_inflight.TryGetValue(c.TxId, out var b))
                 return;
             _inflight.Remove(c.TxId);
+#if UNITY_ANDROID
+            if (c.Status == 1 || c.Status == 2 || c.Status == 3 || c.Status == 5)
+            {
+                if (b.Resends > 0)
+                    PhoneResendRejects++;
+                else
+                    PhoneFirstRejects++;
+            }
+#endif
             if (c.Status != 2)
                 return;
             // input run 2: judge ahead / behind against our chain clock (the newest World we saw lags the arena by its
@@ -1060,6 +1101,23 @@ namespace FallRush.OnChain
                 RejectedAhead++;
                 _aheadWindow++;
                 b.HeldAt = now;
+#if UNITY_ANDROID
+                if (ChainConfig.PhoneInputFixes)
+                {
+                    // A11 N2: a batch is resent at most MaxResends times, then dropped (the arena already repeated
+                    // our last command for those ticks): the refuse → hold → resend loop ends
+                    if (b.Resends >= FallRushPhoneMaxResends)
+                    {
+                        BatchesDroppedLate++;
+                        PhoneResendsDropped++;
+                        return;
+                    }
+                    // A11 N3: an ahead refusal (reported by the relay) only counts toward a clock restart; the clock
+                    // grants one only when the phone's own chain read agrees it runs ahead (OnChainClock.PhoneAheadRefusal)
+                    var own = ChainConfig.PhoneChainTick?.Invoke(_tx);
+                    _clock.PhoneAheadRefusal(now, own?.tick ?? double.NaN, own?.age ?? 0);
+                }
+#endif
                 _held.Add(b);
             }
             else
@@ -1069,6 +1127,67 @@ namespace FallRush.OnChain
             }
         }
 
+#if UNITY_ANDROID
+        // ---------- A11 N1 / N2 / N4: the phone's input rules (Mobile/Net/PhoneInputPolicy.cs documents them) ----------
+        private const int FallRushPhoneMaxResends = 1; // = PhoneInputPolicy.MaxResends (the Mobile assembly is not referenced here)
+        private uint _phoneLastTxId;
+        private bool _phoneWindowRead;
+        private int _phoneWantExtra;
+        private readonly long[] _phoneStatus = new long[6];
+        private long _phoneStatusOther;
+        /// <summary>A11 N4: refusals split by first send vs resend, and batches dropped by the resend cap.</summary>
+        public long PhoneFirstRejects, PhoneResendRejects, PhoneResendsDropped;
+
+        /// <summary>A11 N1: on the phone the window is the arena's, read from its World account; until then the
+        /// program default 8 (a launch arg -fallrushOnchainWindow in a development build keeps its value).</summary>
+        private void PhoneInputStart()
+        {
+            if (!ChainConfig.PhoneInputFixes)
+                return; // the A/B's "as is" arm: the web's rules (window 13 / T+5 assumed)
+            _clock.PhoneSnapSeconds = 3.0; // A11 N3 (= PhoneInputPolicy.SnapSeconds)
+            if (Cfg.target == "emu" || Cfg.windowSet)
+                return;
+            _phoneWantExtra = _extraLead; // the session's starting extra lead (+2), restored once the window is known
+            PhoneSetWindow(8);
+            Debug.Log($"[onchain] phone input: window 8 / lead T+{Cfg.inputLead} until the arena's input_lead is read");
+        }
+
+        private void PhoneInputWindowTick()
+        {
+            if (Cfg.target == "emu" || Cfg.windowSet || ChainConfig.PhoneInputWindow == null)
+                return;
+            var w = ChainConfig.PhoneInputWindow(_tx);
+            if (w == null || (_phoneWindowRead && w.Value == Cfg.inputWindow))
+                return;
+            var was = Cfg.inputWindow;
+            _phoneWindowRead = true;
+            PhoneSetWindow(w.Value);
+            if (_phoneWantExtra > 0)
+            {
+                _extraLead = Math.Min(Math.Max(_extraLead, _phoneWantExtra), MaxExtraLead);
+                _phoneWantExtra = 0;
+            }
+            if (was != Cfg.inputWindow)
+                Debug.Log($"[onchain] phone input: the arena's window is {Cfg.inputWindow} (was {was}): lead T+{Cfg.inputLead}, extra ≤ +{MaxExtraLead}");
+        }
+
+        private void PhoneSetWindow(int w)
+        {
+            Cfg.inputWindow = Math.Max(8, Math.Min(13, w));
+            if (!Cfg.leadSet)
+                Cfg.inputLead = Math.Min(5, Math.Max(1, Cfg.inputWindow - LeadMargin)); // = PhoneInputPolicy.LeadFor
+            _extraLead = Math.Min(_extraLead, MaxExtraLead);
+        }
+
+        private void PhoneCountStatus(byte status)
+        {
+            if (status < _phoneStatus.Length)
+                _phoneStatus[status]++;
+            else
+                _phoneStatusOther++;
+        }
+
+#endif
         /// <summary>Resends held batches that fit the window now; drops those the chain has passed or older than 3 s.</summary>
         private void ResendHeld()
         {
@@ -1090,6 +1209,13 @@ namespace FallRush.OnChain
                 _held.RemoveAt(i);
                 Track(_tx.SendInputs(b.Bytes, b.Len), b.Start, b.Bytes, b.Len);
                 BatchesResent++;
+#if UNITY_ANDROID
+                if (_inflight.TryGetValue(_phoneLastTxId, out var rb))
+                {
+                    rb.Resends = b.Resends + 1;
+                    _inflight[_phoneLastTxId] = rb;
+                }
+#endif
             }
         }
 
@@ -1111,6 +1237,9 @@ namespace FallRush.OnChain
             _inMissingMark = _inMissing;
             if (n <= 0)
                 return;
+#if UNITY_ANDROID
+            Debug.Log($"[onchain] phone input: window {Cfg.inputWindow} ({(_phoneWindowRead ? "read from the arena" : Cfg.windowSet ? "set by launch arg" : "not read yet")}) status ok {_phoneStatus[0]} late {_phoneStatus[1]} window {_phoneStatus[2]} slot {_phoneStatus[3]} status4 {_phoneStatus[4]} session {_phoneStatus[5]} other {_phoneStatusOther} · first-send rejects {PhoneFirstRejects} resend rejects {PhoneResendRejects} resend cap drops {PhoneResendsDropped} · clock refusals {_clock.PhoneAheadRefusals} resyncs {_clock.PhoneResyncs} (relay-only refusals ignored {_clock.PhoneRefusalsUnconfirmed}) · {ChainConfig.PhoneTxStats?.Invoke(_tx)} · fixes {(ChainConfig.PhoneInputFixes ? "on" : "off")}");
+#endif
             Debug.Log($"[onchain] inputs applied {100f * (n - miss) / n:F0}% last 10 s ({miss}/{n} missing; session {InputsAppliedPct:F0}%) lead T+{Cfg.inputLead}+{_extraLead} window {Cfg.inputWindow} rejected {BatchesRejected} (ahead {RejectedAhead} behind {RejectedBehind}) resent {BatchesResent} droppedLate {BatchesDroppedLate} resyncs {Resyncs} filled {ResyncFilled} upd/s {UpdatesPerSec:F1}");
         }
 

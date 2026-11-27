@@ -1,0 +1,5 @@
+# TLS front for the phone relay (compose.yaml). Caddy sets X-Forwarded-For to the real peer (it trusts no incoming
+# X-Forwarded-For by default), which the relay reads only because this proxy connects from loopback (--trust-proxy).
+{$RELAY_DOMAIN} {
+	reverse_proxy 127.0.0.1:8788
+}

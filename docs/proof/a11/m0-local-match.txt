@@ -1,0 +1,33 @@
+# A11 M0: a full on-chain Final through the relay on the local stack, joined from Android (27 Nov 2026)
+# program 7KUtUjMqAB2dy5e15DDdcSPkXCtSNuxX7d3Ef6aGgwv4 (Arena, --features arena localnet, arena-w3 @ 998bf93ea), sbf sha256 fb258b65f45c877999c0dd02d74d43b8e03c0599842df96bc5550ce5ec961bd8
+# device: fra34 emulator (Android 14 arm64-v8a, GLES per MD-11), adb reverse tcp:8788 → tools/p3/chain-relay.mjs --net local (M0: the relay holds dev keys); keeper tools/keeper/run.ts ECON=0 MODE=final (staged, Arena id)
+# HONEST NOTE: the emulator ran at 15-20 fps (p95 frame 200-300 ms, spikes to 2 s) sharing the 8 GB Mac with the validator stack; its inputs arrived late (applied 0%, rejected 884). The match logic, join, session and result path are proven; input quality is an M1 phone gate.
+
+## relay
+[relay] balance: burner 0.000000 SOL, session 0.000000 SOL; a session costs ~0.003913 SOL
+[relay] SOL: funding burner 2ZYxycFTVtwMVxCHJELQ1fN3Pdu6Hv65fDjfAFidrFzz with 1.000000 SOL from /Users/samya/.config/solana/id.json …
+[relay] SOL: 71Wd3Sut366NSg71bYMNdSKsjRZ2pHDV6j6GyLFKt4eJ → burner 2ZYxycFTVtwMVxCHJELQ1fN3Pdu6Hv65fDjfAFidrFzz 1.000000 SOL (sig 65VoKiELZZKBZCNrH6hg8TXCeLN6rxEX1nJJMiKPaoE2hFcanbm4p58rCSnc3AKYsdCUytY8cYJR8FKebMNmdAhz)
+[relay] listening ws://127.0.0.1:8788/ (wire-v0 §4) → rollup http://localhost:7799
+[relay] join {"name":"A11","spectate":false} (waits for the arena lobby and start_final)
+[relay] join: session {"state":"creating"}
+[relay] SOL: burner → session token rent (~0.001893 SOL) + session top-up (create_session_v2)
+[relay] join: waitingLobby {"arenaStatus":0}
+[relay] join: lobbyOpen {"arena":"4numtxHxGvnp68SEBYfcyTeJ7a2w9S9dP4EfLNm7qw3z","match":"Emacazu6Az5aPnq9qEPg3CcuC4aR6GwNFKEueaCNFn3J","humanMask":0}
+[relay] join: finalists {"finalists":[7,8,10]}
+[relay] join: lobbyJoined {"slot":7,"sig":"P4QtqjZVqvkXeVwLs1YmcWFRoHu6AQ2H1T6NrNrQ3qLBcMxtiRKfraUbuaTejGsvWxWqQFp7vAf1AH1WWcstGKd","player":"Gm7LyUtwf7nKTiK78scM3zz3RnXsGetQ64WjiXkZZk9A","withSessionToken":true}
+[relay] joined: slot 7 arena 4numtxHxGvnp68SEBYfcyTeJ7a2w9S9dP4EfLNm7qw3z match Emacazu6Az5aPnq9qEPg3CcuC4aR6GwNFKEueaCNFn3J roster [{"slot":7,"kind":"human","name":"A11","wallet":"2ZYxycFTVtwMVxCHJELQ1fN3Pdu6Hv65fDjfAFidrFzz"},{"slot":8,"kind":"bot"},{"slot":
+[relay] join: started {"slot":7,"match":"Emacazu6Az5aPnq9qEPg3CcuC4aR6GwNFKEueaCNFn3J","finalists":[7,8,10],"ms":6984}
+
+## keeper
+== match 1/1 Emacazu6Az5aPnq9qEPg3CcuC4aR6GwNFKEueaCNFn3J
+  tick 3 phase 5 round 4 execs 3 budget_hit 0
+  tick 153 phase 6 round 4 execs 153 budget_hit 0
+  tick 1269 phase 7 round 4 execs 1269 budget_hit 0
+  tick 1430 phase 9 round 4 execs 1430 budget_hit 0
+  tick 1670 phase 11 round 4 execs 1670 budget_hit 0
+
+## phone (logcat)
+ Unity   : [mperf] tier Low (ram 2478 MB, gpu 1024 MB Android Emulator OpenGL ES Translator (Apple M2), 4 cores, Google sdk_gphone64_arm64) gfx low refresh 60 Hz
+ Unity   : [onchain] session: target local via emulator-ws ws://127.0.0.1:8788/, lead T+5, 3 ticks per tx, core 0x10003
+ Unity   : [onchain] joined 4numtxHxGvnp68SEBYfcyTeJ7a2w9S9dP4EfLNm7qw3z slot 7, map CrumbleShelf
+ Unity   : [onchain] RESULT champion 8 order 8,10,7 own slot 7 arena 4numtxHxGvnp68SEBYfcyTeJ7a2w9S9dP4EfLNm7qw3z tick 1246

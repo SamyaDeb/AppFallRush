@@ -31,6 +31,37 @@ namespace FallRush.OnChain
         /// <summary>Input run (2026-11-25): set when ?lead= / ?window= (or the -fallrushOnchain… args) chose them.</summary>
         public bool leadSet, windowSet;
 
+#if UNITY_ANDROID || UNITY_EDITOR
+        /// <summary>A11 mobile (hard rule 1): installed by FallRush.Mobile at startup; null when allowed, else why the
+        /// connection is refused. Consulted only in Android builds (fail closed when missing); not compiled into WebGL.</summary>
+        public static Func<ChainConfig, string> ConnectGuard;
+
+        /// <summary>A11 mobile (MD-04): the phone's transport for a config, or null for the default one. Android only.</summary>
+        public static Func<ChainConfig, IChainTransport> TransportFactory;
+
+        /// <summary>A11 mobile (S1): on an Android player the chain target, relay URL and input settings never come from a
+        /// deep link (<c>Application.absoluteURL</c>) or launch arguments: <see cref="FromArgs"/> returns this (the
+        /// phone's shipped chain config; none installed = a target the guard refuses).</summary>
+        public static Func<ChainConfig> PhoneConfig;
+
+        /// <summary>A11 N1: the arena's real input window as the phone's transport read it from the World account
+        /// (<c>input_lead</c>), or null while unknown. Android only.</summary>
+        public static Func<IChainTransport, int?> PhoneInputWindow;
+
+        /// <summary>A11 N2 / N3: the phone's input fixes (resend cap, clock snap in seconds); false only for the
+        /// development A/B's "as is" arm. Android only.</summary>
+        public static bool PhoneInputFixes = true;
+
+        /// <summary>A11 N3: the World tick the phone read itself from its own rollup RPC, with its age in seconds
+        /// measured from the request's send time (so tick + rate × age is an upper bound of the chain's tick now), or
+        /// null when it has no recent read. Android only.</summary>
+        public static Func<IChainTransport, (double tick, double age)?> PhoneChainTick;
+
+        /// <summary>A11 N4: the phone transport's own counters for the input log line. Android only.</summary>
+        public static Func<IChainTransport, string> PhoneTxStats;
+
+        private static readonly bool PhoneOnly = true;
+#endif
         /// <summary>Rollup lead / window for the rollup: the arenas' forward window is widened to 13 ticks
         /// (set_input_lead, the 16-entry ring's maximum), and the first stamp moves T+3 → T+5. Measured on production
         /// (match 61aRaV…, 2026-11-25): with T+3..6 and window 8, 7–43 % of a player's ticks had no input on-chain
@@ -65,6 +96,10 @@ namespace FallRush.OnChain
 
         public static ChainConfig FromArgs()
         {
+#if UNITY_ANDROID && !UNITY_EDITOR
+            if (PhoneOnly)
+                return PhoneConfig?.Invoke() ?? new ChainConfig { target = "none", url = "" }; // A11 S1: fail closed
+#endif
             var c = new ChainConfig();
             var t = TargetArg();
             if (!string.IsNullOrEmpty(t))

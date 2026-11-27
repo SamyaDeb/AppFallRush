@@ -44,6 +44,11 @@ namespace FallRush.OnChain
         /// <summary>Input run 3: the rollup runs exactly <c>rate</c> ticks/s; a rate measured from bunched, late arrivals
         /// read 15–20/s in gaps and walked the estimate seconds off. Only the local stack (20/s) needs the measured rate.</summary>
         public bool NominalRateOnly;
+#if UNITY_ANDROID
+        /// <summary>A11 N3: when &gt; 0, the snap threshold is this many seconds of chain time at the current rate
+        /// (a fixed 90 ticks is 13 s on a 7 ticks/s local stack). Set by OnChainSession on the phone only.</summary>
+        public double PhoneSnapSeconds;
+#endif
 
         public void Reset()
         {
@@ -78,6 +83,10 @@ namespace FallRush.OnChain
         {
             if (NominalRateOnly)
                 return _rate;
+#if UNITY_ANDROID
+            if (PhoneSnapSeconds > 0)
+                return PhoneRate(now);
+#endif
             int lo = -1, hi = -1;
             for (var k = 0; k < _n; k++)
             {
@@ -111,6 +120,10 @@ namespace FallRush.OnChain
             var raw = RawChainNow(now);
             if (!Disciplined || _n == 0)
                 return raw;
+#if UNITY_ANDROID
+            if (PhoneSnapSeconds > 0)
+                SnapTicks = PhoneSnapSeconds * Math.Max(1.0, Rate(now)); // A11 N3: 30/s → 90 ticks (unchanged), 7/s → 21
+#endif
             if (!_discInit || Math.Abs(raw - Project(now)) > SnapTicks)
             {
                 if (_discInit)
@@ -135,6 +148,113 @@ namespace FallRush.OnChain
             return pred;
         }
 
+#if UNITY_ANDROID
+        private double _phoneRate = -1;
+
+        /// <summary>
+        /// A11 N3 (phone): the rate measured only over the ticks since the last chain stall (no new tick for
+        /// max(0.5 s, 4 ticks)), from each tick's first arrival; with no valid measurement the last good one is kept
+        /// (not the nominal 30: on a 7 ticks/s stack that ran the clock 4× too fast). The rest is the rule above:
+        /// 5 ≤ r ≤ 0.85 × nominal, else nominal. Without this a stall inside the 4 s window read as a slow chain
+        /// (8–23 ticks/s on a 30/s chain) and the clock fell 20–30 ticks behind for ~8 s (simulated).
+        /// </summary>
+        private double PhoneRate(double now)
+        {
+            if (_phoneRate < 0)
+                _phoneRate = _rate;
+            if (now == _phoneRateAt)
+                return _phoneRate; // ChainNow asks several times per call: measure once per instant
+            _phoneRateAt = now;
+            // each tick's first arrival in the last 4 s, newest tick first (the ring is in arrival order)
+            var n = 0;
+            for (var s = _n - 1; s >= 0; s--)
+            {
+                var k = (_i - _n + s + 2 * Window) % Window; // oldest → newest
+                if (now - _at[k] > 4.0)
+                    continue;
+                var at = _at[k];
+                var t = _tick[k];
+                var seen = false;
+                for (var j = 0; j < n; j++)
+                    if (_rTick[j] == t)
+                    {
+                        _rAt[j] = Math.Min(_rAt[j], at);
+                        seen = true;
+                        break;
+                    }
+                if (!seen && n < Window)
+                {
+                    _rTick[n] = t;
+                    _rAt[n] = at;
+                    n++;
+                }
+            }
+
+            // newest tick → older ones, stopping at a stall (the next tick came > stallGap after this one)
+            Array.Sort(_rTick, _rAt, 0, n);
+            var stallGap = Math.Max(0.5, 4.0 / Math.Max(1.0, _phoneRate));
+            var hi = n - 1;
+            var lo = hi;
+            while (lo > 0 && _rAt[lo] - _rAt[lo - 1] <= stallGap && _rAt[lo - 1] <= _rAt[lo])
+                lo--;
+            if (hi > 0 && _rAt[hi] - _rAt[lo] >= 1.5)
+            {
+                var r = (_rTick[hi] - _rTick[lo]) / (_rAt[hi] - _rAt[lo]);
+                if (r > _rate * 0.85)
+                    _phoneRate = _rate;
+                else if (r >= 5)
+                    _phoneRate = r; // below 5 is no real chain rate: keep the last good one
+            }
+
+            return _phoneRate;
+        }
+
+        private readonly double[] _rTick = new double[Window], _rAt = new double[Window];
+        private double _phoneRateAt = double.NaN;
+        public long PhoneResyncs, PhoneAheadRefusals, PhoneRefusalsUnconfirmed;
+        private double _phoneRefusalAt = double.NegativeInfinity, _phoneResyncAt = double.NegativeInfinity;
+        /// <summary>Ticks this clock must run ahead of the phone's own chain read before an ahead refusal restarts it.</summary>
+        public const double PhoneAheadTicks = 4;
+        public const double PhoneResyncGapSec = 2.0;
+
+        /// <summary>
+        /// A11 N3 (phone): a batch was refused as too far ahead (status 2, reported by the untrusted relay). The clock
+        /// restarts from the freshest World only when (1) a second such refusal comes within 1 s of the previous one,
+        /// (2) the last restart is ≥ 2 s ago and (3) the phone's own chain read agrees: this clock is more than
+        /// <see cref="PhoneAheadTicks"/> ahead of <paramref name="ownTick"/> + rate × <paramref name="ownAge"/> (an upper
+        /// bound of the chain's tick: the age counts from the request's send time). No own read = no restart. A relay
+        /// that fakes refusals therefore cannot move the clock. Returns true when it restarted.
+        /// </summary>
+        public bool PhoneAheadRefusal(double now, double ownTick, double ownAge)
+        {
+            PhoneAheadRefusals++;
+            var second = now - _phoneRefusalAt <= 1.0;
+            _phoneRefusalAt = now;
+            if (!second || now - _phoneResyncAt < PhoneResyncGapSec || !_discInit)
+                return false;
+            if (double.IsNaN(ownTick) || ChainNow(now) - (ownTick + Rate(now) * Math.Max(0, ownAge)) <= PhoneAheadTicks)
+            {
+                PhoneRefusalsUnconfirmed++;
+                return false;
+            }
+
+            _phoneResyncAt = now;
+            PhoneResync();
+            return true;
+        }
+
+        /// <summary>A11 N3 (phone): the arena refused a batch as too far ahead although this clock put it inside the
+        /// window, so this clock runs ahead (after a chain stall the chain does not catch up, and the 1 % slew-down
+        /// needs minutes): restart it from the freshest World.</summary>
+        public void PhoneResync()
+        {
+            if (!_discInit)
+                return;
+            _discInit = false;
+            PhoneResyncs++;
+        }
+
+#endif
         private double Project(double now) => _discOff + Rate(now) * Math.Max(0, now - _discAt);
 
         /// <summary>The raw estimate: freshest World of the last 2 s + a capped one-way delay.</summary>

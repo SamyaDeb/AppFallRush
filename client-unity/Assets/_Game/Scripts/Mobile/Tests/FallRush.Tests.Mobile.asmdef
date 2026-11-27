@@ -1,0 +1,28 @@
+{
+    "name": "FallRush.Tests.Mobile",
+    "rootNamespace": "FallRush.Tests.Mobile",
+    "references": [
+        "FallRush.Shared",
+        "FallRush.OnChain",
+        "FallRush.Mobile",
+        "FallRush.Mobile.Editor",
+        "UnityEngine.TestRunner",
+        "UnityEditor.TestRunner"
+    ],
+    "includePlatforms": [
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": true,
+    "precompiledReferences": [
+        "nunit.framework.dll"
+    ],
+    "autoReferenced": false,
+    "defineConstraints": [
+        "UNITY_INCLUDE_TESTS",
+        "!UNITY_SERVER"
+    ],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

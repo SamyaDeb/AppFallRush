@@ -72,3 +72,16 @@ docs/proof/p5/PUBLIC_URL.local.md
 .claude/
 # throwaway analysis scripts (dot-prefixed)
 tools/keeper/.*.mjs
+
+# W11 mobile: release keystores and Android signing / FCM secrets never in the repo
+*.jks
+*.keystore
+!debug.keystore.example
+google-services.json
+client-unity/Assets/StreamingAssets/m0vectors*
+# A11 B4: the phone chain configs are staged here only during an Android build (MobileBuild); never commit or ship them in WebGL
+client-unity/Assets/StreamingAssets/mobile-chain/
+client-unity/Assets/StreamingAssets/mobile-chain.meta
+client-unity/.utmp/
+.mobile-stage/
+.mobile-logs/

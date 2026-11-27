@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Fall Rush Arena mobile: Unity's GameActivity main manifest, with
+     - our activity subclass (FallRushActivity: deep links cleaned to kind + id, launch extras dropped in release; S1 / S2),
+     - no backups / device transfer (S10),
+     - the network security config (S7),
+     - the MWA wallet query (MD-01). -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
+  <application
+      android:allowBackup="false"
+      android:fullBackupContent="@xml/backup_rules"
+      android:dataExtractionRules="@xml/data_extraction_rules"
+      android:networkSecurityConfig="@xml/network_security_config"
+      tools:replace="android:allowBackup">
+    <activity android:name="com.fallrusharena.mobile.FallRushActivity"
+              android:theme="@style/BaseUnityGameActivityTheme"
+              android:exported="true">
+      <intent-filter>
+        <action android:name="android.intent.action.MAIN" />
+        <category android:name="android.intent.category.LAUNCHER" />
+      </intent-filter>
+      <!-- M5 share links: fallrusharena://watch · fallrusharena://duel/<id> (FallRushActivity.sanitize,
+           Mobile/Core/MobileDeepLinks.cs). Custom scheme only: https App Links need a public domain + assetlinks.json,
+           which is a deploy (asked first). -->
+      <intent-filter>
+        <action android:name="android.intent.action.VIEW" />
+        <category android:name="android.intent.category.DEFAULT" />
+        <category android:name="android.intent.category.BROWSABLE" />
+        <data android:scheme="fallrusharena" />
+      </intent-filter>
+      <meta-data android:name="unityplayer.UnityActivity" android:value="true" />
+      <meta-data android:name="android.app.lib_name" android:value="game" />
+    </activity>
+    <!-- M5 local notifications (FallRushNotify.java): the app's own reminders, no server push -->
+    <receiver android:name="com.fallrusharena.mobile.FallRushNotify$Receiver" android:exported="false" />
+  </application>
+  <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+  <uses-permission android:name="android.permission.VIBRATE" />
+  <!-- MWA: find wallet apps that handle solana-wallet:// (Android 11+ package visibility) -->
+  <queries>
+    <intent>
+      <action android:name="android.intent.action.VIEW" />
+      <category android:name="android.intent.category.BROWSABLE" />
+      <data android:scheme="solana-wallet" />
+    </intent>
+  </queries>
+</manifest>

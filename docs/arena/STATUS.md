@@ -69,8 +69,7 @@
   start new sessions for W4 bridge (R3), W6 spectator (R7), W5 house agents + caster (R8), W8 skill (R9).
 - W2 done through W2d (`arena-w2`); W3a + W3b done (`arena-w3`, program ID `7KUt…gwv4`); mobile in its own session.
 - Kill-switch check for gated mode: 28 Nov 06:00 IST.
-- **Mobile track** (doc 18): native Unity Android (D-M1 decided 26 Nov): the full game on the phone + Watch, Bet,
-  Chaos, Ghost Duels; M0 setup + kill tests 27 Nov. Waiting on: the test phone, OK to install the Android toolchain.
+- **Mobile track** (doc 18, branch `arena-mobile`): see "Mobile (A11)" below.
 - Tuning candidates (not blocking): ROB steal cooldown (ROB qualifies 80 %), weak `block` / `knock_down` / `hunt` /
   `bait` / `patient`.
 - Devnet: plan in `docs/proof/A3-gated.md` §7 (≈ 20 SOL peak, ≈ 10.4 locked); **waiting for Akash's OK + wallets**.
@@ -182,3 +181,33 @@
   chain lacks the ephemeral SPL token program's rent pool → the post-match top-up blocked the next create; funded in
   W5's launcher; R5's `a4-r5.sh` needs the same line. Open (not W5 code): R-1 plan intent, R-6 contact event, R-7 odds.
   Honest-claims fix: the house caster never says "verified on Solana" on the mock or a local validator.
+## Mobile (A11), updated 2026-11-28 (mobile session)
+- **Done, emulator / Mac only (no phone yet):**
+  - M0; review Steps 0–2 (MD-15…MD-19, each with a red-team round);
+  - dev APK at d1ba14e: ARM64 parity 10/10 and the device checks on the emulator;
+  - WebGL identity IDENTICAL.
+- **Built, tests pending a Unity run (the heavy lock is busy):**
+  - M2 Watch: phone feed + 2D live board (MD-20);
+  - M3 Bet + Chaos: one approval, session-signed, Anchor-equal bytes (MD-21);
+  - M4 stub stage: byte-exact ghost track, ghost replay, share (MD-22);
+  - M5 size cuts (MD-23); demo shot list `docs/proof/A11-demo-shotlist.md`.
+  - A red-team round on M2 / M3 found 15 issues, all fixed.
+  - Pre-check outside Unity: compiles; 23/23 M2–M4 tests in a reflection runner.
+- **Queued (one pipeline, under the lock):**
+  1. EditMode;
+  2. the dev APK;
+  3. the device check;
+  4. the M2 watch runs;
+  5. the M3 crowd match (local stack);
+  6. the N1 A/B (4 arms).
+- **Blocked outside mobile:**
+  - the Duel program (no owner);
+  - rush-core ghost bodies (core, R10);
+  - the League gateway's `snapshot` naming its chain arena (W6 / Track C);
+  - W6's Arena C# merge.
+- **Waiting on Akash:**
+  - the phone (USB);
+  - hosting the relay over wss;
+  - the MWA identity domain (S8);
+  - dApp Store / distribution.
+

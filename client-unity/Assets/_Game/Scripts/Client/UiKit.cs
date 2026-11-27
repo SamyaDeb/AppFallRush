@@ -681,6 +681,9 @@ namespace FallRush.Client
             var t = Label(row, text, fontSize, textColor ?? Ink, FontStyle.Bold, (int)height);
             t.textWrappingMode = TextWrappingModes.NoWrap;
             t.alignment = TextAlignmentOptions.Left;
+#if UNITY_ANDROID
+            row.gameObject.SetActive(false); // A11: keyboard hints mean nothing on a phone (touch controls instead)
+#endif
             return row;
         }
 

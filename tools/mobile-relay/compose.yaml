@@ -1,0 +1,38 @@
+# tools/mobile-relay/compose.yaml: the key-less phone relay behind TLS. NOT RUN, NOT DEPLOYED (deploying is a public
+# action awaiting the owner's OK; the Arena devnet program must exist first).
+#   RELAY_DOMAIN=relay.example.org RELAY_CONFIG=/abs/path/chain-devnet-arena.json \
+#     docker compose -f tools/mobile-relay/compose.yaml up --build        (from the repo root)
+# The relay listens on 127.0.0.1:8788 inside its own network namespace; the caddy service joins that namespace
+# (network_mode: service:relay), so it reaches the relay over loopback and is the only thing bound to 80 / 443.
+# Ports are therefore published on the relay service (a service using network_mode cannot publish its own).
+services:
+  relay:
+    build:
+      context: ../..
+      dockerfile: tools/mobile-relay/Dockerfile
+    command: ["--config", "/cfg.json"]
+    volumes:
+      - ${RELAY_CONFIG:?set RELAY_CONFIG to the Arena devnet config}:/cfg.json:ro
+    ports:
+      - "80:80"     # Caddy: ACME HTTP-01 + redirect to https
+      - "443:443"   # Caddy: wss://$RELAY_DOMAIN/ → ws://127.0.0.1:8788/
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+  caddy:
+    image: caddy:2.8.4-alpine
+    network_mode: "service:relay"
+    depends_on: [relay]
+    environment:
+      RELAY_DOMAIN: ${RELAY_DOMAIN:?set RELAY_DOMAIN to the relay hostname}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    restart: unless-stopped
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+volumes:
+  caddy_data:
+  caddy_config:

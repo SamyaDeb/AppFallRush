@@ -116,6 +116,9 @@ namespace FallRush.Client
             }
             else
                 _wallet.text = DevMenu.Enabled ? WalletBridge.ProviderLabel ?? string.Empty : string.Empty;
+#if UNITY_ANDROID
+            _wallet.text = DevMenu.Enabled ? "Wallet: your wallet app (Mobile Wallet Adapter), asked at an on-chain join." : string.Empty; // A11
+#endif
         }
 
         // ------------------------------------------------------------------ screens
@@ -147,6 +150,9 @@ namespace FallRush.Client
             var go = UiKit.Button(_titleGroup, "CLICK TO PLAY", UiKit.SunYellow, () => Show(Page.Pick));
             Place((RectTransform)go.transform, new Vector2(0.5f, 0f), new Vector2(0f, 46f), new Vector2(380f, 74f));
             go.GetComponentInChildren<TMP_Text>().fontSize = 34;
+#if UNITY_ANDROID
+            go.GetComponentInChildren<TMP_Text>().text = "TAP TO PLAY"; // A11: a phone has no mouse
+#endif
         }
 
         private void BuildPick(Transform canvas)

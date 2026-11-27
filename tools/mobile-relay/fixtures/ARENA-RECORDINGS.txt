@@ -1,0 +1,1 @@
+arena-final-seed2.jsonl.gz, arena-synthetic-reload-pending.jsonl.gz: copied unchanged from arena-w6 @ afe16e5 tools/arena-frames/rec/ (W6's recorded League frame streams, frames.md v1) for the M2 EditMode tests and the emulator Watch run.

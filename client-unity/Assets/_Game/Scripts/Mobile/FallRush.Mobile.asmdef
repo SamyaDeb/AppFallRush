@@ -1,0 +1,28 @@
+{
+    "name": "FallRush.Mobile",
+    "rootNamespace": "FallRush.Mobile",
+    "references": [
+        "FallRush.Shared",
+        "FallRush.Net",
+        "FallRush.Client",
+        "FallRush.FeelLab",
+        "FallRush.OnChain",
+        "Unity.InputSystem",
+        "Unity.TextMeshPro",
+        "UnityEngine.UI"
+    ],
+    "includePlatforms": [
+        "Android",
+        "Editor"
+    ],
+    "excludePlatforms": [],
+    "allowUnsafeCode": false,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": false,
+    "defineConstraints": [
+        "!UNITY_SERVER"
+    ],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

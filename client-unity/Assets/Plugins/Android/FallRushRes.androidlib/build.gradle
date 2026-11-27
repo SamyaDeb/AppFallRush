@@ -1,0 +1,17 @@
+// A11 S7 / S10: Android XML resources for the app manifest (network security config, backup / data-extraction rules).
+apply plugin: 'com.android.library'
+
+android {
+    namespace "com.fallrusharena.res"
+    compileSdk 36
+    defaultConfig {
+        minSdk 26
+    }
+    // the files sit at the module root (Unity .androidlib layout), not under src/main/
+    sourceSets {
+        main {
+            manifest.srcFile 'AndroidManifest.xml'
+            res.srcDirs = ['res']
+        }
+    }
+}

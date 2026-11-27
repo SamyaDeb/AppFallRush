@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A11 S7: no cleartext traffic, system CAs only. Loopback (adb reverse to the local stack) is allowed cleartext for
+     development; the C# guard (Mobile/Core/LiveGuard.cs) also refuses loopback in release builds and requires wss:// /
+     https:// for every other host, because Unity's ClientWebSocket / UnityWebRequest do not all go through this policy. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">localhost</domain>
+        <domain includeSubdomains="false">127.0.0.1</domain>
+    </domain-config>
+</network-security-config>

@@ -53,6 +53,20 @@ namespace FallRush.Client
             if (mouse != null && Cursor.lockState == CursorLockMode.Locked && mouse.leftButton.isPressed)
                 diveHeld = true;
 
+#if UNITY_ANDROID
+            // A11: on-screen stick + buttons (FallRush.Mobile.TouchControls)
+            if (VirtualPad.Active)
+            {
+                x += VirtualPad.Move.x;
+                y += VirtualPad.Move.y;
+                jumpHeld |= VirtualPad.JumpHeld;
+                diveHeld |= VirtualPad.DiveHeld;
+                _jumpEdge |= VirtualPad.JumpEdge;
+                _diveEdge |= VirtualPad.DiveEdge;
+            }
+
+            VirtualPad.JumpEdge = VirtualPad.DiveEdge = false;
+#endif
             var len = Mathf.Sqrt(x * x + y * y);
             if (len > 1f)
             {

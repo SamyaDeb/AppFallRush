@@ -1,0 +1,34 @@
+{
+ "source": "tools/mobile-relay/fixtures/make-hello-fixture.mjs (node:crypto Ed25519); relay side: relay.mjs helloMessage / verifyHello",
+ "domain": "fallrush-arena/relay-hello/v2",
+ "layout": "0xFF | ascii(domain) | 0x00 | nonce[32] | wallet[32] | session[32], Ed25519 by the session key",
+ "session": {
+  "seed": "3f4c596673808d9aa7b4c1cedbe8f5020f1c293643505d6a7784919eabb8c5d2",
+  "pubkey": "53vFcEjXAGzRNEVxSDtHdifwyTC2cszR2whqVmr41xte"
+ },
+ "wallet": {
+  "seed": "222f3c495663707d8a97a4b1becbd8e5f2ff0c192633404d5a6774818e9ba8b5",
+  "pubkey": "3wtnLuE26DiWhJM6epzPdCNo2fkLwuUjHt6sYQd7nB52"
+ },
+ "nonce": {
+  "b58": "Cs8KY3PiWrCMAytMsBRQo8EdGbticVtdvufLnb2UhXh",
+  "hex": "030a11181f262d343b424950575e656c737a81888f969da4abb2b9c0c7ced5dc"
+ },
+ "message": "ff66616c6c727573682d6172656e612f72656c61792d68656c6c6f2f763200030a11181f262d343b424950575e656c737a81888f969da4abb2b9c0c7ced5dc2bc749921952eb6985f5f7ddede0bc81524db59d66b0119f0e52d0f22bfbab793c2e1f1334bc2ec99ea23ef6d6ce9144ac57bc1b5edea5a414710ebd78b9823f",
+ "sig": {
+  "b58": "4io3Pza98sSyAUjV47ESot6DPmzfiemHXtpig8x62ktTZmYfxxGEEVkMjHueB7ir1HTg1iE3qYXVtdaYkJHifNbb",
+  "hex": "ba17a73abafef874d5eede8cd982edbad015d14219af60300854dbebba7138d99e72f44c3eaa9ad8c4b43a3c4999ed4d501e79595b43715d6fbcea81ea0bfe0a"
+ },
+ "hello": {
+  "t": "hello",
+  "v": 2,
+  "wallet": "3wtnLuE26DiWhJM6epzPdCNo2fkLwuUjHt6sYQd7nB52",
+  "session": "53vFcEjXAGzRNEVxSDtHdifwyTC2cszR2whqVmr41xte",
+  "sig": "4io3Pza98sSyAUjV47ESot6DPmzfiemHXtpig8x62ktTZmYfxxGEEVkMjHueB7ir1HTg1iE3qYXVtdaYkJHifNbb"
+ },
+ "nonceFrame": {
+  "t": "nonce",
+  "v": 2,
+  "n": "Cs8KY3PiWrCMAytMsBRQo8EdGbticVtdvufLnb2UhXh"
+ }
+}

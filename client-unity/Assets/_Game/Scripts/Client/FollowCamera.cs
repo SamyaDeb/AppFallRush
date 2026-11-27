@@ -170,6 +170,20 @@ namespace FallRush.Client
                 _orbit.VerticalAxis = v;
             }
 
+#if UNITY_ANDROID
+            // A11: camera drag on the touch screen (FallRush.Mobile.TouchControls), same sensitivity as the mouse
+            var td = VirtualPad.ConsumeLook();
+            if (VirtualPad.Active && _orbit != null && td != Vector2.zero)
+            {
+                var sens = GameSettings.Sensitivity;
+                var h = _orbit.HorizontalAxis;
+                h.Value = Mathf.Repeat(h.Value + td.x * sens + 180f, 360f) - 180f;
+                _orbit.HorizontalAxis = h;
+                var v = _orbit.VerticalAxis;
+                v.Value = Mathf.Clamp(v.Value + (GameSettings.InvertY ? td.y : -td.y) * sens, v.Range.x, v.Range.y);
+                _orbit.VerticalAxis = v;
+            }
+#endif
             var dt = Time.unscaledDeltaTime;
             // P7-UX2: a spectator's camera eases up to a higher look-down angle (≥ 32°) unless they are orbiting with the
             // right button: moving hazard boards and Goo Tower's walls have no colliders for the deoccluder (visual only),

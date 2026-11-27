@@ -1,0 +1,220 @@
+{
+ "_source": "tools/mobile-relay/make-econ-fixture.mjs: Anchor 0.32.1 from docs/arena/interfaces/fall_rush_arena.json; markets.md v0.2 account orders",
+ "arenaId": 3,
+ "wallet": "GM4eCsQuaLNXApYz6YYUQVMxajTaJ7dB4TbroFGBaou9",
+ "session": "GyfFHe77pcZtdgGnWGw4T1VxCPB6JJyGLfjzMagDdsz3",
+ "validator": "8u8LCMQvMKrFxHbn326Ltcqv72HDPEC5FPMgPC3mXvxV",
+ "match": "5hA44XYGjVwbueo2DTaz2GbKmoGtzQZF3XyBFUyw9YcF",
+ "token": "A7Pz4YrXU9s8kKM5TRe7mxsnuC4yKmaDpQFeMM51Te53",
+ "init_chips": {
+  "program": "7KUtUjMqAB2dy5e15DDdcSPkXCtSNuxX7d3Ef6aGgwv4",
+  "data": "f5f15668f07d243a0100000000000000000000000000000000",
+  "keys": [
+   [
+    "GM4eCsQuaLNXApYz6YYUQVMxajTaJ7dB4TbroFGBaou9",
+    true,
+    true
+   ],
+   [
+    "3J1LL251Hu9yN43iA6mUebuGRrn3W3Zrwk5R7KfxeJi1",
+    false,
+    true
+   ],
+   [
+    "11111111111111111111111111111111",
+    false,
+    false
+   ]
+  ]
+ },
+ "delegate_chips": {
+  "program": "7KUtUjMqAB2dy5e15DDdcSPkXCtSNuxX7d3Ef6aGgwv4",
+  "data": "f1b8a5b07b37e751060000",
+  "keys": [
+   [
+    "GM4eCsQuaLNXApYz6YYUQVMxajTaJ7dB4TbroFGBaou9",
+    true,
+    true
+   ],
+   [
+    "EMypVwsuZ5TvyZYr5PaxapGMt51FrXjhLyUFiarsSzPk",
+    false,
+    false
+   ],
+   [
+    "5xs4nKjnXg3yhELZ4wVenX6sH4ejFZRWjJFCuynhagLC",
+    false,
+    true
+   ],
+   [
+    "5joFGaKsAPqrPJWo8TRRCYzuvE7JiyJBgyWPCc2BM2eB",
+    false,
+    true
+   ],
+   [
+    "5Q84zrJEvwwgxn6rqU7n5DJX25mcRWSS7N9W5HhVmfL",
+    false,
+    true
+   ],
+   [
+    "3J1LL251Hu9yN43iA6mUebuGRrn3W3Zrwk5R7KfxeJi1",
+    false,
+    true
+   ],
+   [
+    "7KUtUjMqAB2dy5e15DDdcSPkXCtSNuxX7d3Ef6aGgwv4",
+    false,
+    false
+   ],
+   [
+    "DELeGGvXpWV2fqJUhqcF5ZSYMS4JTLjteaAMARRSaeSh",
+    false,
+    false
+   ],
+   [
+    "11111111111111111111111111111111",
+    false,
+    false
+   ],
+   [
+    "8u8LCMQvMKrFxHbn326Ltcqv72HDPEC5FPMgPC3mXvxV",
+    false,
+    false
+   ]
+  ]
+ },
+ "faucet_session": {
+  "program": "7KUtUjMqAB2dy5e15DDdcSPkXCtSNuxX7d3Ef6aGgwv4",
+  "data": "f5f15668f07d243a0200000000000000000000000000000000",
+  "keys": [
+   [
+    "GyfFHe77pcZtdgGnWGw4T1VxCPB6JJyGLfjzMagDdsz3",
+    true,
+    true
+   ],
+   [
+    "3J1LL251Hu9yN43iA6mUebuGRrn3W3Zrwk5R7KfxeJi1",
+    false,
+    true
+   ],
+   [
+    "A7Pz4YrXU9s8kKM5TRe7mxsnuC4yKmaDpQFeMM51Te53",
+    false,
+    false
+   ]
+  ]
+ },
+ "place_bet_session": {
+  "program": "7KUtUjMqAB2dy5e15DDdcSPkXCtSNuxX7d3Ef6aGgwv4",
+  "data": "f5f15668f07d243a070500000000000000c0c62d0000000000",
+  "keys": [
+   [
+    "GyfFHe77pcZtdgGnWGw4T1VxCPB6JJyGLfjzMagDdsz3",
+    true,
+    true
+   ],
+   [
+    "3J1LL251Hu9yN43iA6mUebuGRrn3W3Zrwk5R7KfxeJi1",
+    false,
+    true
+   ],
+   [
+    "H7EwnMcjMMfxLwoedaJdUKkeucd4pw6ASDhxCsm43BpN",
+    false,
+    true
+   ],
+   [
+    "5hA44XYGjVwbueo2DTaz2GbKmoGtzQZF3XyBFUyw9YcF",
+    false,
+    false
+   ],
+   [
+    "82N9v69n7dEcDa6ekekTFBnsgs5aLM5j47CDYreXYsvP",
+    false,
+    false
+   ],
+   [
+    "DXA6YCWwQ7BPg8gFStHdpNSwDd7YjReJeJNx9CjFhjkP",
+    false,
+    false
+   ],
+   [
+    "A7Pz4YrXU9s8kKM5TRe7mxsnuC4yKmaDpQFeMM51Te53",
+    false,
+    false
+   ]
+  ]
+ },
+ "place_bet_wallet": {
+  "program": "7KUtUjMqAB2dy5e15DDdcSPkXCtSNuxX7d3Ef6aGgwv4",
+  "data": "f5f15668f07d243a070b0000000000000040420f0000000000",
+  "keys": [
+   [
+    "GM4eCsQuaLNXApYz6YYUQVMxajTaJ7dB4TbroFGBaou9",
+    true,
+    true
+   ],
+   [
+    "3J1LL251Hu9yN43iA6mUebuGRrn3W3Zrwk5R7KfxeJi1",
+    false,
+    true
+   ],
+   [
+    "6kCNzZCGBM1Q77t5Pkzr1s5iXs3e4Y5WyKWdaxfwUnQU",
+    false,
+    true
+   ],
+   [
+    "5hA44XYGjVwbueo2DTaz2GbKmoGtzQZF3XyBFUyw9YcF",
+    false,
+    false
+   ],
+   [
+    "82N9v69n7dEcDa6ekekTFBnsgs5aLM5j47CDYreXYsvP",
+    false,
+    false
+   ],
+   [
+    "DXA6YCWwQ7BPg8gFStHdpNSwDd7YjReJeJNx9CjFhjkP",
+    false,
+    false
+   ]
+  ]
+ },
+ "buy_drop_session": {
+  "program": "7KUtUjMqAB2dy5e15DDdcSPkXCtSNuxX7d3Ef6aGgwv4",
+  "data": "f5f15668f07d243a0903000000000000000000000000000000",
+  "keys": [
+   [
+    "GyfFHe77pcZtdgGnWGw4T1VxCPB6JJyGLfjzMagDdsz3",
+    true,
+    true
+   ],
+   [
+    "3J1LL251Hu9yN43iA6mUebuGRrn3W3Zrwk5R7KfxeJi1",
+    false,
+    true
+   ],
+   [
+    "H4xriRmtf6HVY2MmJ6sWi3xyZ3pBWeR7awEjHX7pxneV",
+    false,
+    true
+   ],
+   [
+    "82N9v69n7dEcDa6ekekTFBnsgs5aLM5j47CDYreXYsvP",
+    false,
+    false
+   ],
+   [
+    "DXA6YCWwQ7BPg8gFStHdpNSwDd7YjReJeJNx9CjFhjkP",
+    false,
+    false
+   ],
+   [
+    "A7Pz4YrXU9s8kKM5TRe7mxsnuC4yKmaDpQFeMM51Te53",
+    false,
+    false
+   ]
+  ]
+ }
+}
