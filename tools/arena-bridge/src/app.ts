@@ -61,7 +61,9 @@ async function assemble(o: {
   const seats = new SeatKeys(o.master, genesis, o.cfg.program.toBytes());
   for (const k of [o.authority, o.crankPayer, o.decidePayer]) if (!seats.differsFrom(k.secretKey.subarray(0, 32))) throw new Error("the seat master equals a signing key's seed: refused");
   const clock = new SlotClock();
-  const lanes = new Lanes(new Lane("crank", o.erCrank, o.crankPayer, clock, { ...o.laneOpts, maxUses: NONCES }), new Lane("decide", o.er, o.decidePayer, clock, { ...o.laneOpts, maxUses: NONCES }));
+  const lanes = new Lanes(new Lane("crank", o.erCrank, o.crankPayer, clock, { ...o.laneOpts, maxUses: NONCES }), new Lane("decide", o.er, o.decidePayer, clock, { ...o.laneOpts, maxUses: NONCES }),
+    // R5 B1: the authority-paid lanes (decision RPC, and the crank RPC as its failover)
+    new Lane("authority", o.er, o.authority, clock, { ...o.laneOpts, maxUses: NONCES }), new Lane("authority-crank", o.erCrank, o.authority, clock, { ...o.laneOpts, maxUses: NONCES }));
   const baseLane = new Lane("base", o.base, o.decidePayer, new SlotClock(), { ...o.laneOpts, maxAgeSlots: 60 });
   const wal = new Wal(o.dataDir, { sync: o.walSync ?? true });
   const pusher = new Pusher(wal, o.gateway, o.token, o.log);
@@ -110,6 +112,31 @@ export async function startEmulated(o: {
   });
 }
 
+/** R5 B2: the W3c build (cp/e-settle f746af6: join_agent(slot, wallet, callsign) + the Match, econ accounts on the gated
+ * starts). `ARENA_W3C=1` / `0` decides; without it the W3c build is the default and `ARENA_JOIN_LEGACY=1` selects the
+ * v1.2-P shape. */
+export function w3cFromEnv(e: Record<string, string | undefined>): boolean {
+  if (e.ARENA_W3C !== undefined && e.ARENA_W3C !== "") {
+    if (e.ARENA_W3C !== "1" && e.ARENA_W3C !== "0") throw new Error("ARENA_W3C must be 1 or 0");
+    return e.ARENA_W3C === "1";
+  }
+  return e.ARENA_JOIN_LEGACY !== "1";
+}
+
+/** The bridge configuration from the environment (startFromEnv; tests). */
+export function bridgeConfigFromEnv(e: Record<string, string | undefined>): BridgeConfig {
+  return {
+    ...CONFIG_DEFAULTS,
+    program: new PublicKey(e.ARENA_PROGRAM_ID ?? ARENA_PROGRAM_ID.toBase58()),
+    version: (e.ARENA_PROGRAM_VERSION as ProgramVersion) ?? "1.2",
+    w3c: w3cFromEnv(e),
+    arenaIds: (e.ARENA_IDS ?? "5").split(",").map(Number),
+    validator: new PublicKey(e.ER_VALIDATOR ?? "mAGicPQYBMvcYveUZA5F5UNNwyHvfYh5xkLS2Fr1mev"),
+    vrfQueue: new PublicKey(e.VRF_QUEUE ?? "Sc9MJUngNbQXSXGP3F67KvKwVnhaYn6kcioxXNVowYT"),
+    allowSeed: false,
+  };
+}
+
 /** The bridge against real RPC endpoints (the local MagicBlock stack; devnet needs Akash's OK and is refused here). */
 export async function startFromEnv(env = process.env): Promise<Stack> {
   const fileEnv = loadEnvFile(env.ARENA_BRIDGE_ENV_FILE ?? join(CONFIG_DIR, ".env"));
@@ -126,16 +153,6 @@ export async function startFromEnv(env = process.env): Promise<Stack> {
   const base = new Rpc(httpTransport(e.BASE_RPC_URL ?? "http://localhost:8899", t), "base");
   const er = new Rpc(httpTransport(e.ER_RPC_URL ?? "http://localhost:7799", t), "er");
   const erCrank = new Rpc(httpTransport(e.CRANK_ER_RPC_URL ?? e.ER_RPC_URL ?? "http://localhost:7799", t), "er-crank");
-  const cfg: BridgeConfig = {
-    ...CONFIG_DEFAULTS,
-    program: new PublicKey(e.ARENA_PROGRAM_ID ?? ARENA_PROGRAM_ID.toBase58()),
-    version: (e.ARENA_PROGRAM_VERSION as ProgramVersion) ?? "1.2",
-    // the final program (cp/e-settle f746af6) is the W3c build; ARENA_JOIN_LEGACY=1 = the v1.2-P join_agent(slot, wallet)
-    w3c: e.ARENA_JOIN_LEGACY !== "1",
-    arenaIds: (e.ARENA_IDS ?? "5").split(",").map(Number),
-    validator: new PublicKey(e.ER_VALIDATOR ?? "mAGicPQYBMvcYveUZA5F5UNNwyHvfYh5xkLS2Fr1mev"),
-    vrfQueue: new PublicKey(e.VRF_QUEUE ?? "Sc9MJUngNbQXSXGP3F67KvKwVnhaYn6kcioxXNVowYT"),
-    allowSeed: false,
-  };
+  const cfg = bridgeConfigFromEnv(e);
   return assemble({ cfg, base, er, erCrank, authority, crankPayer, decidePayer, master, devKeys: e.ARENA_BRIDGE_DEV === "1", dataDir: e.ARENA_BRIDGE_DATA ?? join(homedir(), ".local/state/fall-rush/arena-bridge"), token, gateway: e.ARENA_GATEWAY_URL ?? null, port: Number(e.ARENA_BRIDGE_PORT ?? 8791), log: makeLogger() });
 }

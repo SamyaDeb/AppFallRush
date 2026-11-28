@@ -53,11 +53,15 @@ export class Crowd {
     if (!s.drops) throw transport(`arena ${c.keys.id}: no DropQueue on the rollup: init_econ + delegate its 5 Markets and DropQueue first (markets.md §9.1)`);
     const dq = decodeDropQueue(s.drops);
     if (s.match.flags & MATCH_ECON && dq.match === c.mb) return null;
-    // review M6: the previous match's fee-vault commits must land before open_markets resets these accounts
-    const prev = this.pending.get(c.keys.id);
-    if (prev && prev.mb !== c.mb) {
-      const done = await Promise.race([prev.p.then(() => true), sleep(20_000).then(() => false)]);
-      if (!done) throw transport(`arena ${c.keys.id}: the previous match's econ commits are still running: retry`);
+    // review M6: the previous match's fee-vault commits must land before open_markets resets these accounts. The WAL
+    // decides (any other match of this arena with econPending and no econDone), not the in-memory loop map: a loop
+    // that ended because the bridge stopped, or one not started yet after a restart, still holds the arena.
+    const owing = () => [...this.b.d.wal.matches.values()].filter((r) => r.m !== c.mb && Number(r.arenaId) === c.keys.id && r.econPending && !r.econDone).map((r) => String(r.m));
+    if (owing().length) {
+      const running = owing().map((mb) => this.pending.get(c.keys.id)?.mb === mb ? this.pending.get(c.keys.id)!.p : null).filter((p): p is Promise<void> => !!p);
+      if (running.length) await Promise.race([Promise.all(running), sleep(20_000)]);
+      const left = owing();
+      if (left.length) throw transport(`arena ${c.keys.id}: the econ commits of ${left.join(", ")} are not done: retry`);
     }
     if (!["created", "dealing", "dealt"].includes(s.match.status)) { this.b.d.log("ALERT_markets_not_opened", { m: c.mb, status: s.match.status }); return null; }
     const tx = await this.b.decide(c, "open_markets", [this.ix.openMarkets(this.auth(), c.keys, c.m)]);

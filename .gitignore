@@ -86,3 +86,6 @@ client-unity/.utmp/
 .mobile-stage/
 .mobile-logs/
 .light-logs/
+
+# ---- R5 runs: the throwaway house claim keypair (scripts/a4-r5.sh, FIN-01) ----
+docs/proof/a4/r5/*/scratch/

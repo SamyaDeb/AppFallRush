@@ -7,7 +7,7 @@ import { mkdtempSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { startEmulated, startFromEnv } from "./app.ts";
+import { startEmulated, startFromEnv, w3cFromEnv } from "./app.ts";
 
 const emulated = process.argv.includes("--emulator");
 const stack = emulated
@@ -16,7 +16,7 @@ const stack = emulated
       dataDir: process.env.ARENA_BRIDGE_DATA ?? mkdtempSync(join(tmpdir(), "arena-bridge-")), gateway: process.env.ARENA_GATEWAY_URL ?? null,
       version: (process.env.ARENA_PROGRAM_VERSION as "1.1" | "1.2") ?? "1.2", quiet: process.env.QUIET === "1",
       // a larger pool than the local stack's 2: the contract suite runs its tests back to back
-      cfg: { w3c: process.env.ARENA_JOIN_LEGACY !== "1" },
+      cfg: { w3c: w3cFromEnv(process.env) },
       arenaIds: Array.from({ length: Number(process.env.EMU_ARENAS ?? 8) }, (_, i) => 5 + i),
     })
   : await startFromEnv();

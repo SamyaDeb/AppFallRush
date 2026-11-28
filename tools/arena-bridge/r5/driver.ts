@@ -14,9 +14,14 @@
 // one Chaos Drop bought in the Final's RUSH; at `markets_pending` (the bridge's Track F stub) the driver settles the 5
 // markets, writes the receipt and finalizes, then restarts the bridge when no other match runs so it releases the arena
 // (labelled in the results; not the bridge's own settle).
-// Kills: R5_KILL=mid-beat (SIGKILL inside a decision beat, R5_KILL_DELAY_MS after the seats acted, while commits /
-// reveals are in flight) | advance-gate (SIGKILL as soon as an advance is seen on chain and its gate is not reached);
-// the bridge restarts R5_RESTART_MS later; one kill per match at a seeded decision beat in [R5_KILL_FROM, R5_KILL_TO].
+// Kills: R5_KILL=mid-beat (kill.ts: in a decision beat, one group of seats acts, the bridge is SIGKILLed once the chain
+// shows a partial commit mask of that beat, the held-back group acts while it restarts; no partial mask within
+// R5_KILL_WAIT_MS → the next decision beat, up to R5_KILL_TRIES) | advance-gate (SIGKILL as soon as an advance is seen
+// on chain and its gate is not reached); the bridge restarts R5_RESTART_MS later; one kill per match at a seeded
+// decision beat in kill.ts killWindow (by --rounds; R5_KILL_FROM / R5_KILL_TO override).
+// Crown (FIN-01): the house seats carry the run's throwaway claim key (scripts/a4-r5.sh, R5_HOUSE_CLAIM_PUBKEY); a house
+// champion's receipt must have VAULT and its Crown asset must be owned by the ArenaVault PDA (`settle.crownGate`);
+// R5_CLAIM=1 then claims it with that key (claim.ts) and records the result.
 import { spawn, type ChildProcess } from "node:child_process";
 import { createWriteStream, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { gzipSync } from "node:zlib";
@@ -26,7 +31,10 @@ import { PublicKey } from "@solana/web3.js";
 import { ARENA_STATUS, decodeArena, decodeMatch, decodeWorldAcc } from "../src/layout.ts";
 import { loadEnvFile } from "../src/app.ts";
 import { b58, sleep } from "../src/util.ts";
-import { E, P, ROOT, X, base, decodeDrops, decodeMarket, decodeReceipt, er, fnv64, info, loadKp, send, waitFor, ONE_RUSH, MARKETS } from "./lib.ts";
+import { claimCrownOnChain } from "./claim.ts";
+import { crownGate, runVerdict } from "./gates.ts";
+import { killBeat, killWindow, splitForKill, waitPartial } from "./kill.ts";
+import { BASE_URL, E, P, ROOT, X, base, decodeDrops, decodeMarket, decodeReceipt, er, fnv64, info, loadKp, send, waitFor, ONE_RUSH, MARKETS } from "./lib.ts";
 
 // ------------------------------------------------------------------ config
 const env = process.env;
@@ -40,10 +48,12 @@ const SEED = Number(env.R5_SEED ?? 1);
 const ECON = (env.R5_ECON ?? "bridge") as "none" | "bridge";
 // the pre-Track-F stand-in (harness settles the markets when the bridge stops in markets_pending): off unless asked
 const STANDIN = env.R5_TRACKF_STANDIN === "1";
-const SHIM = env.R5_BRIDGE_SHIM ?? "none";
+// FIN-01: the run's throwaway house claim key (public key file for the gateway; the keypair only for R5_CLAIM=1)
+const CLAIM_PUB_FILE = env.R5_HOUSE_CLAIM_PUBKEY_FILE ?? "", CLAIM_PUB = env.R5_HOUSE_CLAIM_PUBKEY ?? "", CLAIM_KP = env.R5_HOUSE_CLAIM_KEYPAIR ?? "";
+const CLAIM = env.R5_CLAIM === "1";
 const PACE = env.R5_PACE ?? "1";
-const KILL_FROM = Number(env.R5_KILL_FROM ?? 3), KILL_TO = Number(env.R5_KILL_TO ?? 12);
-const KILL_DELAY = (env.R5_KILL_DELAY_MS ?? "50-600").split("-").map(Number);
+// mid-beat: how long to wait for a partial commit mask in one beat, and how many decision beats to try (kill.ts)
+const KILL_WAIT_MS = Number(env.R5_KILL_WAIT_MS ?? 4_000), KILL_MAX_TRIES = Number(env.R5_KILL_TRIES ?? 8);
 const RESTART_MS = Number(env.R5_RESTART_MS ?? 1500);
 const MATCH_TIMEOUT_MS = Number(env.R5_MATCH_TIMEOUT_MS ?? 90 * 60_000);
 const ARENAS = (env.R5_ARENAS ?? "5,6").split(",").map(Number);
@@ -97,13 +107,14 @@ class Proc {
 }
 async function healthy(url: string, ms = 60_000) { return !!(await waitFor(async () => (await fetch(`${url}/healthz`, { signal: AbortSignal.timeout(2000) })).ok, ms, 200)); }
 
-const bridge = new Proc("bridge", process.execPath, ["--no-warnings", join(ROOT, SHIM === "w3c" ? "tools/arena-bridge/r5/bridge-shim.ts" : "tools/arena-bridge/src/main.ts")], {
-  ARENA_BRIDGE_ENV_FILE: join(ENV_DIR, "bridge.env"), ARENA_IDS: ARENAS.join(","), ARENA_PROGRAM_VERSION: env.R5_PROGRAM_VERSION ?? "1.2",
+const bridge = new Proc("bridge", process.execPath, ["--no-warnings", join(ROOT, "tools/arena-bridge/src/main.ts")], {
+  ARENA_W3C: "1", ARENA_BRIDGE_ENV_FILE: join(ENV_DIR, "bridge.env"), ARENA_IDS: ARENAS.join(","), ARENA_PROGRAM_VERSION: env.R5_PROGRAM_VERSION ?? "1.2",
   ARENA_BRIDGE_DATA: join(STATE, "bridge-data"), ARENA_BRIDGE_PORT: String(BR_PORT), ARENA_GATEWAY_URL: GW, ARENA_NET: "local",
 });
 const gateway = new Proc("gateway", GW_BIN, [], {
   ...gwSecrets, ARENA_CHAIN: "bridge", ARENA_BRIDGE_URL: BR, ARENA_ER_RPC_URL: "http://127.0.0.1:7799", ARENA_MAPS_DIR: join(ROOT, "maps"),
   ARENA_STATE_DIR: join(STATE, "gw-state"), ARENA_BIND: `127.0.0.1:${GW_PORT}`, ARENA_PUBLIC_URL: GW, ARENA_PACE: PACE, ARENA_SEAT_FILL: "house",
+  ...(CLAIM_PUB_FILE ? { ARENA_HOUSE_CLAIM_PUBKEY_FILE: CLAIM_PUB_FILE, ARENA_HOUSE_CLAIM_PIN: CLAIM_PUB } : {}),
 });
 // bridge log lines (JSON on stderr): per match lifecycle and stats
 const bridgeEv: { ev: string; m?: string; [k: string]: any }[] = [];
@@ -141,7 +152,7 @@ let killPlan: { match: number; beat: number } | null = null;
 async function playMatch(i: number): Promise<any> {
   const r = rng(hseed(SEED, i));
   const t0 = Date.now();
-  const res: any = { match: i, seed: SEED, rounds: ROUNDS, econ: ECON, kill: KILL, pace: PACE, bridgeShim: SHIM };
+  const res: any = { match: i, seed: SEED, rounds: ROUNDS, econ: ECON, kill: KILL, pace: PACE, houseClaim: CLAIM_PUB || null };
   // create (Busy = no free arena: wait, restart the bridge first if a Track F stand-in left an arena leased)
   let created: any = null;
   for (let a = 0; a < 40 && !created; a++) {
@@ -247,25 +258,45 @@ async function playMatch(i: number): Promise<any> {
     }
   }
   let killDone = false;
-  const killBeatIdx = KILL === "none" ? -1 : KILL_FROM + Math.floor(r() * (KILL_TO - KILL_FROM + 1));
-  const kill: any = KILL === "none" ? null : { mode: KILL, atDecisionBeat: killBeatIdx };
+  // the kill beat fits the match length (kill.ts killWindow: final_only vs a full League)
+  let killBeatIdx = KILL === "none" ? -1 : killBeat(ROUNDS, r, env);
+  const kill: any = KILL === "none" ? null : { mode: KILL, atDecisionBeat: killBeatIdx, window: killWindow(ROUNDS, env), tries: [] as any[] };
+  const slotOf = new Map(seats.map((s) => [s.id, s.slot]));
   async function onBeatOpen(beat: number, live: string[]) {
     if (acted.has(beat)) return;
     acted.add(beat);
     intents.decisionBeats++;
-    const all = Promise.all(live.map((s) => actSeat(beat, s)));
     if (KILL === "mid-beat" && !killDone && intents.decisionBeats >= killBeatIdx && (!killPlan || killPlan.match === i)) {
-      killDone = true; killPlan = { match: i, beat };
-      const delay = KILL_DELAY[0] + Math.floor(r() * (KILL_DELAY[1] - KILL_DELAY[0] + 1));
-      await sleep(delay);
+      // A4 §9.6 (3): act one group, wait for a partial commit mask of this beat on chain, SIGKILL, act the rest
+      const split = splitForKill(live.map((s) => slotOf.get(s)!).filter((x) => x !== undefined), r);
+      if (!split) { kill.tries.push({ beat, skipped: "fewer than 2 live seats" }); killBeatIdx = intents.decisionBeats + 1; return void (await Promise.all(live.map((s) => actSeat(beat, s)))); }
+      killPlan = { match: i, beat };
+      const firstIds = live.filter((s) => split.first.includes(slotOf.get(s)!)), heldIds = live.filter((s) => split.held.includes(slotOf.get(s)!));
+      const firstActs = Promise.all(firstIds.map((s) => actSeat(beat, s)));
+      const seen = await waitPartial(() => (lastA && b58(lastA.matchAccount) === m.toBase58() ? { commitMask: lastA.commitMask, beat: lastA.beat, advanced: advances.has(beat) } : null), beat, split.first, split.held, KILL_WAIT_MS);
       const a = lastA;
-      kill.beat = beat; kill.delayMs = delay; kill.chainAtKill = a ? { beat: a.beat, gateReached: a.gateReached, commitMask: a.commitMask, revealMask: a.revealMask } : null;
+      if (!seen) {
+        kill.tries.push({ beat, first: split.first, held: split.held, commitMask: a?.commitMask, partialSeen: false });
+        note(`m${i}: no partial commit mask at beat ${beat} within ${KILL_WAIT_MS} ms (mask ${a?.commitMask?.toString(16)}); the kill moves to the next decision beat`);
+        killPlan = null;
+        if (kill.tries.length < KILL_MAX_TRIES) killBeatIdx = intents.decisionBeats + 1; else { killDone = true; kill.gaveUp = true; }
+        await Promise.all([firstActs, ...heldIds.map((s) => actSeat(beat, s))]);
+        return;
+      }
+      killDone = true;
+      kill.beat = beat; kill.first = split.first; kill.held = split.held; kill.partialSeen = true;
+      kill.chainAtKill = a ? { beat: a.beat, gateReached: a.gateReached, commitMask: a.commitMask, revealMask: a.revealMask } : null;
       kill.tKill = Date.now() - t0;
-      note(`m${i}: KILL mid-beat at beat ${beat} (+${delay} ms after acts; chain commit mask ${a?.commitMask?.toString(16)} reveal ${a?.revealMask?.toString(16)})`);
-      kill.restartOk = await restartBridge("SIGKILL", `mid-beat m${i} beat ${beat}`);
+      note(`m${i}: KILL mid-beat at beat ${beat} (partial commit mask ${a?.commitMask?.toString(16)}: first ${split.first} held ${split.held})`);
+      const restart = restartBridge("SIGKILL", `mid-beat m${i} beat ${beat}`);
+      // the held-back seats act while the bridge is down / restarting: their commits are in flight across the kill
+      const heldActs = (async () => { await sleep(50); await Promise.all(heldIds.map((s) => actSeat(beat, s))); })();
+      kill.restartOk = await restart;
       killPlan = null;
+      await Promise.all([firstActs, heldActs]);
+      return;
     }
-    await all;
+    await Promise.all(live.map((s) => actSeat(beat, s)));
   }
   if (KILL === "advance-gate") onAdvance.push((beat) => {
     if (killDone || (killPlan && killPlan.match !== i) || intents.decisionBeats < killBeatIdx) return;
@@ -386,15 +417,27 @@ async function playMatch(i: number): Promise<any> {
   const settle: any = mb ? { owner: mb.owner === P.program.toBase58() ? "program (back on Solana)" : mb.owner, ...decodeMatch(mb.data), vrfSeed: undefined } : null;
   if (mb && settle) {
     settle.receipt = decodeReceipt(mb.data);
-    let crown = await info(base, X.crown(m));
-    if (!crown && settle.receipt.vault && settle.owner.startsWith("program")) {
-      // the Crown is owed to the vault (W3c receipt): the bridge sends no mint_rewards retry (what = 13); the keeper's
-      // retry, done here by the harness and labelled
-      const mr = await send(base, [E.mintRewards(wallet.publicKey, m, new PublicKey(settle.receipt.vault))], [wallet], { cu: 300_000, preflight: true });
-      settle.crownMintByHarness = { tx: mr.sig, err: mr.err };
-      crown = await waitFor(() => info(base, X.crown(m)), 20_000);
+    // B4: the bridge mints the vault Crown (finalize_match_action, else its mint_rewards(13) retry): wait for it, the
+    // harness never mints it any more
+    const owed = !!settle.receipt.vault && settle.owner.startsWith("program");
+    const crown = owed ? await waitFor(() => info(base, X.crown(m)), 120_000, 1_000) : await info(base, X.crown(m));
+    const vaultPda = arenaId >= 0 ? X.vault(P.arena(arenaId)).toBase58() : null;
+    const crownOwner = crown ? new PublicKey(crown.data.subarray(1, 33)).toBase58() : null;
+    settle.crown = crown ? { exists: true, owner: crownOwner, vault: settle.receipt.vault, ownerIsVault: crownOwner === vaultPda } : { exists: false, note: owed ? "owed to the vault, not minted by the bridge" : "no Crown owed (no VAULT in the receipt)" };
+    // FIN-01 gate: with a house claim key every house champion owes a Crown: VAULT, not NO_CROWN, the Crown asset owned
+    // by the ArenaVault PDA ["vault", arena]
+    const champ = seats.find((s) => s.slot === settle.champion);
+    settle.crownGate = {
+      houseClaimKey: CLAIM_PUB || null, champion: settle.champion, championKind: champ?.kind ?? null,
+      vault: !!(settle.receipt.xflags & 1), noCrown: !!(settle.receipt.flags & 16), vaultPda, crownOwner, receiptVault: settle.receipt.vault ?? null,
+      ...crownGate({ claimPub: CLAIM_PUB || null, championKind: champ?.kind ?? null, receipt: settle.receipt, vaultPda, crownOwner }),
+    };
+    if (settle.crownGate.ok === false) note(`m${i}: CROWN GATE FAILED: ${JSON.stringify(settle.crownGate)}`);
+    // optional: claim it with the run's claim key (after the gate is recorded; the Crown then leaves the vault)
+    if (CLAIM && settle.crownGate.ok && champ && CLAIM_KP) {
+      settle.claim = await claimCrownOnChain({ base, baseUrl: BASE_URL, match: m, callsign: champ.id, claimKey: loadKp(CLAIM_KP) }).catch((e) => ({ error: String((e as Error)?.message ?? e).slice(0, 300) }));
+      note(`m${i}: claim_crown ${JSON.stringify(settle.claim)}`);
     }
-    settle.crown = crown ? { exists: true, owner: new PublicKey(crown.data.subarray(1, 33)).toBase58(), vault: settle.receipt.vault, ownerIsVault: settle.receipt.vault ? new PublicKey(crown.data.subarray(1, 33)).toBase58() === settle.receipt.vault : null } : { exists: false, note: settle.receipt.vault ? "owed to the vault, not minted" : "no Crown (no W3c vault flag in this build's receipt)" };
   }
   // markets after the match
   const mk: any[] = [];
@@ -479,9 +522,12 @@ const summary = {
   matches: results.length, finished: results.filter((x) => x.outcome === "finished" && x.chainStatus === "completed").length,
   p0Total: results.reduce((s, x) => s + (x.p0?.total ?? 0), 0), wallS: (Date.now() - T0) / 1000,
   bridgeStarts: bridge.starts, bridgeKills: bridge.kills, gatewayStarts: gateway.starts,
-  perMatch: results.map((x) => ({ match: x.match, arena: x.arenaId, outcome: x.outcome, chain: x.chainStatus, champion: x.champion, beats: x.beats, decisionBeats: x.decisionBeats, equal: x.preview ? `${x.preview.equal}/${x.preview.compared}` : null, missingChain: x.preview?.missingChain?.length, notVerified: x.preview?.notVerified?.length, p0: x.p0?.total, wallS: x.wallS, beatMsP50: x.beatMs?.p50, beatMsP95: x.beatMs?.p95, nonAuto: x.intents?.nonAuto, refused: x.intents?.refused, drop: !!x.econ?.drop, bet: !!x.econ?.bet, kill: x.kill ? `${x.kill.mode}@${x.kill.beat}` : null, crankCuMax: x.crankCu?.max })),
+  perMatch: results.map((x) => ({ match: x.match, arena: x.arenaId, outcome: x.outcome, chain: x.chainStatus, champion: x.champion, beats: x.beats, decisionBeats: x.decisionBeats, equal: x.preview ? `${x.preview.equal}/${x.preview.compared}` : null, missingChain: x.preview?.missingChain?.length, notVerified: x.preview?.notVerified?.length, p0: x.p0?.total, wallS: x.wallS, beatMsP50: x.beatMs?.p50, beatMsP95: x.beatMs?.p95, nonAuto: x.intents?.nonAuto, refused: x.intents?.refused, drop: !!x.econ?.drop, bet: !!x.econ?.bet, kill: x.kill ? `${x.kill.mode}@${x.kill.beat}${x.kill.partialSeen === false || x.kill.gaveUp ? "(no partial mask)" : ""}` : null, crownGate: x.settle ? x.settle.crownGate?.ok ?? null : "no settle", crankCuMax: x.crankCu?.max })),
 };
-writeFileSync(join(RUN_DIR, "summary.json"), JSON.stringify(summary, null, 1));
+// one overall verdict (gates.ts): every gate check of every match; the exit code follows it
+const verdict = runVerdict(results, { econ: ECON, kill: KILL, claimPub: CLAIM_PUB || null });
+const out = { ...summary, pass: verdict.pass, failed: verdict.failed, crownGate: verdict.crownGate, gates: { run: verdict.run, perMatch: verdict.perMatch } };
+writeFileSync(join(RUN_DIR, "summary.json"), JSON.stringify(out, null, 1));
 note(`summary: ${JSON.stringify(summary.perMatch)}`);
-note(`R5 run: ${summary.finished}/${summary.matches} completed on chain, P0 ${summary.p0Total}`);
-process.exit(0);
+note(`R5 run: ${summary.finished}/${summary.matches} completed on chain, P0 ${summary.p0Total}; gate ${verdict.pass ? "PASS" : `FAIL (${verdict.failed.join(", ")})`}`);
+process.exit(verdict.pass ? 0 : 1);

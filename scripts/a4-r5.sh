@@ -7,9 +7,13 @@
 #   results in docs/proof/a4/r5/<run>/ → the stack always torn down.
 #
 #   bash scripts/a4-r5.sh <arena.so> [--matches 3] [--parallel 2] [--kill none|mid-beat|advance-gate]
-#        [--rounds full|final_only] [--seed 1] [--econ bridge|none] [--pace 1|0] [--label name] [--dry-run]
-#        [--bridge-shim none|w3c]   (w3c: tools/arena-bridge/r5/bridge-shim.ts patches the bridge's W3c instructions;
-#                                    a stand-in, recorded in run.json; the real run needs the bridge patch)
+#        [--rounds full|final_only] [--seed 1] [--econ bridge|none] [--pace 1|0] [--label name] [--dry-run] [--claim]
+#   (--bridge-shim is gone: the bridge itself runs the W3c build, ARENA_W3C=1, with the econ accounts on the gated
+#    starts, R5 B2 / B3. --claim: after the settle checks, claim the vault Crown with the run's claim key, r5/claim.ts.)
+#
+# FIN-01: every run generates a throwaway house claim keypair in <run>/scratch/ (gitignored, never ~/.config/fall-rush,
+# never committed); the gateway gets its public key (ARENA_HOUSE_CLAIM_PUBKEY_FILE + ARENA_HOUSE_CLAIM_PIN), so a house
+# champion owes a Crown to the ArenaVault, and the driver checks VAULT + the Crown's owner = the ArenaVault PDA.
 #
 # The .so must be the `--features arena,localnet` build (the local VRF test queue; `--features arena` alone pins the
 # devnet queue and request_deal fails on this stack). A dirty tree is refused unless --dry-run (a harness test, written
@@ -27,19 +31,19 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 SO="${1:?usage: a4-r5.sh <arena.so> [options]}"; shift
 [ -f "$SO" ] || { echo "no such .so: $SO"; exit 2; }
 SO="$(cd "$(dirname "$SO")" && pwd)/$(basename "$SO")"
-MATCHES=1 PARALLEL=1 KILL=none ROUNDS=full SEED=1 ECON=bridge PACE=1 LABEL="" DRY=0 SHIM=none
+MATCHES=1 PARALLEL=1 KILL=none ROUNDS=full SEED=1 ECON=bridge PACE=1 LABEL="" DRY=0 CLAIM=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --matches) MATCHES="$2"; shift 2;; --parallel) PARALLEL="$2"; shift 2;; --kill) KILL="$2"; shift 2;;
     --rounds) ROUNDS="$2"; shift 2;; --seed) SEED="$2"; shift 2;; --econ) ECON="$2"; shift 2;; --pace) PACE="$2"; shift 2;;
-    --label) LABEL="$2"; shift 2;; --dry-run) DRY=1; shift;; --bridge-shim) SHIM="$2"; shift 2;;
+    --label) LABEL="$2"; shift 2;; --dry-run) DRY=1; shift;; --claim) CLAIM=1; shift;;
+    --bridge-shim) echo "--bridge-shim was removed: the bridge runs the W3c build itself (R5 B2 / B3)"; exit 2;;
     *) echo "unknown option $1"; exit 2;;
   esac
 done
 case "$KILL" in none|mid-beat|advance-gate) ;; *) echo "--kill none|mid-beat|advance-gate"; exit 2;; esac
 case "$ROUNDS" in full|final_only) ;; *) echo "--rounds full|final_only"; exit 2;; esac
 case "$ECON" in bridge|none) ;; *) echo "--econ bridge|none"; exit 2;; esac
-case "$SHIM" in none|w3c) ;; *) echo "--bridge-shim none|w3c"; exit 2;; esac
 COMMIT="$(git -C "$ROOT" rev-parse HEAD)"
 DIRTY="$(git -C "$ROOT" status --porcelain --untracked-files=no)"
 if [ -n "$DIRTY" ] && [ "$DRY" != 1 ]; then echo "refused: the tree is dirty (commit first, or --dry-run for a harness test):"; echo "$DIRTY"; exit 1; fi
@@ -54,23 +58,29 @@ mkdir -p "$CFG" "$STATE/keys" "$STATE/logs"; chmod 700 "$CFG" "$STATE" "$STATE/k
 # ---- secrets (generated once, 0600; values never echoed)
 gen_kp() { [ -f "$1" ] || { solana-keygen new --no-bip39-passphrase --silent --force -o "$1" >/dev/null; }; chmod 600 "$1"; }
 gen_kp "$CFG/crank-payer.json"
+gen_kp "$CFG/decide-payer.json"
 if [ ! -f "$CFG/seat-master.env" ]; then (umask 077; echo "ARENA_SEAT_MASTER=$(openssl rand -hex 32)" > "$CFG/seat-master.env"); fi
 if [ ! -f "$CFG/gateway.env" ] || [ ! -f "$CFG/bridge.env" ]; then
   BT="$(openssl rand -hex 24)"
   (umask 077; printf 'ARENA_SALT_KEY=%s\nARENA_SERVICE_TOKEN=%s\nARENA_TOKEN_SECRET=%s\nARENA_BRIDGE_TOKEN=%s\n' "$(openssl rand -hex 32)" "$(openssl rand -hex 24)" "$(openssl rand -hex 32)" "$BT" > "$CFG/gateway.env")
-  # the decision lane pays with the authority (no BRIDGE_DECIDE_PAYER_KEYPAIR): with a separate decide payer the
-  # rollup refuses request_deal / finalize_match, whose authority is writable but not the fee payer
-  # (InvalidWritableAccount; R5 dry run, bridge finding B1); the crank lane keeps its own payer
   (umask 077; printf 'ARENA_BRIDGE_TOKEN=%s\nARENA_SEAT_MASTER_FILE=%s\nBRIDGE_CRANK_PAYER_KEYPAIR=%s\n' "$BT" "$CFG/seat-master.env" "$CFG/crank-payer.json" > "$CFG/bridge.env")
   unset BT
 fi
+# a separate decision-lane payer, as the bridge asks for: the authority-writable rollup instructions go on the
+# bridge's authority lane (R5 B1), so the decide payer no longer breaks request_deal / finalize_match
+grep -q '^BRIDGE_DECIDE_PAYER_KEYPAIR=' "$CFG/bridge.env" || (umask 077; printf 'BRIDGE_DECIDE_PAYER_KEYPAIR=%s\n' "$CFG/decide-payer.json" >> "$CFG/bridge.env")
 chmod 600 "$CFG"/*.env
 
 exec bash /Users/samya/Downloads/fall-rush-arena/scripts/heavy-lock.sh a4-r5 -- bash -c '
 set -uo pipefail
 ROOT="$1"; SO="$2"; RUN="$3"; CFG="$4"; STATE="$5"; COMMIT="$6"; DRY="$7"; shift 7
-MATCHES="$1" PARALLEL="$2" KILL="$3" ROUNDS="$4" SEED="$5" ECON="$6" PACE="$7" SHIM="$8"
+MATCHES="$1" PARALLEL="$2" KILL="$3" ROUNDS="$4" SEED="$5" ECON="$6" PACE="$7" CLAIM="$8"
 LOGS="$STATE/logs"; mkdir -p "$RUN"
+# ---- FIN-01: a throwaway house claim key for this run (scratch is gitignored; the secret never leaves it)
+SCR="$RUN/scratch"; mkdir -p "$SCR"; chmod 700 "$SCR"; printf "*\n" > "$SCR/.gitignore"
+solana-keygen new --no-bip39-passphrase --silent --force -o "$SCR/house-claim-keypair.json" >/dev/null; chmod 600 "$SCR/house-claim-keypair.json"
+CLAIM_PK="$(solana-keygen pubkey "$SCR/house-claim-keypair.json")"
+printf "%s\n" "$CLAIM_PK" > "$SCR/house-claim.pub"; chmod 400 "$SCR/house-claim.pub"
 KP="$HOME/.config/fall-rush/arena/fall_rush_arena-keypair.json"
 [ "$(solana-keygen pubkey "$KP")" = "7KUtUjMqAB2dy5e15DDdcSPkXCtSNuxX7d3Ef6aGgwv4" ] || { echo "arena keypair id mismatch"; exit 1; }
 # ---- the gateway from this tree
@@ -118,25 +128,26 @@ cd "$ROOT"
 # ---- run record (before the run: what is being tested)
 node -e "
 const fs=require(\"fs\"),c=require(\"crypto\");const h=f=>c.createHash(\"sha256\").update(fs.readFileSync(f)).digest(\"hex\");
-fs.writeFileSync(process.argv[1]+\"/run.json\",JSON.stringify({commit:process.argv[2],dryRun:process.argv[3]===\"1\",so:{path:process.argv[4],sha256:h(process.argv[4]),bytes:fs.statSync(process.argv[4]).size},gateway:{bin:process.argv[5].replace(process.argv[6],\"\"),sha256:h(process.argv[5])},args:{matches:+process.argv[7],parallel:+process.argv[8],kill:process.argv[9],rounds:process.argv[10],seed:+process.argv[11],econ:process.argv[12],pace:process.argv[13],bridgeShim:process.argv[14]},started:new Date().toISOString(),host:{node:process.version}},null,1));
-" "$RUN" "$COMMIT" "$DRY" "$SO" "$GWB" "$ROOT/" "$MATCHES" "$PARALLEL" "$KILL" "$ROUNDS" "$SEED" "$ECON" "$PACE" "$SHIM"
+fs.writeFileSync(process.argv[1]+\"/run.json\",JSON.stringify({commit:process.argv[2],dryRun:process.argv[3]===\"1\",so:{path:process.argv[4],sha256:h(process.argv[4]),bytes:fs.statSync(process.argv[4]).size},gateway:{bin:process.argv[5].replace(process.argv[6],\"\"),sha256:h(process.argv[5])},args:{matches:+process.argv[7],parallel:+process.argv[8],kill:process.argv[9],rounds:process.argv[10],seed:+process.argv[11],econ:process.argv[12],pace:process.argv[13],claim:process.argv[14]===\"1\"},houseClaimPubkey:process.argv[15],started:new Date().toISOString(),host:{node:process.version}},null,1));
+" "$RUN" "$COMMIT" "$DRY" "$SO" "$GWB" "$ROOT/" "$MATCHES" "$PARALLEL" "$KILL" "$ROUNDS" "$SEED" "$ECON" "$PACE" "$CLAIM" "$CLAIM_PK"
 echo "stack up in $(( $(date +%s) - T0 ))s; set-up…"
-PAYERS="$(solana-keygen pubkey "$CFG/crank-payer.json")"
+PAYERS="$(solana-keygen pubkey "$CFG/crank-payer.json"),$(solana-keygen pubkey "$CFG/decide-payer.json"),$CLAIM_PK"
 R5_STATE="$STATE" R5_PAYERS="$PAYERS" node --no-warnings "$ROOT/tools/arena-bridge/r5/setup.ts" > "$RUN/setup.json" 2> "$RUN/setup.err" || { echo "set-up failed"; tail -20 "$RUN/setup.err"; exit 1; }
 echo "set-up done: $(node -e "const o=require(process.argv[1]);console.log(Object.keys(o.arenas).join(\",\"), o.ms+\" ms\")" "$RUN/setup.json")"
 R5_RUN_DIR="$RUN" R5_STATE="$STATE" R5_ENV_DIR="$CFG" R5_GATEWAY_BIN="$GWB" R5_MATCHES="$MATCHES" R5_PARALLEL="$PARALLEL" R5_KILL="$KILL" \
-  R5_ROUNDS="$ROUNDS" R5_SEED="$SEED" R5_ECON="$ECON" R5_PACE="$PACE" R5_BRIDGE_SHIM="$SHIM" node --no-warnings "$ROOT/tools/arena-bridge/r5/driver.ts"
+  R5_ROUNDS="$ROUNDS" R5_SEED="$SEED" R5_ECON="$ECON" R5_PACE="$PACE" R5_CLAIM="$CLAIM" \
+  R5_HOUSE_CLAIM_PUBKEY_FILE="$SCR/house-claim.pub" R5_HOUSE_CLAIM_PUBKEY="$CLAIM_PK" R5_HOUSE_CLAIM_KEYPAIR="$SCR/house-claim-keypair.json" node --no-warnings "$ROOT/tools/arena-bridge/r5/driver.ts"
 RC=$?
 # ---- secrets scan: no secret value may appear in anything written to the run dir
 node -e "
 const fs=require(\"fs\"),p=require(\"path\");const vals=[];
 for (const f of [\"gateway.env\",\"bridge.env\",\"seat-master.env\"]) for (const l of fs.readFileSync(p.join(process.argv[2],f),\"utf8\").split(\"\n\")) { const m=/^[A-Z0-9_]+=(.{16,})$/.exec(l.trim()); if (m && !m[1].startsWith(\"/\")) vals.push(m[1]); }
-for (const f of [\"crank-payer.json\"]) vals.push(fs.readFileSync(p.join(process.argv[2],f),\"utf8\").trim().slice(1,40));
-let bad=0; for (const f of fs.readdirSync(process.argv[1])) { const fp=p.join(process.argv[1],f); if (f.endsWith(\".gz\")) continue; const t=fs.readFileSync(fp,\"utf8\"); for (const v of vals) if (t.includes(v)) { bad++; fs.writeFileSync(fp,t.split(v).join(\"[REDACTED]\")); console.log(\"SECRET FOUND AND REDACTED in\",f); } }
+for (const f of [p.join(process.argv[2],\"crank-payer.json\"),p.join(process.argv[2],\"decide-payer.json\"),p.join(process.argv[1],\"scratch\",\"house-claim-keypair.json\")]) vals.push(fs.readFileSync(f,\"utf8\").trim().slice(1,40));
+let bad=0; for (const f of fs.readdirSync(process.argv[1])) { const fp=p.join(process.argv[1],f); if (f.endsWith(\".gz\") || !fs.statSync(fp).isFile()) continue; const t=fs.readFileSync(fp,\"utf8\"); for (const v of vals) if (t.includes(v)) { bad++; fs.writeFileSync(fp,t.split(v).join(\"[REDACTED]\")); console.log(\"SECRET FOUND AND REDACTED in\",f); } }
 console.log(bad?\"secrets scan: \"+bad+\" hit(s) redacted\":\"secrets scan: clean\");
 " "$RUN" "$CFG"
 node -e "const fs=require(\"fs\");const r=JSON.parse(fs.readFileSync(process.argv[1]+\"/run.json\"));r.ended=new Date().toISOString();r.driverExit=+process.argv[2];r.stackLogSha256=require(\"crypto\").createHash(\"sha256\").update(fs.readFileSync(process.argv[3])).digest(\"hex\");fs.writeFileSync(process.argv[1]+\"/run.json\",JSON.stringify(r,null,1))" "$RUN" "$RC" "$LOGS/mb-stack.log"
-(cd "$RUN" && shasum -a 256 * > SHA256SUMS)
+(cd "$RUN" && find . -maxdepth 1 -type f ! -name SHA256SUMS | sed "s|^\./||" | sort | xargs shasum -a 256 > SHA256SUMS) # scratch/ (the claim key) excluded
 echo "results: ${RUN#$ROOT/}"
 exit $RC
-' _ "$ROOT" "$SO" "$RUN" "$CFG" "$STATE" "$COMMIT" "$DRY" "$MATCHES" "$PARALLEL" "$KILL" "$ROUNDS" "$SEED" "$ECON" "$PACE" "$SHIM"
+' _ "$ROOT" "$SO" "$RUN" "$CFG" "$STATE" "$COMMIT" "$DRY" "$MATCHES" "$PARALLEL" "$KILL" "$ROUNDS" "$SEED" "$ECON" "$PACE" "$CLAIM"

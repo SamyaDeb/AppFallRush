@@ -179,14 +179,23 @@ export class Lane {
   }
 }
 
-/** The two lanes; a lane with repeated transport failures hands its traffic to the other (failover). */
+/** The lanes; a lane with repeated transport failures hands its traffic to its pair (failover). crank / decide pair
+ * with each other; the authority lanes (fee payer = the arena authority, R5 B1) pair on the two rollup endpoints
+ * (decision RPC / crank RPC), since only an authority-paid transaction can take the authority writable. */
 export class Lanes {
   readonly crank: Lane;
   readonly decide: Lane;
-  constructor(crank: Lane, decide: Lane) { this.crank = crank; this.decide = decide; }
-  for(kind: "crank" | "decide"): Lane {
+  readonly auth: Lane | null;
+  readonly authCrank: Lane | null;
+  constructor(crank: Lane, decide: Lane, auth: Lane | null = null, authCrank: Lane | null = null) { this.crank = crank; this.decide = decide; this.auth = auth; this.authCrank = authCrank; }
+  for(kind: "crank" | "decide" | "auth"): Lane {
+    if (kind === "auth") {
+      if (!this.auth) throw new Error("no authority lane");
+      return this.auth.down && this.authCrank && !this.authCrank.down ? this.authCrank : this.auth;
+    }
     const [a, b] = kind === "crank" ? [this.crank, this.decide] : [this.decide, this.crank];
     return a.down && !b.down ? b : a;
   }
-  stats() { return [this.crank, this.decide].map((l) => ({ lane: l.name, sent: l.sent, landed: l.landed, resent: l.resent, resigned: l.resigned, fails: l.fails, bhRefresh: l.bhRefresh })); }
+  all(): Lane[] { return [this.crank, this.decide, this.auth, this.authCrank].filter((l): l is Lane => !!l); }
+  stats() { return this.all().map((l) => ({ lane: l.name, sent: l.sent, landed: l.landed, resent: l.resent, resigned: l.resigned, fails: l.fails, bhRefresh: l.bhRefresh })); }
 }

@@ -3,7 +3,10 @@
 # built for it (`--features arena,localnet`: own id 7KUt…gwv4, gated mode, the local VRF test queue), runs a command
 # against it, always tears the stack down. Takes this repo's heavy lock itself (build + stack = heavy).
 #   bash scripts/w3-local.sh '<cmd>'          e.g. 'cd tools/arena-w3 && FR_PROGRAM=arena node … run-gated.ts'
-# Local only: nothing goes to devnet (the session-keys program is cloned read-only from devnet, as P2 does).
+# Local only: nothing goes to devnet (the session-keys program is cloned read-only from devnet, as P2 does; so are
+# Metaplex Core CoRE… (the Crown / capsule assets) and MagicBlock's committor ComtrB2K…, as scripts/a4-r5.sh:
+# mb-test-validator 0.14.10 ships no committor, and a Match committed with its receipt goes through the committor's
+# buffer accounts, ProgramAccountNotFound without it; A4 §9.5 S1).
 # The program keypair: programs/target/deploy/fall_rush_arena-keypair.json (gitignored), restored from the backup
 # ~/.config/fall-rush/arena/ when missing. Never printed, never committed.
 set -euo pipefail
@@ -39,6 +42,8 @@ RUST_LOG=info mb-stack --reset \
   --account mAGicPQYBMvcYveUZA5F5UNNwyHvfYh5xkLS2Fr1mev "$PROG/tests/fixtures/local-validator-identity-account.json" \
   --upgradeable-program "$KP" "$SO" "$WALLET" \
   --url https://api.devnet.solana.com --clone-upgradeable-program KeyspM2ssCJbqUhQ4k7sveSiY4WjnYsrXkC8oDbwde5 \
+  --clone-upgradeable-program CoREENxT6tW1HoK8ypY1SxRMZTcVPm7R94rH4PZNhX7d \
+  --clone-upgradeable-program ComtrB2KEaWgXsW1dhr1xYL4Ht4Bjj3gXnnL6KMdABq \
   > "$LOGS/mb-stack.log" 2>&1 < /dev/null &
 PIDS="$!"
 for i in $(seq 1 240); do

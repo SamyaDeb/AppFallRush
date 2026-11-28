@@ -45,6 +45,10 @@ export interface BridgeConfig {
   crownBackoffMaxMs: number;
   /** review H2: alert when the treasury (it pays the Crown asset) holds less (lamports) */
   treasuryMin: number;
+  /** R5 B5: alert when an undelegation has not completed after this long */
+  undelegationAlertMs: number;
+  /** wait between owner reads while an undelegation is under way (one attempt = 240 reads) */
+  ownerPollMs: number;
   /** the W3c build (cp/e-settle): join_agent(slot, wallet, callsign) + the Match account. Off for v1.1 / v1.2-P. */
   w3c: boolean;
   /** `seed` in create is honoured (emulator / local only) */
@@ -61,7 +65,7 @@ export interface BridgeConfig {
 
 export const CONFIG_DEFAULTS: Omit<BridgeConfig, "program" | "validator" | "vrfQueue"> = {
   version: "1.2", arenaIds: [5], createHoldMs: 25_000, revealHoldMs: 1_500, lingerMs: 30, commitsPerTx: 5, revealsPerTx: 12,
-  crankGapMs: 12, pollMs: 150, stuckConfirm1000: 2, vrfTimeoutMs: 90_000, createTtlMs: 300_000, actionAttempts: 3, crownWaitMs: 2_000, crownBackoffMaxMs: 30_000, treasuryMin: 10_000_000, w3c: true, allowSeed: false,
+  crankGapMs: 12, pollMs: 150, stuckConfirm1000: 2, vrfTimeoutMs: 90_000, createTtlMs: 300_000, actionAttempts: 3, crownWaitMs: 2_000, crownBackoffMaxMs: 30_000, treasuryMin: 10_000_000, undelegationAlertMs: 300_000, ownerPollMs: 250, w3c: true, allowSeed: false,
   markets: true, betHoldMs: 0, econCommit: true, topup: true,
 };
 
@@ -105,6 +109,10 @@ export interface MatchCtx {
   abortedEmitted: boolean;
   abortTx: string | null;
   actionFails: number;
+  /** R5 B5: a finalize landed (or answered 3007): wait for the undelegation, never re-send */
+  undelegating: boolean;
+  undelegatingSince: number;
+  undelegationAlerted: boolean;
   crown: Promise<void> | null;
   seats: Map<number, { claimKey: Buffer | null; callsign: Buffer | null }>;
   /** Track F: DropQueue purchases already reported (DropBought), MarketsSettled pushed */
@@ -231,7 +239,7 @@ export class Bridge {
     const c: MatchCtx = {
       m, mb: m.toBase58(), matchId, keys, agentMask: spec.agentMask, windowMs: spec.windowMs, finalAlive: spec.finalAlive, state, createKey, seed: null,
       poller: new Poller(this.d.er, this.d.lanes.crank.clock, { arena: keys.arena, world: keys.world, match: m, drops: keys.drops, inputs: keys.inputs }, this.cfg.pollMs),
-      coalescers: new Map(), info: new Map(), inflightCommits: new Map(), crank: null, gateEmitted: -1, settle: null, ttl: null, abortReason: null, abortedEmitted: false, abortTx: null, seats: new Map(), actionFails: 0, crown: null, dropsSeen: 0, marketsSettledEmitted: false,
+      coalescers: new Map(), info: new Map(), inflightCommits: new Map(), crank: null, gateEmitted: -1, settle: null, ttl: null, abortReason: null, abortedEmitted: false, abortTx: null, seats: new Map(), actionFails: 0, crown: null, undelegating: false, undelegatingSince: 0, undelegationAlerted: false, dropsSeen: 0, marketsSettledEmitted: false,
       stats: { batch: { batches: 0, txs: 0, singles: 0, settledLocally: 0, sizes: [] }, cranks: 0, ladderDrops: 0, lowestBudget: BUDGETS[0], cuOuts: [0, 0, 0, 0], commits: {} },
     };
     c.poller.onSnap = (s) => { this.observeAbort(c, s); if (this.cfg.markets) this.crowd.observeDrops(c, s); };
@@ -246,14 +254,19 @@ export class Bridge {
     const matchId = this.d.seats.matchId(key);
     const mb = this.pdas.match(matchId).toBase58();
     let c = this.matches.get(mb);
+    // FIN-01: a create's seats (claim key / callsign per slot) are fixed by its first request (WAL, review H1); a
+    // retry that differs (a changed house claim key across a restart) is refused, never joined with mixed keys
+    const rec0 = this.d.wal.matches.get(mb);
+    const was = c ? seatList(c.seats) : (rec0?.seats as SeatRec[] | undefined);
+    if (was && !sameSeats(was, seatList(spec.seats))) throw new JobError(409, { error: { name: "SeatsMismatch", message: "the create's seats (claim_key / callsign) differ from the first request for this key" } });
     if (!c) {
-      const rec = this.d.wal.matches.get(mb);
+      const rec = rec0;
       const id = rec ? Number(rec.arenaId) : await this.lease(mb);
       const keys = await this.arenaKeysOf(id);
       c = this.newCtx(key, matchId, keys, spec, "creating");
       c.seats = spec.seats;
       // review H1: the seats (claim key, callsign) are in the WAL, so a create resumed after a crash joins with them
-      const seats = [...spec.seats].map(([slot, v]) => ({ slot, claimKey: v.claimKey ? b58(v.claimKey) : null, callsign: v.callsign ? v.callsign.toString() : null }));
+      const seats = seatList(spec.seats);
       this.d.wal.match(mb, { key, arenaId: id, matchId: matchId.toString("hex"), agentMask: spec.agentMask, windowMs: spec.windowMs, finalAlive: spec.finalAlive, seats, state: "creating" });
     }
     if (spec.seed && this.cfg.allowSeed) this.cfg.onSeed?.(spec.seed);
@@ -281,12 +294,25 @@ export class Bridge {
     return { arena: c.keys.arena.toBase58(), match: c.mb, world_account: c.keys.world.toBase58(), core_version: w?.coreVersion ?? 3, seed: c.seed ? c.seed.toString("hex") : null };
   }
 
-  /** One lifecycle transaction (WAL `life:<m>:<what>`); also used by crowd.ts. */
-  async decide(c: MatchCtx, what: string, ixs: any[], signers: Keypair[] = [this.d.authority], lane: Lane = this.d.lanes.for("decide")): Promise<string> {
+  /** One lifecycle transaction (WAL `life:<m>:<what>`); also used by crowd.ts. With no lane given it goes to
+   * `lifeLane(ixs)`: the authority lane when an instruction takes the authority as a writable signer, else the
+   * decision lane. */
+  async decide(c: MatchCtx, what: string, ixs: any[], signers: Keypair[] = [this.d.authority], lane: Lane = this.lifeLane(ixs)): Promise<string> {
     const o = await lane.exec(ixs, signers, (sig) => { this.d.wal.sig(`life:${c.mb}:${what}`, sig, what); c.stats.commits[what] = sig; });
     if (!o.ok) throw Object.assign(new Error(`${what}: ${JSON.stringify(o.err)}`), { outcome: o });
     this.d.log("tx", { m: c.mb, what, sig: o.sig });
     return o.sig;
+  }
+
+  /** R5 B1: the rollup refuses a writable account that is neither delegated nor the fee payer. Rollup instructions
+   * that take the arena authority writable (request_deal, finalize_match(_action), econ / p6: open_markets, settle,
+   * write_receipt, commit_econ) go on the authority lane (fee payer = the authority). The rest (open_lobby, set_gate,
+   * join_agent, start_sim / start_final, end_sim, abort: authority read-only) stay on the decision lane: its payer
+   * pays, and it fails over to the crank lane when down. */
+  lifeLane(ixs: { keys?: { pubkey: PublicKey; isSigner: boolean; isWritable: boolean }[] }[]): Lane {
+    const auth = this.d.authority.publicKey;
+    const writable = ixs.some((ix) => ix.keys?.some((k) => k.isSigner && k.isWritable && k.pubkey.equals(auth)));
+    return this.d.lanes.for(writable ? "auth" : "decide");
   }
 
   private async runCreate(c: MatchCtx) {
@@ -661,17 +687,38 @@ export class Bridge {
         const plain = !this.cfg.w3c || c.actionFails >= this.cfg.actionAttempts;
         // a finalize that landed before a restart is not sent again: wait for the undelegation it started
         const prior = await this.landedLife(c, ["finalize_match_action", "finalize_match"]);
-        if (prior) fin = prior;
+        // R5 B5: an undelegation that is under way (a landed finalize, or the rollup answering 3007
+        // AccountOwnedByWrongProgram: the Match is already being undelegated) is waited for, never re-sent
+        // 3007 counts only from the finalize instruction itself (its index in the transaction), and only once the base
+        // layer confirms the Match is still delegated (owner = the delegation program: the undelegation is pending)
+        const is3007 = async (e: unknown, ix: number) => finalizeAnswered3007(e, ix) && (await base())?.owner === DELEGATION_PROGRAM.toBase58();
+        if (prior) { fin = prior; c.undelegating = true; }
+        else if (c.undelegating) { /* a finalize answered 3007 earlier: keep waiting */ }
         else if (!plain) {
-          try { fin = await this.decide(c, "finalize_match_action", [cuLimit(400_000), this.pix.finalizeMatchAction(auth, c.m)]); }
+          try { fin = await this.decide(c, "finalize_match_action", [cuLimit(400_000), this.pix.finalizeMatchAction(auth, c.m)]); c.undelegating = true; }
           catch (e) {
-            c.actionFails++;
-            if (c.actionFails >= this.cfg.actionAttempts) this.alert("finalize_action_fallback", { m: c.mb, attempts: c.actionFails, err: String((e as Error).message).slice(0, 160) });
-            throw e;
+            if (!(await is3007(e, 1))) {
+              c.actionFails++;
+              if (c.actionFails >= this.cfg.actionAttempts) this.alert("finalize_action_fallback", { m: c.mb, attempts: c.actionFails, err: String((e as Error).message).slice(0, 160) });
+              throw e;
+            }
+            c.undelegating = true;
           }
-        } else fin = await this.decide(c, "finalize_match", [this.pix.finalizeMatch(auth, c.m)]);
-        for (let i = 0; i < 240 && (bm = await base())?.owner !== this.cfg.program.toBase58(); i++) await sleep(250);
-        if (bm?.owner !== this.cfg.program.toBase58()) throw new Error("finalize landed but the Match is not back on Solana yet");
+        } else {
+          try { fin = await this.decide(c, "finalize_match", [this.pix.finalizeMatch(auth, c.m)]); c.undelegating = true; }
+          catch (e) { if (await is3007(e, 0)) c.undelegating = true; else throw e; }
+        }
+        // the alert clock survives a restart (WAL), so a bridge restarted mid-undelegation alerts on time, once
+        if (!c.undelegatingSince) { c.undelegatingSince = Date.now(); this.d.wal.match(c.mb, { undelegatingSince: c.undelegatingSince }); }
+        for (let i = 0; i < 240 && (bm = await base())?.owner !== this.cfg.program.toBase58(); i++) await sleep(this.cfg.ownerPollMs);
+        if (bm?.owner !== this.cfg.program.toBase58()) {
+          if (Date.now() - c.undelegatingSince > this.cfg.undelegationAlertMs && !c.undelegationAlerted) {
+            c.undelegationAlerted = true;
+            this.d.wal.match(c.mb, { undelegationAlerted: true });
+            this.alert("undelegation_stuck", { m: c.mb, since: new Date(c.undelegatingSince).toISOString(), why: "finalize landed (or 3007) but the Match is not back on Solana: MagicBlock's commit retry / support" });
+          }
+          throw new Error("the undelegation is under way but the Match is not back on Solana yet");
+        }
       }
       if (!bm) throw new Error("the Match is not on Solana");
       fin = fin || this.walSig(c, "finalize_match_action") || this.walSig(c, "finalize_match");
@@ -902,6 +949,7 @@ export class Bridge {
       for (const x of (rec.seats as { slot: number; claimKey: string | null; callsign: string | null }[] | undefined) ?? []) c.seats.set(x.slot, { claimKey: x.claimKey ? unb58(x.claimKey) : null, callsign: x.callsign ? Buffer.from(x.callsign) : null });
       c.abortedEmitted = !!rec.abortedEmitted;
       c.dropsSeen = Number(rec.dropsSeen ?? 0); c.marketsSettledEmitted = !!rec.marketsSettledEmitted;
+      c.undelegatingSince = Number(rec.undelegatingSince ?? 0); c.undelegationAlerted = !!rec.undelegationAlerted;
       const s = await c.poller.fresh();
       const a = s.arena;
       const mine = !!a && b58(a.matchAccount) === c.mb;
@@ -931,4 +979,21 @@ export class Bridge {
     await Promise.allSettled([...this.matches.values()].flatMap((c) => [c.crank, c.settle, c.crown].filter(Boolean) as Promise<void>[]));
     await Promise.allSettled([...this.crowd.pending.values()].map((x) => x.p));
   }
+}
+
+type SeatRec = { slot: number; claimKey: string | null; callsign: string | null };
+/** The WAL form of a create's seats (slot order). */
+function seatList(m: Map<number, { claimKey: Buffer | null; callsign: Buffer | null }>): SeatRec[] {
+  return [...m].sort(([a], [b]) => a - b).map(([slot, v]) => ({ slot, claimKey: v.claimKey ? b58(v.claimKey) : null, callsign: v.callsign ? v.callsign.toString() : null }));
+}
+function sameSeats(a: SeatRec[], b: SeatRec[]): boolean {
+  const k = (x: SeatRec[]) => JSON.stringify([...x].sort((p, q) => p.slot - q.slot).map((y) => [y.slot, y.claimKey ?? null, y.callsign ?? null]));
+  return k(a) === k(b);
+}
+
+/** R5 B5: the transaction failed with Custom 3007 (AccountOwnedByWrongProgram: the Match is already undelegating) at
+ * the finalize instruction's own index `ix`, not at another instruction of the transaction. */
+export function finalizeAnswered3007(e: unknown, ix: number): boolean {
+  const ie = (e as any)?.outcome?.err?.InstructionError;
+  return Array.isArray(ie) && ie[0] === ix && ie[1]?.Custom === 3007;
 }

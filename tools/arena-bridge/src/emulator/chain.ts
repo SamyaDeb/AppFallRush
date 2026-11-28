@@ -20,6 +20,8 @@ import { gateTick, loadFixture, type Fixture } from "./fixture.ts";
 const sha = (...p: (Buffer | Uint8Array | string)[]) => { const h = createHash("sha256"); for (const x of p) h.update(x); return h.digest(); };
 const AUTO = [0, 0xff];
 const ECON_DISC = disc("econ"), P6_DISC = disc("p6");
+/** instructions only sent to the rollup (econ: every op but 11 mint_rewards, which runs on Solana) */
+const ER_ONLY = new Set(["request_deal", "finalize_match", "finalize_match_action", "econ"]);
 /** instruction name for the logs: the gated set, or `econ:<op>` / `p6:<op>` */
 function ixName(d: Uint8Array): string | undefined {
   const h = Buffer.from(d.subarray(0, 8));
@@ -43,6 +45,8 @@ export interface EmuFaults {
   actionMintFails: boolean;
   /** the Magic Action's mint lands this long after the Match is back on Solana (a slow action) */
   actionMintDelayMs: number;
+  /** the rollup's commit of a finalized Match fails: it stays undelegating, never reaches Solana */
+  undelegationFails: boolean;
   /** the next N landed transactions' statuses stay invisible for `statusLagMs` (an RPC node lagging behind) */
   lagNext: number;
   statusLagMs: number;
@@ -72,14 +76,14 @@ export interface EmuOpts {
 
 interface Acc { owner: string; data: Buffer }
 interface TxRec { slot: number; err: unknown; cu: number; logs: string[]; visibleAt: number }
-interface MatchEmu { vrfAt: number; seed: Buffer; beat: number; undelegateAt: number; actionMint?: boolean }
+interface MatchEmu { vrfAt: number; seed: Buffer; beat: number; undelegateAt: number; actionMint?: boolean; undelegating?: boolean }
 
 export class Emulator {
   readonly o: EmuOpts;
   readonly pdas = new Pdas(ARENA_PROGRAM_ID);
   readonly accounts = new Map<string, Acc>();
   readonly txs = new Map<string, TxRec>();
-  readonly faults: EmuFaults = { rate429: 0, timeouts: 0, dropSends: 0, heavy: new Map(), stall: false, actionMintFails: false, actionMintDelayMs: 0, lagNext: 0, statusLagMs: 0, failIx: new Map(), failMethods: new Map() };
+  readonly faults: EmuFaults = { rate429: 0, timeouts: 0, dropSends: 0, heavy: new Map(), stall: false, actionMintFails: false, actionMintDelayMs: 0, undelegationFails: false, lagNext: 0, statusLagMs: 0, failIx: new Map(), failMethods: new Map() };
   readonly counts = new Map<string, number>();
   /** instruction name → landed ok count */
   readonly applied = new Map<string, number>();
@@ -108,6 +112,8 @@ export class Emulator {
   private bhSlot = new Map<string, number>();
   /** signatures the network "lost": resending the same bytes never lands them */
   private lost = new Set<string>();
+  /** instruction name → every execution, failed and simulated ones included (tests: nothing re-sent) */
+  readonly ixAttempts = new Map<string, number>();
   /** byte-identical resends of a landed transaction (rejected as already processed) */
   dupes = 0;
   /** the instruction names of every landed transaction, in order (tests: what went into one transaction) */
@@ -208,6 +214,18 @@ export class Emulator {
     if (bh === undefined || this.slot() - bh > 150) throw new RpcError("Transaction simulation failed: Blockhash not found", false, -32002, { err: "BlockhashNotFound" });
     if (raw.length > 1232) throw new RpcError(`transaction too large: ${raw.length} bytes`, false, -32602);
     const signers = new Set(tx.signatures.filter((s) => s.signature).map((s) => s.publicKey.toBase58()));
+    // the rollup (MagicBlock ER) refuses a writable account that is neither delegated nor the fee payer: modelled for
+    // the rollup-only instructions that take a writable signer (R5 dry run B1: request_deal, finalize_match, econ)
+    const payer = tx.feePayer!.toBase58();
+    for (const ix of tx.instructions) {
+      const n = ixName(ix.data);
+      if (!n || !ER_ONLY.has(n.startsWith("econ:") || n.startsWith("p6:") ? (n === "econ:11" ? "" : "econ") : n)) continue;
+      for (const k of ix.keys) {
+        const key = k.pubkey.toBase58();
+        if (k.isWritable && k.isSigner && key !== payer && this.get(key)?.owner !== DELEGATION_PROGRAM.toBase58())
+          throw new RpcError("Transaction simulation failed: InvalidWritableAccount", false, -32002, { err: "InvalidWritableAccount" });
+      }
+    }
     const snapshot = new Map([...this.accounts].map(([k, v]) => [k, { owner: v.owner, data: Buffer.from(v.data) }]));
     // Track F effects outside the accounts (lamports, commit nonces, drops in the World) are part of the snapshot too
     const side = { lamports: new Map(this.lamports), econ: this.econ.snap() };
@@ -251,6 +269,7 @@ export class Emulator {
       const name = IX_BY_DISC.get(Buffer.from(ix.data.subarray(0, 8)).toString("hex"));
       if (!name) return { err: { InstructionError: [i, "InvalidInstructionData"] }, cu, logs, names };
       const keys = ix.keys.map((k) => ({ key: k.pubkey.toBase58(), w: k.isWritable, s: k.isSigner && signers.has(k.pubkey.toBase58()) }));
+      this.ixAttempts.set(name, (this.ixAttempts.get(name) ?? 0) + 1);
       const inj = this.faults.failIx.get(name);
       if (inj && inj.n > 0) { inj.n--; return { err: { InstructionError: [i, { Custom: inj.code }] }, cu, logs, names }; }
       const r = this.ix(name, keys, Buffer.from(ix.data.subarray(8)), limit - cu);
@@ -529,9 +548,10 @@ export class Emulator {
         const m = acc(2); if (!m || !k[0].s) return E(6000);
         if (m.data[MATCH.STATUS] < 5) return E(6002);
         if (m.owner !== DELEGATION_PROGRAM.toBase58()) return E(6016);
+        if (this.mx.get(k[2].key)!.undelegating) return E(3007); // already undelegating (the rollup's view: not ours any more)
         // P5 0.5 (MATCH_ECON) and W3c (a Completed GATED match): the receipt must be written first
         const re = this.econ.finalizeErr(m.data, this.o.w3c && (m.data[MATCH.EXT + 2] & XFLAG.GATED) !== 0); if (re) return E(re);
-        this.mx.get(k[2].key)!.undelegateAt = Date.now() + this.o.undelegateMs;
+        this.undelegate(k[2].key);
         return ok(60_000);
       }
       case "finalize_match_action": {
@@ -539,15 +559,26 @@ export class Emulator {
         if (m.data[MATCH.STATUS] < 5) return E(6002);
         if (m.owner !== DELEGATION_PROGRAM.toBase58()) return E(6016);
         if (k[3]?.key !== this.pdas.escrowAuth().toBase58()) return E(6000);
+        if (this.mx.get(k[2].key)!.undelegating) return E(3007);
         const re = this.econ.finalizeErr(m.data, this.o.w3c && (m.data[MATCH.EXT + 2] & XFLAG.GATED) !== 0); if (re) return E(re);
         // the Magic Action mints item 13 (the vault Crown) as it undelegates; `actionMintFails` = it did not (retry path)
         const me = this.mx.get(k[2].key)!;
-        me.undelegateAt = Date.now() + this.o.undelegateMs;
+        this.undelegate(k[2].key);
         me.actionMint = !this.faults.actionMintFails;
         return ok(140_000);
       }
       case "tick": return ok(10_000);
     }
+  }
+
+  /** tests: the Match is being undelegated by someone else's finalize (the next finalize answers 3007) */
+  markUndelegating(mk: string) { this.mx.get(mk)!.undelegating = true; }
+  /** finalize: the Match is undelegating from now on; it reaches Solana after undelegateMs unless the commit fails
+   * (`undelegationFails`, the R5 dry runs' missing committor) */
+  private undelegate(mk: string) {
+    const me = this.mx.get(mk)!;
+    me.undelegating = true;
+    if (!this.faults.undelegationFails) me.undelegateAt = Date.now() + this.o.undelegateMs;
   }
 
   /** A forced VRF seed (the gateway's `seed`, local / mock only). */
