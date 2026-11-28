@@ -54,7 +54,7 @@ echo "set-up done $(date +%T)"
   ARENA_BRIDGE_PORT=$BRP ARENA_GATEWAY_URL=http://127.0.0.1:$GWP ARENA_NET=local \
   exec node --no-warnings "$R5/tools/arena-bridge/r5/bridge-shim.ts" > "$RUN/bridge.log" 2>&1 ) &
 PIDS="$PIDS $!"
-( set -a; . "$CFG/gateway.env"; set +a; cd "$R5" && ARENA_CHAIN=bridge ARENA_BRIDGE_URL=http://127.0.0.1:$BRP ARENA_ER_RPC_URL=http://127.0.0.1:7799 \
+( set -a; . "$CFG/gateway.env"; set +a; cd "$R5" && ARENA_CHAIN=bridge ARENA_LOCAL_STACK=1 ARENA_BRIDGE_URL=http://127.0.0.1:$BRP ARENA_ER_RPC_URL=http://127.0.0.1:7799 \
   ARENA_MAPS_DIR="$R5/maps" ARENA_STATE_DIR="$STATE/gw-state" ARENA_BIND=127.0.0.1:$GWP ARENA_PUBLIC_URL=http://127.0.0.1:$GWP ARENA_PACE=1 \
   ARENA_SEAT_FILL=house exec "$GWB" > "$RUN/gateway.log" 2>&1 ) &
 PIDS="$PIDS $!"

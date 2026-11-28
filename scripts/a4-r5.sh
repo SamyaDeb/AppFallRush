@@ -138,7 +138,7 @@ R5_STATE="$STATE" R5_PAYERS="$PAYERS" node --no-warnings "$ROOT/tools/arena-brid
 echo "set-up done: $(node -e "const o=require(process.argv[1]);console.log(Object.keys(o.arenas).join(\",\"), o.ms+\" ms\")" "$RUN/setup.json")"
 R5_RUN_DIR="$RUN" R5_STATE="$STATE" R5_RUN_STATE="$RUN_STATE" R5_ENV_DIR="$CFG" R5_GATEWAY_BIN="$GWB" R5_MATCHES="$MATCHES" R5_PARALLEL="$PARALLEL" R5_KILL="$KILL" \
   R5_ROUNDS="$ROUNDS" R5_SEED="$SEED" R5_ECON="$ECON" R5_PACE="$PACE" R5_CLAIM="$CLAIM" \
-  R5_HOUSE_CLAIM_PUBKEY_FILE="$SCR/house-claim.pub" R5_HOUSE_CLAIM_PUBKEY="$CLAIM_PK" R5_HOUSE_CLAIM_KEYPAIR="$SCR/house-claim-keypair.json" node --no-warnings "$ROOT/tools/arena-bridge/r5/driver.ts"
+  ARENA_LOCAL_STACK=1 R5_HOUSE_CLAIM_PUBKEY_FILE="$SCR/house-claim.pub" R5_HOUSE_CLAIM_PUBKEY="$CLAIM_PK" R5_HOUSE_CLAIM_KEYPAIR="$SCR/house-claim-keypair.json" node --no-warnings "$ROOT/tools/arena-bridge/r5/driver.ts"
 RC=$?
 # ---- secrets scan: no secret value may appear in anything written to the run dir
 node -e "

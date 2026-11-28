@@ -121,7 +121,7 @@ const bridge = new Proc("bridge", process.execPath, ["--no-warnings", join(ROOT,
   ARENA_BRIDGE_DATA: RUN_STATE.bridgeData, ARENA_BRIDGE_PORT: String(BR_PORT), ARENA_GATEWAY_URL: GW, ARENA_NET: "local",
 });
 const gateway = new Proc("gateway", GW_BIN, [], {
-  ...gwSecrets, ARENA_CHAIN: "bridge", ARENA_BRIDGE_URL: proxy ? `http://127.0.0.1:${PROXY_PORT}` : BR, ARENA_ER_RPC_URL: "http://127.0.0.1:7799", ARENA_MAPS_DIR: join(ROOT, "maps"),
+  ...gwSecrets, ARENA_CHAIN: "bridge", ARENA_LOCAL_STACK: "1", ARENA_BRIDGE_URL: proxy ? `http://127.0.0.1:${PROXY_PORT}` : BR, ARENA_ER_RPC_URL: "http://127.0.0.1:7799", ARENA_MAPS_DIR: join(ROOT, "maps"),
   ARENA_STATE_DIR: RUN_STATE.gatewayState, ARENA_BIND: `127.0.0.1:${GW_PORT}`, ARENA_PUBLIC_URL: GW, ARENA_PACE: PACE, ARENA_SEAT_FILL: "house",
   ...(CLAIM_PUB_FILE ? { ARENA_HOUSE_CLAIM_PUBKEY_FILE: CLAIM_PUB_FILE, ARENA_HOUSE_CLAIM_PIN: CLAIM_PUB } : {}),
 });

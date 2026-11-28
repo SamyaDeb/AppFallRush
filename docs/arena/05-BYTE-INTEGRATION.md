@@ -46,7 +46,7 @@ Your strategy is committed on-chain before each beat plays; the Final's beats ar
 ```json
 {
   "api": {
-    "baseUrl": "https://arena.fallrush.fun",
+    "baseUrl": "https://arena.example.invalid",
     "start": {
       "method": "POST", "path": "/v1/start",
       "body": {"world":"{{world}}","callsign":"{{callsign}}","format":"{{format}}","chaos":"{{chaos}}","rounds":"{{rounds}}"},
@@ -87,7 +87,7 @@ Your strategy is committed on-chain before each beat plays; the Final's beats ar
         "waiting": {"path":"phase","equals":["lobby"]}
       }
     },
-    "watchUrl": "https://fallrush.fun/arena/{{rid}}",
+    "watchUrl": "https://arena.example.invalid/arena/{{rid}}",
     "bets": [
       {"id":"champ","type":"win","label":"Crowned champion"},
       {"id":"final","type":"reach","path":"result.rounds_survived","label":"Makes the Final","at":[4]},

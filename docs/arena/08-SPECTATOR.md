@@ -23,7 +23,7 @@
   - `LidGridView`, `HazardViewDriver`, `ReactiveViews`, `ChaosDropFx`, `ClawPresenter`, `ChampionPodium`, `Nameplates`, `FollowCamera` / `CameraRig`.
 - **Excluded:** menus, lobby UI, wallet/session code, `OnChain/Wallet`, the Solana bridge file, input sampling, practice / Feel Lab, `DevMenu`.
 - **Size target:** ≤ 15 MB Brotli. Today's full build is about 22–24 MB. Strip unused scenes and audio, use texture compression, and turn off engine code stripping for nothing.
-- **Hosting:** `fallrush.fun/arena/{rid}` with an SPA rewrite to `/arena/index.html`. Assets are cache-busted by `?v=<build>` (P7 pattern).
+- **Hosting:** our subdomain (M-7; placeholder `https://arena.example.invalid`) `/arena/{rid}`, never fallrush.fun, with an SPA rewrite to `/arena/index.html`. Assets are cache-busted by `?v=<build>` (P7 pattern).
 - **Quality preset "Broadcast":**
   - render 1280×720;
   - soft look, light post-processing;
@@ -32,7 +32,7 @@
 
 ## 3. Data path (the game never simulates in the browser)
 - **`ArenaBridge.jslib` + `arena-bridge.js`** (plain JS, outside Unity's loop):
-  - opens `wss://arena.fallrush.fun/v1/watch/{rid}` (doc 04 §7);
+  - opens `wss://arena.example.invalid/v1/watch/{rid}` (our M-7 host) (doc 04 §7);
   - handles reconnect with backoff and resumes from the last beat;
   - buffers frames in a ring;
   - delivers to Unity through `SendMessage("ArenaSpectate","OnFrames", json)` or a shared `Int32Array` heap view, 10 Hz batches.
@@ -51,7 +51,7 @@
   3. otherwise an orbit shot of the leader.
   - Show thought bubbles (`beat.thoughts`) and a **"🔒 strategies sealed · BYTE is thinking… 4.2 s"** chip with a ring.
 - **Plan reveal** (Final start): a full-screen card for 3 s, "SEALED PLANS REVEALED ✓ MagicBlock Private ER", then the three plans.
-- **End:** champion podium (`ChampionPodium`), Crown drop, then an end card with the receipt tx, the vault mint tx and a "Replay: fallrush.fun/replay/…" QR.
+- **End:** champion podium (`ChampionPodium`), Crown drop, then an end card with the receipt tx, the vault mint tx and a "Replay: <our host>/replay/…" QR.
 
 ## 5. Director camera
 - Reuse the P7 spectator camera logic (skips fallen players; angle rules, not on Goo Tower; ≥ 32° look-down).
@@ -96,7 +96,7 @@ location /arena/ {
 
 - If Cloudflare Pages / Workers serve the app (as web #18 does today), set the same header in a `_headers` file:
   `/arena/*  Content-Security-Policy: frame-ancestors https://app.bytearena.fun`
-- **Verify:** `curl -sS -D- -o /dev/null https://fallrush.fun/arena/test` shows `200`, `content-type: text/html`, and the CSP header. Byte's `/games` preview also passes.
+- **Verify:** `curl -sS -D- -o /dev/null https://arena.example.invalid/arena/test` (our M-7 host) shows `200`, `content-type: text/html`, and the CSP header. Byte's `/games` preview also passes.
 
 ## 9. Day-1 feasibility tests
 | # | Test | Pass |

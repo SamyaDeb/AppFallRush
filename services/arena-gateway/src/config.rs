@@ -43,6 +43,9 @@ pub struct Config {
     /// and claimable by the operator (CP-02 model A, disclosed: "house champion, operator-claimed"). `None`: house
     /// seats join without one and a house champion's receipt is NO_CROWN.
     pub house_claim: Option<[u8; 32]>,
+    /// H0b: `ARENA_LOCAL_STACK=1` marks a local chain stack (R5, W5 realchain): with a loopback public URL, a bridge
+    /// gateway may keep the placeholder watchUrl. Never set on devnet / prod.
+    pub local_stack: bool,
 }
 
 /// The Byte contract's switches (doc 05; one per [ASK BYTE] answer that is still unknown, proof §6). Each likely
@@ -83,45 +86,61 @@ pub const PLACEHOLDER_HOST: &str = "https://arena.example.invalid";
 /// The live game's domain: no gateway URL may name it or a subdomain of it (hard rule 1).
 pub const LIVE_DOMAIN: &str = "fallrush.fun";
 
-fn host_of(url: &str) -> &str {
-    let rest = url.split_once("://").map_or(url, |(_, r)| r);
-    let auth = rest.split(['/', '?', '#']).next().unwrap_or("");
-    let auth = auth.rsplit_once('@').map_or(auth, |(_, h)| h);
-    if let Some(v6) = auth.strip_prefix('[') {
-        return v6.split(']').next().unwrap_or("");
+/// H0b: the host of a URL we accept, or why not. Strict on purpose (no `url` crate offline): the scheme must be
+/// http / https / ws / wss; no `\`, whitespace, control or non-ASCII character anywhere (parsers disagree on those:
+/// `https://fallrush.fun\@ours.example`, fullwidth dots); no `%` in the authority; the host must not be empty.
+pub fn host_of(url: &str) -> Result<String, &'static str> {
+    if url.chars().any(|ch| ch == '\\' || ch.is_whitespace() || ch.is_control() || !ch.is_ascii()) {
+        return Err("must be plain ASCII with no backslash or whitespace");
     }
-    auth.split(':').next().unwrap_or("")
+    let lower = url.to_ascii_lowercase();
+    let rest = ["https://", "http://", "wss://", "ws://"].iter().find_map(|p| lower.strip_prefix(p)).ok_or("must start with http://, https://, ws:// or wss://")?;
+    let auth = rest.split(['/', '?', '#']).next().unwrap_or("");
+    if auth.contains('%') {
+        return Err("must not percent-encode the host");
+    }
+    let auth = auth.rsplit_once('@').map_or(auth, |(_, h)| h);
+    let host = if let Some(v6) = auth.strip_prefix('[') { v6.split(']').next().unwrap_or("") } else { auth.split(':').next().unwrap_or("") };
+    let host = host.trim_end_matches('.');
+    if host.is_empty() {
+        return Err("must name a host");
+    }
+    Ok(host.to_string())
 }
 
-fn names_live(url: &str) -> bool {
-    let h = host_of(url).trim_end_matches('.').to_ascii_lowercase();
-    h == LIVE_DOMAIN || h.ends_with(&format!(".{LIVE_DOMAIN}"))
+fn names_live(host: &str) -> bool {
+    host == LIVE_DOMAIN || host.ends_with(&format!(".{LIVE_DOMAIN}"))
 }
 
-fn is_placeholder(url: &str) -> bool {
-    let h = host_of(url).trim_end_matches('.').to_ascii_lowercase();
-    h == "invalid" || h.ends_with(".invalid")
+fn is_placeholder(host: &str) -> bool {
+    host == "invalid" || host.ends_with(".invalid")
 }
 
-fn is_loopback(url: &str) -> bool {
-    matches!(host_of(url).to_ascii_lowercase().as_str(), "127.0.0.1" | "localhost" | "::1")
+fn is_loopback(host: &str) -> bool {
+    matches!(host, "127.0.0.1" | "localhost" | "::1")
 }
 
-/// H0: the host rules, checked after the environment is read. No URL may name fallrush.fun (any chain). On
-/// `ARENA_CHAIN=bridge` (devnet / prod) the Byte `watchUrl` must be our real spectator host, not the placeholder:
-/// set `ARENA_BYTE_WATCH_URL`. A bridge gateway whose `public_url` is loopback is a local chain stack (R5, W5 local),
-/// where the placeholder is allowed: nothing there is published.
+/// H0: the host rules, checked after the environment is read. Every configured URL must parse (`host_of`) and none may
+/// name fallrush.fun (any chain). On `ARENA_CHAIN=bridge` (devnet / prod) the public URL and the Byte `watchUrl` must
+/// be our real hosts, not the placeholder (set `ARENA_PUBLIC_URL`, `ARENA_BYTE_WATCH_URL`). Only an explicit local
+/// chain stack (`ARENA_LOCAL_STACK=1`, set by the R5 driver and the W5 realchain batch) on a loopback public URL may
+/// keep the placeholder watchUrl: nothing there is published.
 pub fn check_hosts(c: &Config) -> Result<(), String> {
     let urls = [("ARENA_PUBLIC_URL", Some(c.public_url.as_str())), ("ARENA_BYTE_WATCH_URL", Some(c.byte.watch_url.as_str())), ("ARENA_BRIDGE_URL", c.bridge_url.as_deref()), ("ARENA_ER_RPC_URL", c.er_rpc_url.as_deref())];
+    let mut hosts = Vec::new();
     for (k, v) in urls {
-        if v.is_some_and(names_live) {
+        let Some(v) = v else { continue };
+        let h = host_of(v).map_err(|why| format!("{k} {why}"))?;
+        if names_live(&h) {
             return Err(format!("{k} must not name {LIVE_DOMAIN} (the live Fall Rush game)"));
         }
+        hosts.push(h);
     }
-    if c.chain == "bridge" && is_placeholder(&c.public_url) {
+    let (public, watch) = (&hosts[0], &hosts[1]);
+    if c.chain == "bridge" && is_placeholder(public) {
         return Err("ARENA_CHAIN=bridge needs ARENA_PUBLIC_URL (our gateway host; not the placeholder)".into());
     }
-    if c.chain == "bridge" && is_placeholder(&c.byte.watch_url) && !is_loopback(&c.public_url) {
+    if c.chain == "bridge" && is_placeholder(watch) && !(c.local_stack && is_loopback(public)) {
         return Err("ARENA_CHAIN=bridge needs ARENA_BYTE_WATCH_URL (our spectator host; the default is a placeholder)".into());
     }
     Ok(())
@@ -152,6 +171,7 @@ impl Default for Config {
             world_poll: Duration::from_millis(150),
             byte: ByteCfg::default(),
             house_claim: None,
+            local_stack: false,
         }
     }
 }
@@ -303,6 +323,7 @@ impl Config {
             (None, Some(_)) => return Err("ARENA_HOUSE_CLAIM_PIN is set but ARENA_HOUSE_CLAIM_PUBKEY_FILE is not".into()),
             (None, None) => {}
         }
+        c.local_stack = env("ARENA_LOCAL_STACK").is_some_and(|v| v == "1");
         check_hosts(&c)?;
         Ok(c)
     }

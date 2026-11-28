@@ -65,8 +65,9 @@ mid-match (it closes spectator sockets; worlds resume from the state dir).
 
 Hosts (H0): the defaults and examples use the placeholder `https://arena.example.invalid` (never resolves). A deploy sets
 our hosts (M-7): `ARENA_PUBLIC_URL` and `ARENA_BYTE_WATCH_URL` (`https://<spectator host>/arena/{{rid}}`). On
-`ARENA_CHAIN=bridge` the gateway refuses to start on the placeholder watchUrl (unless `ARENA_PUBLIC_URL` is loopback: a
-local chain stack), and on any chain it refuses a URL naming the live game's domain (`config::check_hosts`).
+`ARENA_CHAIN=bridge` the gateway refuses to start on the placeholder watchUrl (unless `ARENA_LOCAL_STACK=1` and
+`ARENA_PUBLIC_URL` is loopback: the R5 / W5 local chain stacks set it; never on devnet / prod). On any chain it refuses a
+URL that is not plain-ASCII http(s) / ws(s) with a host, or that names the live game's domain (`config::check_hosts`).
 
 Configuration comes from the environment; `.env.example` lists the names only. Real values go in an env file
 **outside the repo** (`chmod 600`) or a secret manager. Never commit, log or return a secret.

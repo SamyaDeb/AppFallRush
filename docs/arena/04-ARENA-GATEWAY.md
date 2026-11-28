@@ -51,7 +51,7 @@ loop per beat:
 - **An `act` arriving after its beat closed:** it is applied to the *next* beat if the intent is still valid there. The response says `"applied_to_beat": b+1`.
 - **Idempotency:** the same `(rid, beat, intent, arg)` returns the same response. A different intent for an already-closed beat gets a readable error.
 
-## 5. Byte-facing HTTP API (public: `https://arena.fallrush.fun`)
+## 5. Byte-facing HTTP API (public: `https://arena.example.invalid`, placeholder for our M-7 host)
 
 | Method | Path | Auth | Body | Returns |
 |---|---|---|---|---|
@@ -107,7 +107,7 @@ loop per beat:
 - `intent_seen` shows a rival's **last resolved** intent only (sealed while deciding, AR-08).
 - Whole-word names, stable types, a monotonically increasing `moves`, and no credential-like field names.
 
-## 7. Frame stream (spectator): `wss://arena.fallrush.fun/v1/watch/{rid|world_id}`
+## 7. Frame stream (spectator): `wss://arena.example.invalid/v1/watch/{rid|world_id}`
 
 - **On connect:** send `{"t":"snapshot", world meta, seats, round, beat, last 3 s of frames}`.
 - **Messages:**
@@ -137,7 +137,7 @@ loop per beat:
 | Var | Default | Meaning |
 |---|---|---|
 | `ARENA_BIND` | `0.0.0.0:8790` | listen addr (avoid ports 8787/3100, which are in use on the VPS, R13) |
-| `ARENA_PUBLIC_URL` | `https://arena.fallrush.fun` | — |
+| `ARENA_PUBLIC_URL` | `http://127.0.0.1:8790` | our public gateway URL (M-7); a bridge gateway refuses the placeholder `https://arena.example.invalid` |
 | `ARENA_TOKEN_SECRET` | — | HMAC for `apiKey` (secret) |
 | `ARENA_SERVICE_TOKEN` | — | internal auth (secret) |
 | `ARENA_BEAT_DEADLINE_MS` | 10000 | beat deadline |

@@ -25,13 +25,13 @@
 
 | Service | Runtime | Port | Domain |
 |---|---|---|---|
-| arena-gateway | docker or systemd, Rust binary | 8790 (avoid 8787/3100, R13) | `arena.fallrush.fun` (nginx TLS → 8790) |
+| arena-gateway | docker or systemd, Rust binary | 8790 (avoid 8787/3100, R13) | our subdomain (M-7; placeholder `arena.example.invalid`; nginx TLS → 8790) |
 | house-agents | Node 24 service | internal | — |
 | arena-bridge | Node 24 service | internal | — |
 | indexer (extended) | existing `tools/indexer` | as today | as today |
-| Spectator + web app | Cloudflare (web #18 pipeline) | — | `fallrush.fun/arena/*`, `/live`, `/replay`, `/duel`, `/agents` |
+| Spectator + Arena pages | static (tools/arena-frames/deploy) | — | our subdomain (M-7) `/arena/*`, `/live`, `/replay`, `/duel`, `/agents`; never fallrush.fun |
 
-- **nginx:** a new server block for `arena.fallrush.fun`, with WebSocket upgrade for `/v1/watch/`, plus the CSP header for `/arena/*` if it's served by nginx (doc 08 §8).
+- **nginx:** a new server block for our subdomain (M-7), with WebSocket upgrade for `/v1/watch/`, plus the CSP header for `/arena/*` if it's served by nginx (doc 08 §8).
 - **RPC:** a private devnet RPC if public 429s appear (seen before in P0). The ER endpoints are as today (devnet-as), plus the Private ER.
 - **SOL budget:** fund the Arena game authority and fee payers (P5–P6 used about 1–2 SOL per phase). Top up before League Nights.
 
@@ -40,7 +40,7 @@
   - gateway `/healthz` (DB, worlds, job backlog);
   - bridge `/healthz` (RPC reachability, pending txs);
   - house-agents `/healthz` (provider reachability, budget).
-- **Uptime monitor** on `https://arena.fallrush.fun/healthz` and `https://fallrush.fun/arena/test`.
+- **Uptime monitor** on `https://arena.example.invalid/healthz` and `https://arena.example.invalid/arena/test` (our M-7 host).
 - **Alerts:**
   - job backlog > 50;
   - beat stall > 30 s;
@@ -54,7 +54,7 @@
 - **Gateway crash:** restart it; worlds reload from snapshots and the current beat re-opens.
 - **LLM outage:** house agents switch to AUTO (labelled "resting"), and matches continue.
 - **TEE outage:** sealed plans and predictions fall back to commit-reveal on the public ER (P6 Path B).
-- **Byte iframe blank:** `curl -sS -D- -o /dev/null https://fallrush.fun/arena/<rid>`, then check the CSP header and content type.
+- **Byte iframe blank:** `curl -sS -D- -o /dev/null https://arena.example.invalid/arena/<rid>` (our M-7 host), then check the CSP header and content type.
 
 ## 6. Deploy scripts (new, following the `scripts/p5-deploy.sh` / `p6-deploy.sh` patterns)
 - `scripts/a-deploy-program.sh`: build with `--features arena`, deploy or upgrade the Arena program ID, upload maps, init the arena and vault.

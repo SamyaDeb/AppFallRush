@@ -4,6 +4,7 @@
 # in a tracked or untracked (not ignored) file outside docs/ and outside the allowlist below. Each allowlisted file is
 # either (a) a deny-list / guard that REFUSES fallrush.fun (or its test), or (b) about the live game itself.
 # A new Arena default / example must use a placeholder (https://arena.example.invalid) or a configured value instead.
+# docs/arena/*.md (not prompts/, proof, archive) is scanned line by line: each hit must contain a pinned phrase below.
 # Also runs the shell guard in tools/mobile-relay/local-arena.sh against a temp file (it has no other test).
 #   bash scripts/check-hosts.sh          (run by scripts/light-suites.sh hosts)
 set -uo pipefail
@@ -65,6 +66,32 @@ for f in $hits; do
   fi
 done
 
+# docs/arena/*.md: a line naming fallrush.fun must be about the live game or a "never" rule (file|pinned phrase)
+DOC_ALLOW=(
+  "docs/arena/00-INDEX.md|built for MagicBlock Solana Blitz V10 (fallrush.fun)"
+  "docs/arena/00-INDEX.md|The Blitz deployment (fallrush.fun,"
+  "docs/arena/02-ARCHITECTURE.md|never fallrush.fun"
+  "docs/arena/02-ARCHITECTURE.md|the live game's web app on fallrush.fun is untouched"
+  "docs/arena/02-ARCHITECTURE.md|The Blitz stack (gs1–gs3, keeper, \`fallrush.fun/play\`) keeps running, untouched."
+  "docs/arena/08-SPECTATOR.md|never fallrush.fun"
+  "docs/arena/12-SECURITY-OPS-DEPLOY.md|never fallrush.fun"
+  "docs/arena/18-PHASE-PLAN.md|The MagicBlock game stays untouched.** \`~/Downloads/FallRush\` (fallrush.fun"
+  "docs/arena/18-PHASE-PLAN.md|live at fallrush.fun."
+  "docs/arena/19-REMAINING-PLAN.md|subdomain (never fallrush.fun)"
+  "docs/arena/MANUAL-TASKS.md|Choose a subdomain that is **not** fallrush.fun"
+  "docs/arena/STATUS.md|H0: fallrush.fun"
+)
+docn=0
+while IFS= read -r hit; do
+  [ -n "$hit" ] || continue
+  f="${hit%%:*}"; rest="${hit#*:}"; line="${rest#*:}"; ok=0
+  for e in "${DOC_ALLOW[@]}"; do
+    [ "${e%%|*}" = "$f" ] && [[ "$line" == *"${e#*|}"* ]] && { ok=1; break; }
+  done
+  docn=$((docn + 1))
+  [ $ok = 1 ] || { echo "check-hosts: ${hit:0:200}"; echo "    a doc line presents fallrush.fun as ours: use our subdomain (M-7) / arena.example.invalid"; fail=1; }
+done < <(git grep -n -i --untracked -e 'fallrush\.fun' -- 'docs/arena/*.md' ':!docs/arena/*/*' 2>/dev/null)
+
 # the local-arena.sh guard refuses a file naming fallrush.fun (any case) and passes a clean one
 T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 printf '{"rpc":"https://ER.FallRush.Fun"}\n' >"$T/bad.json"; printf '{"rpc":"http://127.0.0.1:8899"}\n' >"$T/ok.json"
@@ -73,4 +100,4 @@ if ! (eval "$G"; guard "$T/ok.json") >/dev/null 2>&1; then echo "check-hosts: lo
 if (eval "$G"; guard "$T/bad.json") >/dev/null 2>&1; then echo "check-hosts: local-arena.sh guard let a fallrush.fun config through"; fail=1; fi
 
 n=$(printf '%s\n' "$hits" | grep -c .)
-[ $fail = 0 ] && echo "check-hosts: OK ($n allowlisted files name fallrush.fun; local-arena guard 2/2)" || exit 1
+[ $fail = 0 ] && echo "check-hosts: OK ($n allowlisted files name fallrush.fun; $docn docs/arena lines pinned; local-arena guard 2/2)" || exit 1

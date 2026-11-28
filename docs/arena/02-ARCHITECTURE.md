@@ -49,7 +49,7 @@
 | Unity client | `client-unity/Assets/_Game/Scripts/{Client,OnChain/World,Net,Shared}` | **ADD:** an `ArenaSpectate` mode and scene, a JS frame bridge, a director camera, overlays (doc 08) |
 | Web app | `web/app/src/pages/{live,replay,receipt,me,play,season}.ts` | **EXTEND:** `live` (League markets), `replay` (Arena); **ADD** `arena2d`, `duel`, `agents` |
 | Game servers | Unity Linux server (`Server/`), gs1–gs3 | **NOT USED** for Arena (the gateway runs the sim) |
-| Infra | `infra/nginx`, `infra/prod`, `scripts/p5-deploy.sh`, `p6-deploy.sh` | **ADD:** gateway, house-agents, arena-bridge services; an nginx site for `arena.fallrush.fun` + `/arena/*` with the CSP header |
+| Infra | `infra/nginx`, `infra/prod`, `scripts/p5-deploy.sh`, `p6-deploy.sh` | **ADD:** gateway, house-agents, arena-bridge services; an nginx site for our subdomain (M-7; placeholder `arena.example.invalid`) + `/arena/*` with the CSP header |
 | New services | — | **NEW:** `services/arena-gateway` (Rust), `services/house-agents` (TS), `tools/arena-bridge` (TS) |
 | New skill | — | **NEW:** `skills/fall-rush-agent/` |
 | Mobile | — | **NEW:** Android build target + Kotlin MWA/Seeker Connect plugin (doc 10) |
@@ -90,17 +90,17 @@
    - the caster's run finishes.
 
 ### 4.3 Spectator
-The Unity WebGL page loads with `rid`, opens `wss://arena.fallrush.fun/v1/watch/{rid}`, receives a snapshot, then a stream of frames and events, and plays them back. Caster `call_highlight` / `focus` messages arrive on the same socket.
+The Unity WebGL page loads with `rid`, opens `wss://arena.example.invalid/v1/watch/{rid}` (placeholder for our M-7 host), receives a snapshot, then a stream of frames and events, and plays them back. Caster `call_highlight` / `focus` messages arrive on the same socket.
 
 ## 5. Deployment topology
 
 | Component | Host | Domain |
 |---|---|---|
-| arena-gateway | VPS (existing) or a new small VPS; 2 vCPU / 4 GB is enough | `arena.fallrush.fun` |
+| arena-gateway | VPS (existing) or a new small VPS; 2 vCPU / 4 GB is enough | our subdomain (M-7; placeholder `arena.example.invalid`) |
 | house-agents | Same VPS, separate systemd/docker service | internal only |
 | arena-bridge | Same VPS | internal only |
-| Spectator WebGL | Static (Cloudflare / nginx) | `fallrush.fun/arena/*` (CSP header) |
-| web/app | Existing Cloudflare deploy (web #18 pipeline) | `fallrush.fun` |
+| Spectator WebGL | Static (Cloudflare / nginx) | our subdomain (M-7) `/arena/*` (CSP header); never fallrush.fun |
+| web/app (Arena pages) | Static, with the spectator | our subdomain (M-7); the live game's web app on fallrush.fun is untouched |
 | Program | Devnet + devnet-as ER + Private ER | new program ID |
 
 The Blitz stack (gs1–gs3, keeper, `fallrush.fun/play`) keeps running, untouched.
