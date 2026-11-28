@@ -1,0 +1,31 @@
+{
+ "commit": "60570ab5cbee9018eacf8665197dde0c2f14bd4a",
+ "dryRun": false,
+ "so": {
+  "path": "/Users/samya/Downloads/fall-rush-arena/programs/target/r5-localnet/fall_rush.so",
+  "sha256": "fca9008f2b8c2fa6bf732f38d023269e84be4c1d2dbb9913d409556ce21f8d66",
+  "bytes": 1405008
+ },
+ "gateway": {
+  "bin": "services/arena-gateway/target/release/arena-gateway",
+  "sha256": "b6dd41300bd67dca3700def4045ecd104bbd0032c7a9ca7814cfbd7c2985828a"
+ },
+ "args": {
+  "matches": 1,
+  "parallel": 1,
+  "kill": "mid-beat",
+  "rounds": "full",
+  "seed": 1,
+  "econ": "bridge",
+  "pace": "1",
+  "claim": false
+ },
+ "houseClaimPubkey": "GhQojZoUBaN91X19TTkgbzFwkiHJG9KBN3PYiKhEckoc",
+ "started": "2026-11-28T05:56:48.758Z",
+ "host": {
+  "node": "v24.21.0"
+ },
+ "ended": "2026-11-28T06:13:06.363Z",
+ "driverExit": 0,
+ "stackLogSha256": "ae58ee6f663dcee0b558c603e3eaf3f81b99e37b08b8ab52e058e36f537d5e6b"
+}
