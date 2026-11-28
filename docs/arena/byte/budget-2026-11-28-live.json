@@ -1,0 +1,1498 @@
+{
+ "started": "2026-11-28T12:48:34.121Z",
+ "base": "https://app.fallrush.fun",
+ "agent": "skills/fall-rush-agent/templates/cautious.mjs",
+ "rounds": "full",
+ "minutes": 26.9,
+ "calls": 180,
+ "by_call": {
+  "POST /v1/start": 1,
+  "GET /v1/state": 15,
+  "POST /v1/act": 164
+ },
+ "decisions": 58,
+ "refusals": 0,
+ "timeouts": 0,
+ "retries": 1,
+ "latency_ms": {
+  "p50": 10164,
+  "p95": 10532,
+  "max": 10829
+ },
+ "latency_ms_excluding_watch_longpoll": {
+  "p95": 8648,
+  "max": 9873
+ },
+ "response_bytes": {
+  "p50": 3467,
+  "p95": 3593,
+  "max": 3989
+ },
+ "non_200": 0,
+ "result": {
+  "champion": false,
+  "crown_vault": null,
+  "place": null,
+  "rounds_survived": 0
+ },
+ "ids": {
+  "world": "w-7dfd284c0972e5b2",
+  "rid": "r-8f801b1d6a91fd94-s0"
+ },
+ "watch_probe": {
+  "rid": "refused",
+  "world": "open"
+ },
+ "limits": {
+  "calls": 400,
+  "call_s": 12,
+  "response_bytes": 65536
+ },
+ "within": {
+  "calls": true,
+  "latency": true,
+  "bytes": true
+ },
+ "samples": [
+  {
+   "method": "POST",
+   "path": "/v1/start",
+   "ms": 3595,
+   "bytes": 915,
+   "status": 200,
+   "phase": "lobby"
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "ms": 166,
+   "bytes": 711,
+   "status": 200,
+   "phase": "lobby"
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "ms": 244,
+   "bytes": 711,
+   "status": 200,
+   "phase": "lobby"
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "ms": 467,
+   "bytes": 711,
+   "status": 200,
+   "phase": "lobby"
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "ms": 266,
+   "bytes": 710,
+   "status": 200,
+   "phase": "lobby"
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "ms": 242,
+   "bytes": 710,
+   "status": 200,
+   "phase": "lobby"
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "ms": 204,
+   "bytes": 710,
+   "status": 200,
+   "phase": "lobby"
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "ms": 266,
+   "bytes": 710,
+   "status": 200,
+   "phase": "lobby"
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "ms": 203,
+   "bytes": 710,
+   "status": 200,
+   "phase": "lobby"
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "ms": 165,
+   "bytes": 710,
+   "status": 200,
+   "phase": "lobby"
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "ms": 1274,
+   "bytes": 710,
+   "status": 200,
+   "phase": "lobby"
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "ms": 242,
+   "bytes": 3032,
+   "status": 200,
+   "phase": "resolving"
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "ms": 194,
+   "bytes": 3032,
+   "status": 200,
+   "phase": "resolving"
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "ms": 3428,
+   "bytes": 3032,
+   "status": 200,
+   "phase": "resolving"
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "ms": 3451,
+   "bytes": 3340,
+   "status": 200,
+   "phase": "decide"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 3098,
+   "bytes": 3384,
+   "status": 200,
+   "phase": "decide"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 9873,
+   "bytes": 3323,
+   "status": 200,
+   "phase": "decide"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 6904,
+   "bytes": 3349,
+   "status": 200,
+   "phase": "decide"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 8546,
+   "bytes": 3380,
+   "status": 200,
+   "phase": "decide"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 8468,
+   "bytes": 3407,
+   "status": 200,
+   "phase": "decide"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 8512,
+   "bytes": 3432,
+   "status": 200,
+   "phase": "decide"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 8490,
+   "bytes": 3459,
+   "status": 200,
+   "phase": "decide"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 9798,
+   "bytes": 3484,
+   "status": 200,
+   "phase": "decide"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 7237,
+   "bytes": 3505,
+   "status": 200,
+   "phase": "decide"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 8437,
+   "bytes": 3531,
+   "status": 200,
+   "phase": "decide"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 8527,
+   "bytes": 3533,
+   "status": 200,
+   "phase": "decide"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 8521,
+   "bytes": 3563,
+   "status": 200,
+   "phase": "decide"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 8540,
+   "bytes": 3590,
+   "status": 200,
+   "phase": "decide"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 8452,
+   "bytes": 3591,
+   "status": 200,
+   "phase": "decide"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 8549,
+   "bytes": 3589,
+   "status": 200,
+   "phase": "decide"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 8497,
+   "bytes": 3589,
+   "status": 200,
+   "phase": "decide"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 8559,
+   "bytes": 3593,
+   "status": 200,
+   "phase": "decide"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 8428,
+   "bytes": 3593,
+   "status": 200,
+   "phase": "decide"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 8565,
+   "bytes": 3594,
+   "status": 200,
+   "phase": "decide"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 8449,
+   "bytes": 3590,
+   "status": 200,
+   "phase": "decide"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 8504,
+   "bytes": 3590,
+   "status": 200,
+   "phase": "decide"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 8504,
+   "bytes": 3587,
+   "status": 200,
+   "phase": "decide"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 8570,
+   "bytes": 3589,
+   "status": 200,
+   "phase": "decide"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 8419,
+   "bytes": 3590,
+   "status": 200,
+   "phase": "decide"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 8521,
+   "bytes": 3590,
+   "status": 200,
+   "phase": "decide"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 8648,
+   "bytes": 3574,
+   "status": 200,
+   "phase": "decide"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 8362,
+   "bytes": 3573,
+   "status": 200,
+   "phase": "decide"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 8486,
+   "bytes": 3571,
+   "status": 200,
+   "phase": "decide"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 8507,
+   "bytes": 3570,
+   "status": 200,
+   "phase": "decide"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 8636,
+   "bytes": 3570,
+   "status": 200,
+   "phase": "decide"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 8373,
+   "bytes": 3572,
+   "status": 200,
+   "phase": "decide"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 8494,
+   "bytes": 3576,
+   "status": 200,
+   "phase": "decide"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 8497,
+   "bytes": 3577,
+   "status": 200,
+   "phase": "decide"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 8507,
+   "bytes": 3576,
+   "status": 200,
+   "phase": "decide"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 8548,
+   "bytes": 3577,
+   "status": 200,
+   "phase": "decide"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 8449,
+   "bytes": 3577,
+   "status": 200,
+   "phase": "decide"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 8507,
+   "bytes": 3577,
+   "status": 200,
+   "phase": "decide"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 8503,
+   "bytes": 3578,
+   "status": 200,
+   "phase": "decide"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 8514,
+   "bytes": 3578,
+   "status": 200,
+   "phase": "decide"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 8505,
+   "bytes": 3578,
+   "status": 200,
+   "phase": "decide"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 8521,
+   "bytes": 3577,
+   "status": 200,
+   "phase": "decide"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 8475,
+   "bytes": 3577,
+   "status": 200,
+   "phase": "decide"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 8667,
+   "bytes": 3578,
+   "status": 200,
+   "phase": "decide"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 8393,
+   "bytes": 3579,
+   "status": 200,
+   "phase": "decide"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 8450,
+   "bytes": 3578,
+   "status": 200,
+   "phase": "decide"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 8523,
+   "bytes": 3578,
+   "status": 200,
+   "phase": "decide"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 8496,
+   "bytes": 3571,
+   "status": 200,
+   "phase": "decide"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 8608,
+   "bytes": 3567,
+   "status": 200,
+   "phase": "decide"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 8400,
+   "bytes": 3566,
+   "status": 200,
+   "phase": "decide"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 8563,
+   "bytes": 3569,
+   "status": 200,
+   "phase": "decide"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 8404,
+   "bytes": 3567,
+   "status": 200,
+   "phase": "decide"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 8510,
+   "bytes": 3559,
+   "status": 200,
+   "phase": "decide"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 8569,
+   "bytes": 3553,
+   "status": 200,
+   "phase": "decide"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 8432,
+   "bytes": 3546,
+   "status": 200,
+   "phase": "decide"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 8492,
+   "bytes": 3551,
+   "status": 200,
+   "phase": "decide"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 8504,
+   "bytes": 3537,
+   "status": 200,
+   "phase": "decide"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 8511,
+   "bytes": 3539,
+   "status": 200,
+   "phase": "decide"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 9563,
+   "bytes": 3371,
+   "status": 200,
+   "phase": "spectating"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 10157,
+   "bytes": 3370,
+   "status": 200,
+   "phase": "spectating"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 10287,
+   "bytes": 3451,
+   "status": 200,
+   "phase": "spectating"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 10180,
+   "bytes": 3452,
+   "status": 200,
+   "phase": "spectating"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 10266,
+   "bytes": 3452,
+   "status": 200,
+   "phase": "spectating"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 10153,
+   "bytes": 3452,
+   "status": 200,
+   "phase": "spectating"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 10182,
+   "bytes": 3452,
+   "status": 200,
+   "phase": "spectating"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 10199,
+   "bytes": 3452,
+   "status": 200,
+   "phase": "spectating"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 10174,
+   "bytes": 3452,
+   "status": 200,
+   "phase": "spectating"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 10662,
+   "bytes": 3452,
+   "status": 200,
+   "phase": "spectating"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 10277,
+   "bytes": 3452,
+   "status": 200,
+   "phase": "spectating"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 10180,
+   "bytes": 3452,
+   "status": 200,
+   "phase": "spectating"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 10164,
+   "bytes": 3452,
+   "status": 200,
+   "phase": "spectating"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 10277,
+   "bytes": 3451,
+   "status": 200,
+   "phase": "spectating"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 10152,
+   "bytes": 3451,
+   "status": 200,
+   "phase": "spectating"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 10173,
+   "bytes": 3451,
+   "status": 200,
+   "phase": "spectating"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 10172,
+   "bytes": 3451,
+   "status": 200,
+   "phase": "spectating"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 10171,
+   "bytes": 3451,
+   "status": 200,
+   "phase": "spectating"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 10181,
+   "bytes": 3451,
+   "status": 200,
+   "phase": "spectating"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 10518,
+   "bytes": 3452,
+   "status": 200,
+   "phase": "spectating"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 10267,
+   "bytes": 3453,
+   "status": 200,
+   "phase": "spectating"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 10176,
+   "bytes": 3453,
+   "status": 200,
+   "phase": "spectating"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 10158,
+   "bytes": 3454,
+   "status": 200,
+   "phase": "spectating"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 10246,
+   "bytes": 3455,
+   "status": 200,
+   "phase": "spectating"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 10563,
+   "bytes": 3455,
+   "status": 200,
+   "phase": "spectating"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 10158,
+   "bytes": 3458,
+   "status": 200,
+   "phase": "spectating"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 10580,
+   "bytes": 3460,
+   "status": 200,
+   "phase": "spectating"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 10181,
+   "bytes": 3461,
+   "status": 200,
+   "phase": "spectating"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 10193,
+   "bytes": 3461,
+   "status": 200,
+   "phase": "spectating"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 10177,
+   "bytes": 3457,
+   "status": 200,
+   "phase": "spectating"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 10367,
+   "bytes": 3454,
+   "status": 200,
+   "phase": "spectating"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 10196,
+   "bytes": 3454,
+   "status": 200,
+   "phase": "spectating"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 10173,
+   "bytes": 3454,
+   "status": 200,
+   "phase": "spectating"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 10197,
+   "bytes": 3454,
+   "status": 200,
+   "phase": "spectating"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 10545,
+   "bytes": 3453,
+   "status": 200,
+   "phase": "spectating"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 10180,
+   "bytes": 3453,
+   "status": 200,
+   "phase": "spectating"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 10282,
+   "bytes": 3453,
+   "status": 200,
+   "phase": "spectating"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 10178,
+   "bytes": 3453,
+   "status": 200,
+   "phase": "spectating"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 10184,
+   "bytes": 3453,
+   "status": 200,
+   "phase": "spectating"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 10317,
+   "bytes": 3453,
+   "status": 200,
+   "phase": "spectating"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 10211,
+   "bytes": 3453,
+   "status": 200,
+   "phase": "spectating"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 10242,
+   "bytes": 3453,
+   "status": 200,
+   "phase": "spectating"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 10164,
+   "bytes": 3453,
+   "status": 200,
+   "phase": "spectating"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 10203,
+   "bytes": 3449,
+   "status": 200,
+   "phase": "spectating"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 10238,
+   "bytes": 3446,
+   "status": 200,
+   "phase": "spectating"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 10705,
+   "bytes": 3446,
+   "status": 200,
+   "phase": "spectating"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 10587,
+   "bytes": 3894,
+   "status": 200,
+   "phase": "spectating"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 10229,
+   "bytes": 3908,
+   "status": 200,
+   "phase": "spectating"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 10181,
+   "bytes": 3974,
+   "status": 200,
+   "phase": "spectating"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 10171,
+   "bytes": 3977,
+   "status": 200,
+   "phase": "spectating"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 10240,
+   "bytes": 3989,
+   "status": 200,
+   "phase": "spectating"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 10297,
+   "bytes": 3988,
+   "status": 200,
+   "phase": "spectating"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 10191,
+   "bytes": 3980,
+   "status": 200,
+   "phase": "spectating"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 10182,
+   "bytes": 3978,
+   "status": 200,
+   "phase": "spectating"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 10225,
+   "bytes": 3432,
+   "status": 200,
+   "phase": "spectating"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 10161,
+   "bytes": 3431,
+   "status": 200,
+   "phase": "spectating"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 10186,
+   "bytes": 3472,
+   "status": 200,
+   "phase": "spectating"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 10292,
+   "bytes": 3469,
+   "status": 200,
+   "phase": "spectating"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 10248,
+   "bytes": 3472,
+   "status": 200,
+   "phase": "spectating"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 10532,
+   "bytes": 3505,
+   "status": 200,
+   "phase": "spectating"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 10176,
+   "bytes": 3470,
+   "status": 200,
+   "phase": "spectating"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 10229,
+   "bytes": 3472,
+   "status": 200,
+   "phase": "spectating"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 10163,
+   "bytes": 3534,
+   "status": 200,
+   "phase": "spectating"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 10191,
+   "bytes": 3500,
+   "status": 200,
+   "phase": "spectating"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 10250,
+   "bytes": 3497,
+   "status": 200,
+   "phase": "spectating"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 10295,
+   "bytes": 3527,
+   "status": 200,
+   "phase": "spectating"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 10528,
+   "bytes": 3545,
+   "status": 200,
+   "phase": "spectating"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 10688,
+   "bytes": 3513,
+   "status": 200,
+   "phase": "spectating"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 10235,
+   "bytes": 3533,
+   "status": 200,
+   "phase": "spectating"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 10183,
+   "bytes": 3551,
+   "status": 200,
+   "phase": "spectating"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 10253,
+   "bytes": 3557,
+   "status": 200,
+   "phase": "spectating"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 10174,
+   "bytes": 3523,
+   "status": 200,
+   "phase": "spectating"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 10164,
+   "bytes": 3534,
+   "status": 200,
+   "phase": "spectating"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 10180,
+   "bytes": 3567,
+   "status": 200,
+   "phase": "spectating"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 10160,
+   "bytes": 3566,
+   "status": 200,
+   "phase": "spectating"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 10174,
+   "bytes": 3536,
+   "status": 200,
+   "phase": "spectating"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 10191,
+   "bytes": 3532,
+   "status": 200,
+   "phase": "spectating"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 10354,
+   "bytes": 3539,
+   "status": 200,
+   "phase": "spectating"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 10155,
+   "bytes": 3532,
+   "status": 200,
+   "phase": "spectating"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 10211,
+   "bytes": 3538,
+   "status": 200,
+   "phase": "spectating"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 10172,
+   "bytes": 3537,
+   "status": 200,
+   "phase": "spectating"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 10253,
+   "bytes": 3551,
+   "status": 200,
+   "phase": "spectating"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 10171,
+   "bytes": 3540,
+   "status": 200,
+   "phase": "spectating"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 10174,
+   "bytes": 3541,
+   "status": 200,
+   "phase": "spectating"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 10169,
+   "bytes": 3524,
+   "status": 200,
+   "phase": "spectating"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 10265,
+   "bytes": 3464,
+   "status": 200,
+   "phase": "spectating"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 10151,
+   "bytes": 3464,
+   "status": 200,
+   "phase": "spectating"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 10150,
+   "bytes": 3464,
+   "status": 200,
+   "phase": "spectating"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 10223,
+   "bytes": 3467,
+   "status": 200,
+   "phase": "spectating"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 10169,
+   "bytes": 3467,
+   "status": 200,
+   "phase": "spectating"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 10259,
+   "bytes": 3464,
+   "status": 200,
+   "phase": "spectating"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 10183,
+   "bytes": 3461,
+   "status": 200,
+   "phase": "spectating"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 10157,
+   "bytes": 3464,
+   "status": 200,
+   "phase": "spectating"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 10829,
+   "bytes": 3467,
+   "status": 200,
+   "phase": "spectating"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 10271,
+   "bytes": 3461,
+   "status": 200,
+   "phase": "spectating"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 10260,
+   "bytes": 3464,
+   "status": 200,
+   "phase": "spectating"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 10287,
+   "bytes": 3464,
+   "status": 200,
+   "phase": "spectating"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 10180,
+   "bytes": 3464,
+   "status": 200,
+   "phase": "spectating"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 10819,
+   "bytes": 3467,
+   "status": 200,
+   "phase": "spectating"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 10189,
+   "bytes": 3464,
+   "status": 200,
+   "phase": "spectating"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 10171,
+   "bytes": 3467,
+   "status": 200,
+   "phase": "spectating"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 10171,
+   "bytes": 3461,
+   "status": 200,
+   "phase": "spectating"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 10231,
+   "bytes": 3461,
+   "status": 200,
+   "phase": "spectating"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 10260,
+   "bytes": 3464,
+   "status": 200,
+   "phase": "spectating"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 10194,
+   "bytes": 3461,
+   "status": 200,
+   "phase": "spectating"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 10173,
+   "bytes": 3480,
+   "status": 200,
+   "phase": "spectating"
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "ms": 7221,
+   "bytes": 3446,
+   "status": 200,
+   "phase": "ended"
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "ms": 172,
+   "bytes": 3446,
+   "status": 200,
+   "phase": "ended"
+  }
+ ]
+}

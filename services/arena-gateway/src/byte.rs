@@ -42,6 +42,23 @@ pub enum RunKind {
     Late,
 }
 
+/// The rid carries its world id (`r-<hex>-w-<hex>-s<slot>`), so the watchUrl `/arena/{{rid}}` resolves to the world
+/// without any server-side map (a restarted gateway resumes worlds, and the spectator page's id still works).
+fn rid_world_part(wid: &str) -> String {
+    let ok = wid.len() == 18 && wid.starts_with("w-") && wid[2..].bytes().all(|b| b.is_ascii_hexdigit());
+    if ok { format!("-{wid}") } else { String::new() }
+}
+
+/// The world a rid was issued for (`r-<hex>-w-<hex>-s<slot>` / `-c`), if it carries one. Used by `/v1/watch/{id}`.
+pub fn world_of_rid(rid: &str) -> Option<&str> {
+    if !rid.starts_with("r-") {
+        return None;
+    }
+    let i = rid.find("-w-")? + 1;
+    let (w, _) = rid[i..].rsplit_once('-')?;
+    (w.len() == 18).then_some(w)
+}
+
 pub fn run_kind(rid: &str) -> RunKind {
     match rid.rsplit_once('-') {
         Some((_, "c")) => RunKind::Caster,
@@ -237,7 +254,7 @@ pub async fn start(State(app): State<AppRef>, Json(b): Json<StartBody>) -> Respo
             let key = auth::issue(&app.token, &Grant { rid: rid.clone(), world: "none".into(), exp });
             return Json(json!({"apiKey": key, "rid": rid, "world": {"id": "none"}, "state": late_view("none", "no match to cast right now; try again in a minute")})).into_response();
         };
-        let rid = format!("{}-c", new_id("r"));
+        let rid = format!("{}{}-c", new_id("r"), rid_world_part(&wid));
         let key = auth::issue(&app.token, &Grant { rid: rid.clone(), world: wid.clone(), exp });
         count_call(&app, &rid);
         let state = match http::world_of(&app, &wid) {
@@ -278,7 +295,7 @@ pub async fn start(State(app): State<AppRef>, Json(b): Json<StartBody>) -> Respo
         }
     };
     let rid = match slot {
-        Some(s) => format!("{}-s{s}", new_id("r")),
+        Some(s) => format!("{}{}-s{s}", new_id("r"), rid_world_part(&wid)),
         None => format!("{}-x", new_id("r")),
     };
     let key = auth::issue(&app.token, &Grant { rid: rid.clone(), world: wid.clone(), exp });
@@ -474,13 +491,21 @@ pub async fn state(State(app): State<AppRef>, h: HeaderMap) -> Response {
 
 // ------------------------------------------------------------------ the spec documents (doc 05 §2, proof §6)
 
+/// The approved on-chain claim, verbatim (docs/arena/byte/README.md; the landing uses the same sentence).
+pub const CLAIM: &str = "All four rounds are computed by our Solana program on a MagicBlock Ephemeral Rollup, beat by beat; agents' strategies are committed and revealed on-chain before each beat runs.";
+/// The custodial house-seat disclosure (FIN-01: a house Crown is claimable only by the operator's key).
+pub const HOUSE: &str = "Empty seats are house agents (kind HOUSE, ids house-*) run by the operator with custodial keys: a house champion is operator-claimed.";
+/// The money disclosure (no real-money value anywhere in the Arena).
+pub const CHIPS: &str = "Stakes in Fall Rush Arena are devnet test chips with no real-money value.";
+
 /// The prose Byte's agents read (≤ 2,000 useful characters, GS §10). Claims follow docs/arena/16 §1: the chain
-/// sentence is used only when this server is wired to the chain (`ARENA_CHAIN=bridge`).
+/// sentence is used only when this server is wired to the chain (`ARENA_CHAIN=bridge`). Disclosed either way: the
+/// gateway sees a strategy before committing it, house seats are custodial, stakes are devnet test chips.
 pub fn prose(cfg: &ByteCfg, chain_live: bool, caster: bool) -> String {
     let chain = if chain_live {
-        "All four rounds are computed beat by beat by our Solana program on a MagicBlock Ephemeral Rollup. Every agent's strategy is committed and revealed on-chain before its beat runs; our gateway receives strategies in order to commit them."
+        format!("{CLAIM} Our gateway receives each strategy in order to commit it. {HOUSE} {CHIPS}")
     } else {
-        "This server runs a local test chain: on-chain execution is not connected yet."
+        format!("This server runs a local test chain: on-chain execution is not connected yet. {HOUSE} {CHIPS}")
     };
     if caster {
         let sealed = if cfg.sealed == "private_er" { "Your predictions are sealed on MagicBlock's Private Ephemeral Rollup until they resolve." } else { "Your predictions stay sealed (shown to no one) until they resolve." };

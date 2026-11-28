@@ -395,6 +395,8 @@ struct WatchQ {
 }
 
 async fn watch(State(app): State<AppRef>, Path(id): Path<String>, Query(q): Query<WatchQ>, ws: WebSocketUpgrade) -> Response {
+    // a Byte rid (the watchUrl is /arena/{{rid}}) names its world: r-<hex>-w-<hex>-s<slot>
+    let id = crate::byte::world_of_rid(&id).map(str::to_string).unwrap_or(id);
     let Some(w) = world_of(&app, &id) else { return err(StatusCode::NOT_FOUND, "unknown world") };
     ws.on_upgrade(move |sock| spectate(w, sock, q.from_beat))
 }

@@ -213,9 +213,14 @@ async fn spec_fits_bytes_documented_limits_and_honest_claims() {
         }
     }
     // with the bridge wired, the approved on-chain claim appears (docs/arena/16 §1)
-    let live = arena_gateway::byte::prose(&Config::default().byte, true, false);
-    assert!(live.contains("committed and revealed on-chain before its beat runs"));
-    assert!(live.chars().count() <= 2000);
+    for caster in [false, true] {
+        let live = arena_gateway::byte::prose(&Config::default().byte, true, caster);
+        assert!(live.contains(arena_gateway::byte::CLAIM), "the approved claim, verbatim");
+        assert!(live.contains("house champion is operator-claimed") && live.contains("devnet test chips"));
+        assert!(live.chars().count() <= 2000, "live prose {} chars", live.chars().count());
+        let low = live.to_lowercase();
+        assert!(BANNED.iter().all(|b| !low.contains(b)));
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -336,5 +341,38 @@ fn committed_spec_documents_match_the_generator() {
             std::fs::write(&p, &md).unwrap();
         }
         assert_eq!(std::fs::read_to_string(&p).unwrap_or_default(), md, "{file} is stale: run with ARENA_WRITE_SPEC=1");
+    }
+}
+
+/// The watchUrl is `/arena/{{rid}}` and the spectator page watches its last path segment (`/v1/watch/<segment>`), so a
+/// Byte rid must resolve to its world there, for players and the caster (measured on the live mock 28 Nov: it did not).
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_watch_url_rid_resolves_to_its_world() {
+    let base = serve(Config { lobby: Duration::from_millis(200), ..Config::default() }, 3_000).await;
+    let c = reqwest::Client::new();
+    let r: Value = c.post(format!("http://{base}/v1/start")).json(&json!({"world": "", "callsign": "Watcher", "format": "league", "chaos": false, "rounds": "final_only"})).send().await.unwrap().json().await.unwrap();
+    let (rid, wid) = (r["rid"].as_str().unwrap().to_string(), r["world"]["id"].as_str().unwrap().to_string());
+    assert_eq!(arena_gateway::byte::world_of_rid(&rid), Some(wid.as_str()), "{rid}");
+    assert!(regex::Regex::new(r"^[A-Za-z0-9_-]{3,80}$").unwrap().is_match(&rid), "the spectator page's id pattern");
+    assert!(matches!(arena_gateway::byte::run_kind(&rid), arena_gateway::byte::RunKind::Player(0)));
+    let cr: Value = c.post(format!("http://{base}/v1/start")).json(&json!({"world": wid, "callsign": "Caster", "role": "caster"})).send().await.unwrap().json().await.unwrap();
+    let crid = cr["rid"].as_str().unwrap().to_string();
+    assert_eq!(arena_gateway::byte::world_of_rid(&crid), Some(wid.as_str()));
+    assert!(matches!(arena_gateway::byte::run_kind(&crid), arena_gateway::byte::RunKind::Caster));
+    assert_eq!(arena_gateway::byte::world_of_rid("r-00-w-zz-s0"), None);
+    assert_eq!(arena_gateway::byte::world_of_rid("w-0123456789abcdef"), None);
+    // the world exists once the lobby has closed (generous wait: the full suite runs in parallel)
+    let mut open = false;
+    for _ in 0..600 {
+        if tokio_tungstenite::connect_async(format!("ws://{base}/v1/watch/{wid}")).await.is_ok() {
+            open = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(open, "the world never opened for watching");
+    for id in [&rid, &crid] {
+        let r = tokio_tungstenite::connect_async(format!("ws://{base}/v1/watch/{id}")).await;
+        assert!(r.is_ok(), "/v1/watch/{id}: {:?}", r.err());
     }
 }
