@@ -1,0 +1,14 @@
+# CU and transaction sizes (arena build; printed by the tests, --nocapture) 2026-11-28T10:54:47Z @ 8450dc7 (clean)
+test gated_start_pauses_the_world_at_beat_0 ... gated no-op crank(1000): 10787 CU
+gated no-op crank(6000): 10787 CU
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 40 filtered out; finished in 0.02s
+test realtime_mode_in_the_arena_build_still_ticks ... realtime crank(6000) in the arena build: 161624 CU
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 40 filtered out; finished in 0.01s
+test commit_reveal_advance_rules ... CU: commit_intent 8366, reveal_intent 7890, advance_beat 38755
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 40 filtered out; finished in 2.86s
+test batched_commit_reveal_advance ... tx sizes: single commit 282 B, single reveal 267 B, crank 874 B; commits packed [6, 6] per tx, sizes [1182, 1182], CU [50201, 50201]; 12 reveals in one tx 1026 B (94680 CU); 12 reveals + advance 1286 B (too big: sent apart); advance CU 40584
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 40 filtered out; finished in 0.79s
+test gate_final_only_with_chaos_drop ... [final-drop] beat 0 tick 1 phase 5 landed [1, 0, 0, 0] fails [0, 0, 0, 0]
+final-drop: 31 beats (19 RUSH), DONE at tick 1662, champion slot 9, hash b818829e7880fec6, intents applied 36, AUTO 14; tx commit/reveal/advance [57, 55, 31], cranks landed [1662, 0, 0, 0] (sum 1662), CU-out resends by budget [0, 0, 0, 0]; CU max commit/reveal/advance [8366, 7890, 31114], avg [8366, 7890, 30734], crank max by budget [302332, 0, 0, 0], crank avg 133029; drop Some((1, 355)); 1.6 s
+final-nodrop: 31 beats (19 RUSH), DONE at tick 1662, champion slot 9, hash 0d791792c4be2f92, intents applied 36, AUTO 14; tx commit/reveal/advance [57, 55, 31], cranks landed [1662, 0, 0, 0] (sum 1662), CU-out resends by budget [0, 0, 0, 0]; CU max commit/reveal/advance [8366, 7890, 31109], avg [8366, 7890, 30729], crank max by budget [318209, 0, 0, 0], crank avg 130157; drop None; 1.6 s
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 40 filtered out; finished in 3.17s
