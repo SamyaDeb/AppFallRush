@@ -1,0 +1,5 @@
+{
+  "//": "`node --test skills/fall-rush-agent/test/` resolves this directory as a module: main imports every *.test.mjs",
+  "type": "module",
+  "main": "all.mjs"
+}

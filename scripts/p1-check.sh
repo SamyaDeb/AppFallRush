@@ -12,6 +12,8 @@ $N cargo test --offline -p rush-core -p rush-sim -p rush-core-ffi -p rush-core-w
 $N cargo test --offline -p rush-core -p rush-sim -p rush-core-ffi -p rush-core-wasm >/dev/null 2>&1
 echo "== clippy -D warnings"
 $N cargo clippy --offline -p rush-core -p rush-sim -p rush-core-ffi -p rush-core-wasm --all-targets -- -D warnings
+# the agent skill's harness exports (feature `skill`, off in the shipped wasm; skills/fall-rush-agent)
+$N cargo clippy --offline -p rush-core-wasm --features skill -- -D warnings
 echo "== float scan (tests/float_oracles.rs::no_floats_in_src) — run above; grep as a second guard"
 if grep -rnwE 'f32|f64' rush-core/src | grep -v '^\S*:\s*//' ; then echo "floats in rush-core/src"; exit 1; fi
 echo "== vectors (native, debug build: overflow checks on)"

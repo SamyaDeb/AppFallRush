@@ -1,0 +1,12 @@
+{
+  "name": "fall-rush-agent-harness",
+  "private": true,
+  "type": "module",
+  "description": "Local Fall Rush Arena matches on rush_core.wasm for building agents (no dependencies).",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "build": "node build-wasm.mjs",
+    "sim": "node local-sim.mjs",
+    "test": "node --test ../test/"
+  }
+}

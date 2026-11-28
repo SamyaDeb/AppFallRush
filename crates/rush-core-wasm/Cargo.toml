@@ -13,6 +13,9 @@ path = "src/lib.rs"
 [features]
 # P6 D-CROWN harness only (tools/p6/crown-harness.ts): `rc_bot_input`. The shipped rush_core.wasm is built without it.
 harness = []
+# The agent skill's local harness only (skills/fall-rush-agent/harness): `rs_*`, a whole Arena match stepped the
+# gateway preview's way (src/skill.rs). The shipped rush_core.wasm is built without it.
+skill = []
 
 [dependencies]
 rush-core = { path = "../rush-core" }
