@@ -135,6 +135,34 @@ signatures and would say "on Solana"; if that's shown publicly, pass a `?chain=l
 7. Record results here (§5 table) with the VOD link; on a GPU failure in Byte's capture, tell Akash at once (W6-00 Lead
    line: fall back to 2D for that run).
 
+### 7a. Results, 28 Nov (Phase D steps 2–3): hosted site, LIVE **devnet** match, Playwright Chromium on this Mac
+- **2D rebuilt from current arena code** (frames v1.1: odds bar, Chaos banner, Crown, chain label):
+  `cd web/app && node scripts/assets.mjs && ARENA_BASE=/2d/ npx vite build --config src/pages/arena/vite.config.ts`
+  (gitignored `src/pages/arena/dist`). Deployed with `scripts/arena-vps-deploy.sh --site` (containers untouched: gateway /
+  bridge / relay kept their uptime). `/2d/` now serves `index-C9d8dhsz.js` (was `index-HmKjt55Y.js`); `/` 200 text/html;
+  `/download/fall-rush-arena.apk` 200, `application/vnd.android.package-archive`, 51,592,510 B (= the signed APK).
+- **Match:** `w-2f21ff215ba447ac` (league, 12 seats, full rounds) on the VPS gateway, **Solana devnet** (real signatures on
+  commit / reveal / advance / settle). Joined at beat 111, watched to the end (beat 163, settled `2VWG…`).
+- **2D, live devnet:** 663 messages in the first 38 s (451 frames, 140 chain, 27 event, 29 radio, 8 verify); **beats
+  verified 18 / 18 seen, 0 failed** (through the freeze below); strip `Beat N ✓ on Solana devnet · …`, never "mock" or
+  bare "Solana". **T1:** 59.9 fps (rAF, 10 s, 1280×720, top-level page, not iframe), worst frame 33 ms.
+  **Forced socket drop** (`ws.close()`): new socket open in 3.85 s (backoff), fresh snapshot, view on the last completed
+  beat (119 while the server resolved 120). **T3 (shortened):** page frozen (CDP `frozen`) for **~2 min**, not 5 →
+  first read after unfreeze: view beat 128 while the server was deciding 129 = live. End: `CHAMPION · Bolt the Bully 2 ·
+  Match settled on Solana devnet · 2VWG…`; `market_book` / `market` / `crown` arrived at the end only (no odds bar seen
+  mid-match in this run; no `chaos` purchase in this match, so the Chaos banner is **not** exercised live).
+- **3D, live devnet — FAIL:** the W6 WebGL build (`Builds/WebGLSpectate`, built 28 Nov 03:22, before the v1.1 parser
+  commit 671e534) starts (≈ 4.5 s from cache), then **halts 3–8 s later** with an uncaught C# exception in the main loop
+  ("Uncaught undefined", release build, no message); reproduced twice (live match, then the ended match, without our
+  WebSocket counter). The page shows the overlay (champion card) over an empty scene and does **not** fall back to
+  `/2d/` (only context loss does). Likely cause (unconfirmed): the old build meets v1.1 messages (`radio`,
+  `market_book`, `crown`). Fix: rebuild WebGL from current code and redeploy; add a runtime-error → `/2d/?why=crash`
+  fallback. T3 / T5 / fps for 3D on devnet: **not measured** (no running view).
+- **Hosting note:** `/Build/*.unityweb` is served without `Content-Encoding: br` (Unity warns; JS decompression); from
+  this Mac's link today (~80 KB/s) a cold 3D load did not finish in 5 min.
+- Screenshots: `docs/proof/a6s/live-2026-11-28/` (`2d-devnet-live`, `2d-devnet-after-freeze`, `2d-devnet-ended`,
+  `3d-devnet-ended` = halted Unity, `3d-cold-load-stalled`). T2 / T4 (Byte, broadcast) still pending Akash.
+
 ## 8. Live matches (29 Nov 02:00 kill-switch check, 2D part)
 - **Live, mock chain, end to end (28 Nov 01:15):** a new `final_only` world on the local gateway (seed 4), watched by the
   2D page inside the cross-origin iframe from beat 1 to the end: the ticker stayed `✓ on the mock chain (test)`, the end
