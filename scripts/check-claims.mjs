@@ -4,7 +4,7 @@
 // Only the lines between `<!-- claims:ban-list -->` and `<!-- /claims:ban-list -->` are skipped (doc 16 lists the
 // phrases there). A missing file, or a ban-list marker left open, is a failure. A self-test runs first.
 // Run by scripts/light-suites.sh claims.
-import { readFileSync, existsSync } from 'node:fs';
+import { readFileSync, existsSync, readdirSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -17,6 +17,10 @@ const FILES = [
   'skills/fall-rush-agent/reference/api.md',
   'skills/fall-rush-agent/reference/rules.md',
   'skills/fall-rush-agent/reference/playbook.md',
+  // doc 19 Phase I: the submission checklists, video scripts and shot list
+  ...(existsSync(join(ROOT, 'docs/arena/submission'))
+    ? readdirSync(join(ROOT, 'docs/arena/submission')).filter((f) => f.endsWith('.md')).sort().map((f) => `docs/arena/submission/${f}`)
+    : []),
 ];
 export const BANNED = [
   ['fully on-chain', /fully[\s_-]*on[\s_-]*chain/i],
