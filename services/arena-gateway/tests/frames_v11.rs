@@ -294,7 +294,7 @@ async fn final_only_markets_chaos_crown() {
     // bridge pushes after the end: markets settled, the vault Crown
     chain.push_event(ChainEvent::MarketsSettled { m: w.m, markets: vec![MarketSettled { k: 0, status: Some(3), label: 1, refund: 0, winners: 1 << champ_slot, pool: 5_000_000, winning_stake: 3_000_000, bets: 3 }], txs: vec!["s1".into()] });
     chain.push_event(ChainEvent::CrownToVault { m: w.m, asset: "Asset111".into(), vault: "Vault111".into(), tx: TxRef("mint1".into()) });
-    let after = vec![
+    let after = [
         run.wait("market paid", |m| m["t"] == "market" && m["status"] == "paid").await,
         run.wait("crown vault", |m| m["t"] == "crown" && m["stage"] == "vault").await,
     ];
