@@ -14,7 +14,11 @@ if ! git diff --quiet HEAD -- programs crates scripts tools/arena-bridge tools/a
 fi
 REV="$(git rev-parse --short HEAD)"
 OUT="${P2_DIR:-$ROOT/docs/proof/a3/p2}"   # P2_DIR: another report directory (e.g. a3/w3c for cp/e-settle)
-mkdir -p "$OUT"
+mkdir -p "$OUT" "$ROOT/programs/target"   # programs/target: the build logs land there (absent in a fresh worktree)
+# the econ / p6 / W3c gated tests load devnet program dumps (gitignored): fail before taking the lock, not 40 min in
+for f in mpl_core.so session_keys.so; do
+  [ -f "$ROOT/crates/rush-core-sbf-check/tests/fixtures/$f" ] || { echo "p2-suites: fixture $f missing: bash scripts/p4-fixtures.sh (or copy from a worktree that has it; check the sha256 in docs/proof/a3/p2/upstream.txt)"; exit 1; }
+done
 STEPS="${P2_STEPS:-build identity gated mutants cu upstream host preview dumps}"
 export P2_REV="$REV" P2_OUT="$OUT" P2_STEPS="$STEPS"
 exec bash "$ROOT/scripts/heavy-lock.sh" p2-suites -- bash -c '
