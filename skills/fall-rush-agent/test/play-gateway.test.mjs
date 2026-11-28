@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { playGateway } from '../harness/play-gateway.mjs';
+import { playGateway, roundLine } from '../harness/play-gateway.mjs';
 
 const legal = [{ name: 'auto', arg_kind: 'none' }, { name: 'take_route', arg_kind: 'route' }];
 const view = (o) => ({ view: 'player', status: 'running', phase: 'decide', mode: 'race', beat: 0, legal_intents: legal, error: null, result: { champion: false, rounds_survived: 0 }, ...o });
@@ -130,4 +130,30 @@ test('a decide() past the deadline sends nothing for that beat; one deadline cov
   assert.equal(r.timeouts, 1);
   assert.equal(r.decisions, 1, 'beat 4 is not decided twice');
   assert.equal(f.log.filter((x) => x.u === '/v1/act').length, 0, 'no act for a missed beat');
+});
+
+test('roundLine: round summary, out line, match over', () => {
+  const rivals = [{ is_you: true, alive: true, rank: 3 }, { alive: true, rank: 1 }, { alive: false, rank: 9 }];
+  assert.equal(roundLine(view({ round: 2, mode: 'survival', rivals, you: { qualified: true } })), 'round 2 survival: alive 2/3, you rank 3, qualified');
+  assert.match(roundLine(view({ round: 1, mode: 'race', phase: 'spectating', rivals: [{ is_you: true, alive: false, rank: 7 }] })), /round 1 race: you are out \(rank 7, alive 0\/1\), now watching/);
+  assert.equal(roundLine(view({ round: 3, mode: 'skill', status: 'finished', phase: 'ended', result: { champion: false, rounds_survived: 2, place: 5 } })), 'round 3 skill: match over, out after 2 round(s), place 5');
+});
+
+test('the run logs one summary line per round and when you go out', async () => {
+  const lines = [];
+  let reads = 0;
+  const f = await fake((req, body) => {
+    const rivals = [{ is_you: true, alive: true, rank: 1 }];
+    if (req.url === '/v1/start') return { apiKey: 'k', rid: 'r', world: { id: 'w' }, state: view({ beat: 1, round: 1, rivals }) };
+    if (req.url === '/v1/state') return view({ beat: 1, round: 1, rivals });
+    if (body.intent === 'watch') return view({ status: 'finished', phase: 'ended', legal_intents: [], round: 1, mode: 'race' });
+    return view({ beat: 2, round: 1, phase: 'spectating', rivals: [{ is_you: true, alive: false, rank: 5 }], legal_intents: [{ name: 'watch', arg_kind: 'none' }] });
+  });
+  await playGateway(() => ({ intent: 'auto' }), { base: f.base, sleep: async () => {}, log: (m) => lines.push(m) });
+  f.close();
+  const sums = lines.filter((l) => l.startsWith('round '));
+  assert.equal(sums.length, 3, sums.join('|'));
+  assert.match(sums[0], /alive 1\/1, you rank 1/);
+  assert.match(sums[1], /you are out/);
+  assert.match(sums[2], /match over/);
 });

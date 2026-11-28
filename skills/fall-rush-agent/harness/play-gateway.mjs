@@ -5,6 +5,7 @@
 //
 //   node skills/fall-rush-agent/harness/play-gateway.mjs <agent.mjs> [--base http://127.0.0.1:8790] [--world <id>]
 //        [--callsign Name] [--rounds full|final_only] [--format league|classic] [--chaos false] [--max-calls 400]
+//   (prints one line per round / mode change: alive count, your rank, and the way out; see roundLine)
 //
 // No --world: opens a lobby (prints its world id so other agents can join with --world); the lobby closes after
 // ARENA_LOBBY_MS or at 12 agents, empty seats are house agents. Then: outside "decide" (lobby, intros, round ends) read
@@ -42,6 +43,21 @@ export function within(p, ms, fallback) {
 }
 
 const TIMED_OUT = Symbol('timed out');
+
+/** One line about where you stand: `round 2 survival: alive 8/12, you rank 3, qualified`, or the way out. The view
+ * carries no out-reason field (reference/api.md §3), so an out line gives the round, mode, rank and place only. */
+export function roundLine(v) {
+  const rv = Array.isArray(v.rivals) ? v.rivals : [];
+  const me = rv.find((r) => r.is_you) ?? v.you ?? {};
+  const alive = rv.filter((r) => r.alive).length;
+  const head = `round ${v.round} ${v.mode}`;
+  if (v.status === 'finished' || v.phase === 'ended') {
+    const res = v.result ?? {};
+    return `${head}: match over, ${res.champion ? 'champion' : `out after ${res.rounds_survived ?? '?'} round(s)`}${res.place != null ? `, place ${res.place}` : ''}`;
+  }
+  if (v.phase === 'spectating' || me.alive === false) return `${head}: you are out (rank ${me.rank ?? '?'}, alive ${alive}/${rv.length}), now watching`;
+  return `${head}: alive ${alive}/${rv.length}, you rank ${me.rank ?? '?'}${v.you?.qualified ? ', qualified' : ''}`;
+}
 
 /** Runs one agent run against `base`. Returns {rid, world, calls, decisions, refusals, timeouts, retries, result, view}. */
 export async function playGateway(decide, { base = 'http://127.0.0.1:8790', world = '', callsign = 'Agent', rounds = 'full', format = 'league', chaos = false, maxCalls = 400, decideMs = 10_000, marginMs = 500, log = () => {}, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), fetchImpl = fetch } = {}) {
@@ -101,7 +117,17 @@ export async function playGateway(decide, { base = 'http://127.0.0.1:8790', worl
   // `beat` names the beat the act is for; the internal seat API refuses a closed beat with it (internal-api.md §2).
   // The public /v1/act ignores it today (byte.rs ByteAct), so a late answer is also never sent (see `ask`).
   const actBody = (d, beat) => ({ intent: d.intent ?? 'auto', ...(d.arg !== undefined && d.arg !== null ? { arg: String(d.arg) } : {}), beat });
+  let noted = '';
+  const note = (view) => {
+    if (view.phase === 'lobby') return;
+    const k = view.status === 'finished' || view.phase === 'ended' ? 'end' : view.phase === 'spectating' ? 'out' : `${view.round}/${view.mode}`;
+    if (k !== noted) {
+      noted = k;
+      log(roundLine(view));
+    }
+  };
   while (v.status !== 'finished') {
+    note(v);
     if (v.phase === 'spectating') {
       v = await call('POST', '/v1/act', { intent: 'watch' }, key); // waits up to 10 s
       continue;
@@ -138,6 +164,7 @@ export async function playGateway(decide, { base = 'http://127.0.0.1:8790', worl
     }
     v = nv;
   }
+  note(v);
   return { rid: s.rid, world: s.world?.id, calls, decisions, refusals, timeouts, retries, result: v.result, view: v };
 }
 
