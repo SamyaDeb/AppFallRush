@@ -1,46 +1,42 @@
 # Arena status (one current file; update at every checkpoint)
 
-**Updated:** 2026-11-28 (final autonomous session, checkpoint 2) · **Plan:** [`19-REMAINING-PLAN.md`](19-REMAINING-PLAN.md)
-Phases A–I · **Decisions:** [`decisions/FIN-DECISIONS.md`](decisions/FIN-DECISIONS.md) · **Health:** local only,
-nothing pushed, nothing deployed. The per-branch histories this file used to hold are in git (`git log -p -- docs/arena/STATUS.md`,
-before 2026-11-28) and in the proof notes.
+**Updated:** 2026-11-29 (checkpoint 3) · **Plan:** [`19-REMAINING-PLAN.md`](19-REMAINING-PLAN.md), launch order
+[`20-LAUNCH-PLAN.md`](20-LAUNCH-PLAN.md) · **Decisions:** [`decisions/FIN-DECISIONS.md`](decisions/FIN-DECISIONS.md) ·
+**Health:** live on devnet at https://app.fallrush.fun (gateway, bridge, relay, phone lobby host on the shared VPS);
+nothing pushed to GitHub. Older history: `git log -p -- docs/arena/STATUS.md` and the proof notes.
 
 ## Where each phase stands
 
 | Phase | State | Evidence / next |
 |---|---|---|
-| **A** stabilise the merged base | **Gate met**: program suites at `d02e9df`, light suites at one commit, STATUS rewritten, 10 merged worktrees retired | `docs/proof/A7-merge.md` |
-| **B** real R5 (local end-to-end) | **Gate met**: 7 full 12-agent matches on the local MagicBlock stack, 1,320 gates equal, P0 0, Crowns to the ArenaVault (claimed), mid-beat + advance-gate kills resumed, 2 parallel | `docs/proof/A4-bridge.md` §11 |
-| **C** agents, caster, skill | C2 skill merged; a fresh agent built an agent from the skill alone and finished a full local match (0 illegal intents, 128 calls); SKILL.md gaps fixed. C1 waits on **[MANUAL M-4]** | narrated all-agent match |
-| **D** spectator | frames v1.1 + 2D merged; 3D Core v1.1 held on `fin/d-frames-3d` (FIN-02) | live R5 watch 2D/3D; T1/T3/T5; hosting needs M-7 |
-| **E** ghosts + Duel | FIN-03..06: Duel in `fall_rush` behind gates; gates 0–3 pass (arena .so 1,449,040 B ≤ 1,450,008; 286,501 CU worst slice; 34 tx/segment; live build identical); review fixes (challenge cap, house pool, base/ER split) in; delegation-griefing fix in progress (`fin/e-duel`) | real delegate → ER → commit round trip not yet proven |
-| **F** devnet | prep merged: plan with measured rent (fund ≈ 10.28 SOL, peak 9.27, locked 1.27, refundable 7.64), `scripts/a6-devnet.sh` dry-run + guarded `--execute`, bridge `ARENA_NET=devnet`, `infra/arena` | **[MANUAL M-5, M-6]** |
-| **G** mobile | emulator pipeline merged (4 real bugs fixed; EditMode 175 → 181 on `fin/g2-mobile`); N1 A/B + M3 ran on the emulator, results being recorded | phone steps need **[MANUAL M-8]** |
-| **H** Byte live | not started; needs **[MANUAL M-12]**; H0: fallrush.fun defaults to remove (gateway `watch_url`, mobile, relay, nginx) | after F, C, D |
-| **I** QA + submission | not started | last |
+| **A** stabilise | **met** | `docs/proof/A7-merge.md` |
+| **B** real R5 (local) | **met**: 7 full 12-agent matches, 1,320 gates equal, P0 0 | `docs/proof/A4-bridge.md` §11 |
+| **C** agents, caster, skill | **met with an honest fail**: C2 skill + fresh-agent proof; C1 quality bar FAILS (LLM no edge over AUTO), injection 20/20 contained, caster 0 chain claims, load ok at 24 seats | `docs/proof/A5-*.md` |
+| **D** spectator | **met**: 2D and 3D verified on live devnet matches; 3D in Byte's iframe; crash → `/2d/` | `A6-spectator.md` §7b; Final wide-shot framing fix in progress (`fin/d4-cam`) |
+| **E** Ghost Duel | **partial**: merged, LiteSVM-tested, live build identical; stake split + dedicated pool PDA + base↔ER flow in progress (`fin/duel2`); devnet upgrade needs deployer SOL | `A10-duels.md` |
+| **F** devnet | **met**: 5/5 gated matches, 901/901 gates, P0 0, markets PAID, drops, Crowns → vault, replay byte-exact | `A6-devnet.md` |
+| **F3** hosting | **met** on devnet: world budget 1 live / 6 a day; arena 1 phones (on-demand host), arena 2 agents; relay gas tank; gateway HTTPS client fixed (81a6c23, not yet deployed) | `A12-hosting.md` |
+| **G** mobile | **partial**: release APK on the site, device wallet, emulator full match via the lobby host; wallet-app default (Seed Vault / MWA) in progress (`fin/g6-mobile`) | real phone (M-8) and a devnet phone match pending |
+| **H** Byte | **partial**: 2 entries in review (`gp_sru3xjwh895s`, `gp_bpzdbg8ajoah`); private run (3D in the iframe, ended by a Byte restart) | `docs/arena/byte/SUBMITTED.md` |
+| **I** QA + submission | **partial**: devnet numbers filled (doc 16 §6, PROOF, README); load + chaos on devnet not run (SOL) | videos, submit |
 
-## Numbers on `arena` (Phase A)
-- Program: `fall_rush.so` (live, feature off) 1,262,144 B, BYTE-IDENTICAL to the baseline; `fall_rush_arena.so`
-  1,405,008 B (94,992 B under `--max-len 1,500,000`). Gated LiteSVM 38 passed (2 diagnostics ignored) + 4 W2 pin
-  seeds; econ 8 / p6 4 / harden 1 on both builds; host 22 + 22; mutants: every fix caught; preview = chain over 15
-  dumps, 2,271 gates. Commit `d02e9df` (`docs/proof/a7/p2/`).
-- rush-core: 90 + 4 tests; vectors 10/10 native = WASM = sBPF (`p1-check --sbf`).
-- Light suites (`scripts/light-suites.sh`): see `docs/proof/a7/light-suites.txt`.
+## Devnet balances (29 Nov)
+Game authority ≈ 0.145 SOL (≈ 0.011–0.015 per match, shared by phone and agent matches); deployer 0.008; decide payer
+0.42; crank payer 0.10; relay gas 0.15; treasury ≈ 0.058. A program upgrade (Duel) needs ≈ 10 SOL temporarily in a
+buffer (refunded on close).
 
-## Open findings (by ID)
-- Bridge: B1–B5, S1, harness, FIN-01 (a–c) — fixed on `fin/b-bridge`, in review. B5 residue: a landed
-  `finalize_match_action` whose action fails reverts the undelegation; the bridge waits + alerts (ER/program behaviour).
-- Gateway: R-1 (`plan` intent: docs); public `/v1/act` has no `beat` field (late acts guarded client-side only).
-- Spectator: W6-04 highlight id + drama; per-frame `rx` bitsets; Unity radio label richText (3D branch).
-- Mobile: MOBILE-REVIEW S1–S11, N1–N4, B1–B9 — being worked on `fin/g-mobile`.
-- H0: fallrush.fun appears as a default host in our code (20 files; some are correct deny-lists) — sweep in Phase H prep.
-- Phase 1 review P/G/E items: closed in Phase 2 (A4 §10, A3 W3c) except as listed above.
+## Open findings
+- Phone input share 78–81 % on the emulator (bar 95 %); real phone not measured.
+- Byte: run ended by Byte's server restart; T3 (broadcast) and T4 (10 min unattended) still to do.
+- Gateway: public `/v1/act` has no `beat` field (late acts guarded client-side only).
 
 ## Waiting on Akash
-- **FIN-01 [AKASH]** house-seat claim key = one configured pubkey (CP-02 model A, "house champion, operator-claimed").
-- **FIN-02 [AKASH]** may the W6 identity check accept edits to `.cs` inside FALLRUSH_ARENA / editor-only assemblies?
-- M-3 decisions (CP-02, CP-03 wording, CP-07 refunds, W5-07), M-4 LLM budget, M-5/M-6 devnet wallets + SOL, M-7 server
-  + domain, M-8 phone; [ASK DEV3PACK] pre-kickoff code; [ASK BYTE] WebGL capture / caster role / call limit.
+- Devnet SOL: ≈ 2 SOL to the game authority `4d3oNJDNuQRojMcL8EtRJ3nJxx9vkULn6PTi91pkfQSS`; ≈ 10 SOL to the deployer
+  `31NgH49nPC6JV6Gu3CWRzwZBptQM6eUA2SfMxiWAGY4o` only if the Duel upgrade should go to devnet.
+- FIN-01 (house claim key) and FIN-02 (W6 identity rule for Arena-only C# edits).
+- Phone test (M-8) from https://app.fallrush.fun/download; M3 needs the RUSH mint key copied.
+- Backups of `~/.config/fall-rush/android/` and `~/.config/fall-rush/arena-devnet/`; Cloudflare SSL Full (strict);
+  rotate the Helius key; film, push, submit.
 
 ## Fallbacks triggered (doc 14 §4)
 - none (Phase E gate 0 failure handled inside FIN-03 by FIN-04; D-C stays the fallback)
