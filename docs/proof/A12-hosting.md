@@ -169,3 +169,56 @@ ARENA_CHAIN=bridge spends devnet SOL from the game authority (≈ 0.017 SOL per 
 | site: new release APK 51,603,958 B sha256 `11695d79ac9a25b8852adbed0575f322649d7f5822325dd65238c98259a8dfe1` (device wallet), the 3D + 2D builds re-used from the live site (byte-identical: `Build/*`, `arena/index.html`, `arena-bridge.js`) | `/var/www/arena-app` via `--site` | `/download/fall-rush-arena.apk.sha256`, `content-length` through Cloudflare |
 
 Every other server_name answered as before and the other containers were the same set after each step.
+
+## Arena 1 back to realtime (2026-11-28 19:15 UTC, branch `fin/a1-realtime`)
+
+Devnet arena 1 (`5Daz2fAA…rNeY`, delegated to devnet-as `MAS1Dt9q…zk57`) was still in the state its last agent match
+left it in, so the relay refused every phone (`gateModeOf` = 1 at offset 1432, "This arena is running an AI-agent
+match…"). The program alone cannot fix it with `set_gate(REALTIME)`: that is refused while `agent_mask ≠ 0` (P7), and
+only `open_lobby` clears `agent_mask`. `tools/arena-bridge/r5/arena-realtime.ts` sends ONE transaction
+`[open_lobby(the arena's own match_account), set_gate(0, same window), end_sim]`, signed by the game authority
+`4d3oNJDN…fQSS` (fee payer). It is idempotent: an arena already realtime with no agents gets nothing. It refuses
+RUNNING or a gated LOBBY. No program change and no redeploy.
+
+The relay and the app both wait for `status == LOBBY` with a non-default `match_account`, and a host's `open_lobby` sets
+that. So the arena is left DONE (realtime, roster empty, nothing to join, `join_lobby` refused only as BadArenaState
+6025 "Wait for the next lobby"), the way a finished realtime match leaves it, with the match pointer and window kept.
+
+| field (rollup copy) | before | after |
+|---|---|---|
+| status | 3 DONE | 3 DONE |
+| gate_mode (1432) | 1 GATED | 0 REALTIME |
+| agent_mask | 0xFFF | 0x0 |
+| human_mask | 0x0 | 0x0 |
+| over | 1 | 0 |
+| seats with an owner | 12 | 0 |
+| window_slots / slot_ms | 1000 / 10 | 1000 / 10 |
+| match_account | `2ttmVkTh…ZDxC` (Completed, undelegated, its 5 markets PAID) | same |
+| authority | `4d3oNJDN…fQSS` | same |
+| relay `gateModeOf` (relay.mjs, on the rollup bytes) | 1 → phone refused | 0 → not refused by the gate check |
+
+- Before sending: `GET https://app.fallrush.fun/v1/worlds` → `[]` (checked twice); the old Match was Completed and
+  finalized, and its markets were PAID, so moving on loses nothing.
+- Tx (rollup, devnet-as): `39vvQNqeBYAoUZjYXECsmmpxEcSb3Jsct3pu3yuQmXkFhYYdocLeA2a7RzuMUmWoEFigkd7F7erv5bTcmBpkStiS`,
+  finalized, err null, 24,049 CU, 16 accounts (authority, arena 1, world 1, arena 1's 12 InputBufs, program). Logs show
+  OpenLobby, SetGate and EndSim, each a success.
+- Fee: 0 lamports (rollup). Game authority on Solana: 144,677,480 → 144,677,480 lamports (0 SOL spent). No airdrop and
+  no transfer. Arena 2 (`TzLNx5Lh…nhx`) is not in the transaction.
+- Re-run (`--dry-run`) → `noop: already realtime, no agent seats (status DONE)`.
+
+Tests (all pass):
+- `crates/rush-core-sbf-check/tests/gated.rs` `a12_arena_back_to_realtime_after_a_gated_match`. It runs on LiteSVM with
+  `fall_rush_arena.so` sha256 `52363e6c…fae7f1`, the same bytes as devnet `7KUt…gwv4` (`solana program dump`, trailing
+  zero padding stripped). A full 12-agent gated match (W2 seed 2) ends DONE with gate 1 and agents 0xFFF. Phone
+  join_lobby → 6113 and lone set_gate(0) → 6113 (the "before" failures). The one transaction lands. After it the arena is
+  realtime DONE with the same match and window, a join gets 6025, and after the next `open_lobby` phones take slots 0
+  and 11. `v12_no_realtime_switch_with_agents_seated` still passes.
+- `tools/arena-bridge/test/arena-realtime.test.ts` 4/4: the plan for each state, idempotence, instruction bytes and
+  account order, api-key redaction.
+- Local validator (`solana-test-validator` with the same .so and the LiteSVM post-match accounts via `A12_DUMP`): the
+  script's dry run printed the plan. The run gave relay `gateModeOf` 1 → 0, status DONE, agents 0x0. A re-run was a noop.
+
+Open: on devnet nothing opens lobbies on arena 1 yet. The VPS runs only gateway, bridge and relay. The bridge
+(`ARENA_IDS=2`) opens only gated lobbies, and no keeper is deployed. A phone's Quick Match on arena 1 is no longer
+refused, but it waits (`waitingLobby`), then times out ("lobby did not open") until a realtime host (e.g.
+`tools/keeper/daemon.ts ARENA=1`) runs open_lobby there. [AKASH: decide the arena 1 lobby host.]

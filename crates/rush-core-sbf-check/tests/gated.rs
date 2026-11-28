@@ -3026,3 +3026,102 @@ fn cp07_lock_does_not_close_the_sealed_escrow() {
     let e = p6(&mut t, 7, 0, 0, vec![w(escrow), ro(market0), ro(m), ro(arena), ro(world)]).unwrap_err();
     assert!(e.contains("SealedState"), "the escrow stays open while the Champion market is: {e}");
 }
+
+// ================================================================== A12: an arena back to realtime after a gated match
+
+const A_MATCH: usize = 40;
+const A_STATUS: usize = 1409;
+const A_SLOT_MS: usize = 1426;
+const AS_LOBBY: u8 = 1;
+const AS_DONE: u8 = 3;
+
+/// The plan of `tools/arena-bridge/r5/arena-realtime.ts` for an arena left by a gated match (agents still seated):
+/// `[open_lobby(the arena's own match_account), set_gate(REALTIME, the same window), end_sim]`, one transaction.
+fn realtime_ixs(t: &T) -> Vec<Instruction> {
+    let a = t.arena_data();
+    let m = pk(&a, A_MATCH);
+    let window_ms = u32at(&a, G_WINDOW) * a[A_SLOT_MS].max(1) as u32;
+    let auth = AccountMeta::new_readonly(t.auth.pubkey(), true);
+    let mut open = d8("global", "open_lobby").to_vec();
+    open.extend_from_slice(m.as_ref());
+    let mut lobby = vec![auth.clone(), w(t.arena), ro(t.world)];
+    lobby.extend(t.inputs.iter().map(|k| w(*k)));
+    let mut gate = d8("global", "set_gate").to_vec();
+    gate.push(0);
+    gate.extend_from_slice(&window_ms.to_le_bytes());
+    vec![
+        Instruction { program_id: PID, accounts: lobby, data: open },
+        Instruction { program_id: PID, accounts: vec![auth.clone(), w(t.arena)], data: gate },
+        Instruction { program_id: PID, accounts: vec![auth, w(t.arena), ro(t.world)], data: d8("global", "end_sim").to_vec() },
+    ]
+}
+
+fn b64enc(d: &[u8]) -> String {
+    const A: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut s = String::new();
+    for c in d.chunks(3) {
+        let n = (c[0] as u32) << 16 | (*c.get(1).unwrap_or(&0) as u32) << 8 | *c.get(2).unwrap_or(&0) as u32;
+        for i in 0..4 {
+            s.push(if i <= c.len() { A[(n >> (18 - 6 * i) & 63) as usize] as char } else { '=' });
+        }
+    }
+    s
+}
+
+/// A12 (devnet arena 1 after the A6/A12 agent matches): a full 12-agent gated match leaves the arena DONE with
+/// gate_mode 1 and agent_mask 0xFFF, so a phone's join_lobby is refused (GateBadArg 6113, the relay's "AI-agent match"
+/// text) and `set_gate(REALTIME)` alone is refused (P7). The script's one transaction brings it back: realtime, no
+/// agents, DONE (not joinable until a host opens the next lobby), the same match pointer and window; after the next
+/// `open_lobby` a phone joins.
+#[test]
+fn a12_arena_back_to_realtime_after_a_gated_match() {
+    let (mut t, _) = play(&Play { name: "a12-realtime", seed: seed32(2), mask: 0xFFF, final_slots: None, sched: Sched::W2(2), drop_kind: 0 });
+    let a = t.arena_data();
+    assert_eq!((a[A_STATUS], a[G_MODE], u16at(&a, G_AGENTS), a[G_OVER]), (AS_DONE, 1, 0xFFF, 1), "the state devnet arena 1 is in");
+    let (old_m, win) = (t.m, u32at(&a, G_WINDOW));
+    assert_eq!(pk(&a, A_MATCH), old_m);
+    // A12_DUMP=<dir>: this state as `solana-test-validator --account` files + the (test-only) authority key, for the
+    // script's own run on a local validator (docs/proof/A12-hosting.md)
+    if let Ok(dir) = std::env::var("A12_DUMP") {
+        let dir = std::path::Path::new(&dir);
+        std::fs::create_dir_all(dir).unwrap();
+        let mut keys = vec![t.arena, t.world, t.m];
+        keys.extend(t.inputs);
+        for k in keys {
+            let acc = t.svm.get_account(&k).unwrap();
+            assert_eq!(b64(&b64enc(&acc.data)), acc.data, "base64 round trip");
+            let j = format!(
+                "{{\"pubkey\":\"{k}\",\"account\":{{\"lamports\":{},\"data\":[\"{}\",\"base64\"],\"owner\":\"{}\",\"executable\":false,\"rentEpoch\":0,\"space\":{}}}}}",
+                acc.lamports,
+                b64enc(&acc.data),
+                acc.owner,
+                acc.data.len()
+            );
+            std::fs::write(dir.join(format!("{k}.json")), j).unwrap();
+        }
+        std::fs::write(dir.join("authority.json"), format!("{:?}", t.auth.to_bytes().to_vec())).unwrap();
+    }
+    // before: the phone is refused, and set_gate(REALTIME) alone is refused while agents hold seats
+    assert!(custom(&t.human_join(0).unwrap_err(), 6113), "phone join refused on the gated arena");
+    assert!(custom(&t.set_gate(0, 0).unwrap_err(), 6113), "set_gate(0) with agent_mask 0xFFF");
+    // the plan, one transaction
+    let ixs = realtime_ixs(&t);
+    let k = t.auth.insecure_clone();
+    t.send(&ixs, &[&k]).unwrap();
+    let a = t.arena_data();
+    assert_eq!((a[A_STATUS], a[G_MODE], u16at(&a, G_AGENTS), u16at(&a, A_HUMAN_MASK), a[G_OVER]), (AS_DONE, 0, 0, 0, 0));
+    assert_eq!((pk(&a, A_MATCH), u32at(&a, G_WINDOW)), (old_m, win), "match pointer and window unchanged");
+    assert_eq!(t.match_data()[M_STATUS], ST_COMPLETED, "the old Match is untouched");
+    // between matches: nothing to join (BadArenaState 6025, the relay's "Wait for the next lobby"), no gate refusal
+    let e = t.human_join(0).unwrap_err();
+    assert!(custom(&e, 6025) && !custom(&e, 6113), "{e}");
+    // the next host's lobby: realtime, a phone takes a former agent seat
+    t.create_dealt([31; 32]);
+    t.open_lobby();
+    let a = t.arena_data();
+    assert_eq!((a[A_STATUS], a[G_MODE]), (AS_LOBBY, 0));
+    t.human_join(0).unwrap();
+    t.human_join(11).unwrap();
+    assert_eq!(u16at(&t.arena_data(), A_HUMAN_MASK), 0x801);
+    println!("A12: gated DONE (agents 0xFFF) -> one tx [open_lobby, set_gate(0), end_sim] -> realtime DONE; next lobby joinable");
+}
