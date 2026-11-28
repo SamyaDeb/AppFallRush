@@ -2,7 +2,8 @@
 # The box also runs other live services (nginx sites, the live game's containers): this project only ADDS three
 # containers, all on loopback, and touches nothing else. Run by scripts/arena-vps-deploy.sh:
 #   docker compose -p arena --env-file /opt/arena/compose.env -f /opt/arena/current/infra/arena/vps/docker-compose.yml up -d
-# /opt/arena/compose.env (not secret): ARENA_UID, ARENA_GID (the host user `arena`), ARENA_TAG (the release commit).
+# /opt/arena/compose.env (not secret): ARENA_UID, ARENA_GID (the host user `arena`), ARENA_TAG (the release commit);
+# ARENA_<SVC>_TAG (optional) pins one service to another release (`arena-vps-deploy.sh --only <svc>`).
 # Images are built beforehand with `docker build` (one at a time, nice 19); compose never builds.
 #
 # network_mode: host: every service binds 127.0.0.1 itself (no published ports, no new docker network, no iptables
@@ -31,7 +32,7 @@ x-arena: &arena
 services:
   arena-gateway:
     <<: *arena
-    image: arena-gateway:${ARENA_TAG:?}
+    image: arena-gateway:${ARENA_GATEWAY_TAG:-${ARENA_TAG:?}}
     container_name: arena-gateway
     env_file: [/etc/arena/gateway.env]
     environment:
@@ -47,7 +48,7 @@ services:
 
   arena-bridge:
     <<: *arena
-    image: arena-bridge:${ARENA_TAG:?}
+    image: arena-bridge:${ARENA_BRIDGE_TAG:-${ARENA_TAG:?}}
     container_name: arena-bridge
     env_file: [/etc/arena/bridge.env]
     environment:
@@ -69,7 +70,7 @@ services:
 
   arena-relay:
     <<: *arena
-    image: arena-relay:${ARENA_TAG:?}
+    image: arena-relay:${ARENA_RELAY_TAG:-${ARENA_TAG:?}}
     container_name: arena-relay
     volumes:
       - /etc/arena/relay-chain.json:/etc/arena/relay-chain.json:ro

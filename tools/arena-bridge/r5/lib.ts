@@ -164,7 +164,11 @@ export async function must(rpc: Rpc, ixs: TransactionInstruction[], signers: Key
 }
 
 export async function info(rpc: Rpc, k: PublicKey, commitment = rpc === base ? "confirmed" : "processed") {
-  return (await rpc.getMultipleAccounts([k.toBase58()], commitment)).value[0];
+  // A6 devnet: public RPCs drop a connection now and then; transport errors are retried (5 tries), results are not
+  for (let i = 0; ; i++) {
+    try { return (await rpc.getMultipleAccounts([k.toBase58()], commitment)).value[0]; }
+    catch (e) { if (i >= 4 || !/connect|timeout|fetch|ECONN|socket|429|5\d\d/i.test(String((e as Error)?.message ?? e))) throw e; await sleep(500 * (i + 1)); }
+  }
 }
 export async function waitFor<T>(f: () => Promise<T | null | undefined | false>, ms: number, every = 250): Promise<T | null> {
   for (const until = Date.now() + ms; Date.now() < until; ) { const v = await f().catch(() => null); if (v) return v as T; await sleep(every); }

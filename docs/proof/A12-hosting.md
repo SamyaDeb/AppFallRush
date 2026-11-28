@@ -121,3 +121,39 @@ After the devnet deploy: `/etc/arena/gateway.env` gets `ARENA_CHAIN=bridge` + th
 `/etc/arena/bridge.env` gets the `infra/arena/env/bridge.env.example` values. Key files go in `/etc/arena/keys` (0600
 arena). Set `ARENA_BRIDGE_MODE=` (empty) in `/opt/arena/compose.env`, then redeploy **between matches**. A redeploy
 never overwrites the certbot-managed nginx file; it prints a note if the repo copy differs.
+
+## Devnet switch (Phase F step 3, 2026-11-28 13:15 UTC, branch `fin/f2-devnet`)
+
+Same rule: add only; nothing outside Arena's own files and containers was touched.
+
+| Change | Where |
+|---|---|
+| key files (paths only in env): `game-authority.json`, `bridge-decide-payer.json`, `bridge-crank-payer.json`, `seat-master.env` (0600) and `house-claim.pub` (0400; one public key, the FIN-01 claim wallet `CPweGA4k…CudVVv`) | `/etc/arena/keys/`, owner `arena` (the containers' uid: the gateway refuses a claim file it does not own; root 0600 would be unreadable to it), mounted read-only. Not uploaded: the deployer (upgrade authority), the house claim keypair. sha256 of each file equal to the Mac's copy. |
+| `/etc/arena/bridge.env` | `ARENA_NET=devnet`, program `7KUt…gwv4`, version 1.2, W3c, `ARENA_IDS=1,2`, `ER_VALIDATOR=MAS1Dt9q…zk57`, `VRF_QUEUE=5hBR571x…5Tc`, `BASE_RPC_URL` = the owner's Helius devnet URL (secret: written from stdin, never on a command line or in a log), `ER_RPC_URL` = `CRANK_ER_RPC_URL` = `https://devnet-as.magicblock.app`, the four key paths, the bridge token (kept) |
+| `/etc/arena/gateway.env` | `ARENA_CHAIN=bridge`, `ARENA_PUBLIC_URL=https://app.fallrush.fun`, `ARENA_SEAT_FILL=house`, `ARENA_HOUSE_CLAIM_PUBKEY_FILE=/etc/arena/keys/house-claim.pub` + `ARENA_HOUSE_CLAIM_PIN` (same key), the four secrets kept; no `ARENA_LOCAL_STACK`. **No `ARENA_ER_RPC_URL`**: the gateway's reqwest is built without TLS, so an https rollup RPC never answers (the first devnet world sat at beat 0 for 10 min, and a restart hung in resume); without it the gateway reads the chain World through the bridge's `/world` (as designed). [FOLLOW-UP: enable a rustls feature or keep it unset.] |
+| `/opt/arena/compose.env` | `ARENA_BRIDGE_MODE=` (empty: the real bridge, no `--emulator`) |
+| mock copies | `/etc/arena/mock-20261128T131504Z/` (the mock env files + compose.env), `/var/lib/arena/mock-20261128T131504Z/{gateway,bridge}` (2 mock worlds, emulator WAL); fresh `/var/lib/arena/{gateway,bridge}` (arena 0700) |
+
+Only `arena-gateway` and `arena-bridge` were recreated (`docker compose … up -d --no-deps --force-recreate`); the relay
+kept running. Logs at start: bridge `{"ev":"listening","arenas":[1,2],"emulator":false}`; gateway `house seats carry
+claim key CPweGA4k5uii9rwqywn7stgMomGEpTuY19JA15CudVVv (house champion, operator-claimed)`, `listening … (chain: bridge)`.
+`https://app.fallrush.fun/healthz` → `{"chain":"bridge","ok":true,...}`; `/internal`, `/metrics` 404. Check before /
+after (`/opt/arena/check-{before,after}-devnet.txt`): every other server_name identical (cardflex, dev3pack, play,
+srv2163833 301/200; gs1/gs2 301/400; default 404/200), the set of other containers identical
+(`/opt/arena/others-{before,after}-devnet.txt`).
+
+### Gateway-only redeploy (`--only gateway`)
+
+`scripts/arena-vps-deploy.sh --only gateway|bridge|relay` (new): uploads the sources, builds ONE image from the current
+commit, pins it in `compose.env` as `ARENA_<SVC>_TAG` (compose: `image: arena-<svc>:${ARENA_<SVC>_TAG:-${ARENA_TAG}}`),
+recreates only that container (`--no-deps`), no site upload, no nginx change, before/after host + container checks.
+
+| When (UTC) | Container | Image tag = commit | Why |
+|---|---|---|---|
+| 13:27 | arena-gateway | `56e7c78d745c` (fin/f2-devnet; its `services/arena-gateway` is identical to arena `96a1581`: Byte watch rid `r-<hex>-w-<hex>-s<slot>` resolves to its world) | lead request |
+| — | arena-bridge, arena-relay | `96714fefdd3b` (unchanged) | |
+
+Every other server_name and container unchanged after it (script output). Note: a world created at 13:16:42 through the
+public `POST /v1/start` (user agent `fall-rush-budget-probe/1.0`, a Byte seat + 11 house seats) was running on arena 1
+when the gateway was recreated; it resumed after the `ARENA_ER_RPC_URL` fix and went on. Public `/v1/start` on
+ARENA_CHAIN=bridge spends devnet SOL from the game authority (≈ 0.017 SOL per match): [AKASH: rate-limit or gate it].

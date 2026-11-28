@@ -23,6 +23,10 @@
 // Crown (FIN-01): the house seats carry the run's throwaway claim key (scripts/a4-r5.sh, R5_HOUSE_CLAIM_PUBKEY); a house
 // champion's receipt must have VAULT and its Crown asset must be owned by the ArenaVault PDA (`settle.crownGate`);
 // R5_CLAIM=1 then claims it with that key (claim.ts) and records the result.
+// A6 devnet (R5_REMOTE=1, scripts/a6-devnet-matches.sh): the gateway + bridge are the VPS containers (A12), reached
+// through an SSH tunnel on R5_GATEWAY_PORT / R5_BRIDGE_PORT; nothing is spawned except `ssh … docker logs -f` per
+// container (R5_SSH_KEY, R5_SSH_HOST; never logged) for the bridge's lifecycle lines and the gateway's alerts. No kill,
+// no harness stand-in, no restart in this mode. Every log line is written with `api-key=` values redacted.
 import { spawn, type ChildProcess } from "node:child_process";
 import { createWriteStream, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { gzipSync } from "node:zlib";
@@ -37,7 +41,8 @@ import { crownGate, runVerdict } from "./gates.ts";
 import { runStateDirs } from "./statedir.ts";
 import { CommitHoldProxy } from "./proxy.ts";
 import { killBeat, killWindow, splitForKill, waitPartial } from "./kill.ts";
-import { BASE_URL, E, P, ROOT, X, base, decodeDrops, decodeMarket, decodeReceipt, er, fnv64, info, loadKp, send, waitFor, ONE_RUSH, MARKETS } from "./lib.ts";
+import { Rpc, httpTransport } from "../src/rpc.ts";
+import { BASE_URL, ER_URL, E, P, ROOT, X, base, decodeDrops, decodeMarket, decodeReceipt, er, fnv64, info, loadKp, send, waitFor, ONE_RUSH, MARKETS } from "./lib.ts";
 
 // ------------------------------------------------------------------ config
 const env = process.env;
@@ -62,7 +67,9 @@ const KILL_WAIT_MS = Number(env.R5_KILL_WAIT_MS ?? 15_000), KILL_MAX_TRIES = Num
 const RESTART_MS = Number(env.R5_RESTART_MS ?? 1500);
 const MATCH_TIMEOUT_MS = Number(env.R5_MATCH_TIMEOUT_MS ?? 90 * 60_000);
 const ARENAS = (env.R5_ARENAS ?? "5,6").split(",").map(Number);
-const GW_BIN = env.R5_GATEWAY_BIN!;
+const REMOTE = env.R5_REMOTE === "1";
+if (REMOTE && (KILL !== "none" || STANDIN)) throw new Error("R5_REMOTE=1: no kills and no Track F stand-in on the VPS stack");
+const GW_BIN = env.R5_GATEWAY_BIN ?? "";
 const GW_PORT = Number(env.R5_GATEWAY_PORT ?? 8790), BR_PORT = Number(env.R5_BRIDGE_PORT ?? 8791);
 const GW = `http://127.0.0.1:${GW_PORT}`, BR = `http://127.0.0.1:${BR_PORT}`;
 // --kill mid-beat: the gateway talks to the bridge through the commit-hold proxy (proxy.ts)
@@ -70,7 +77,7 @@ const PROXY_PORT = Number(env.R5_BRIDGE_PROXY_PORT ?? 8792);
 const proxy = KILL === "mid-beat" ? new CommitHoldProxy({ host: "127.0.0.1", port: BR_PORT }) : null;
 if (proxy) await proxy.listen(PROXY_PORT);
 const ENV_DIR = env.R5_ENV_DIR ?? join(homedir(), ".config/fall-rush/arena-r5");
-if (!RUN_DIR || !GW_BIN) throw new Error("R5_RUN_DIR and R5_GATEWAY_BIN are required (run through scripts/a4-r5.sh)");
+if (!RUN_DIR || (!GW_BIN && !REMOTE)) throw new Error("R5_RUN_DIR and R5_GATEWAY_BIN are required (run through scripts/a4-r5.sh)");
 mkdirSync(RUN_DIR, { recursive: true });
 const gwSecrets = loadEnvFile(join(ENV_DIR, "gateway.env"), true); // 0600, never printed
 const SERVICE = gwSecrets.ARENA_SERVICE_TOKEN;
@@ -78,7 +85,9 @@ const wallet = loadKp(env.R5_AUTHORITY ?? join(homedir(), ".config/solana/id.jso
 const buyer = loadKp(join(STATE, "keys/buyer.json"));
 const maps: PublicKey[] = JSON.parse(readFileSync(join(STATE, "setup.json"), "utf8")).maps.map((k: string) => new PublicKey(k));
 const T0 = Date.now();
-const note = (s: string) => { const l = `[${((Date.now() - T0) / 1000).toFixed(1)}s] ${s}`; console.log(l); events.write(l + "\n"); };
+/** an RPC URL's key never reaches a log or a result file */
+export const redact = (s: string) => s.replace(/api-key=[^&\s"']+/gi, "api-key=<redacted>");
+const note = (s: string) => { const l = redact(`[${((Date.now() - T0) / 1000).toFixed(1)}s] ${s}`); console.log(l); events.write(l + "\n"); };
 const events = createWriteStream(join(RUN_DIR, "driver.log"), { flags: "a" });
 
 function rng(seed: number) { let s = seed >>> 0; return () => { s = (s + 0x6d2b79f5) >>> 0; let t = s; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
@@ -90,6 +99,8 @@ class Proc {
   name: string; cmd: string; args: string[]; envx: Record<string, string>; log: ReturnType<typeof createWriteStream>;
   child: ChildProcess | null = null; starts = 0; kills: { at: number; signal: string; why: string }[] = [];
   onLine: ((l: string) => void) | null = null;
+  /** R5_REMOTE: the `docker logs -f` tail is re-opened (from a few seconds back) if ssh drops, until stop() */
+  respawn: (() => string[]) | null = null; stopping = false;
   constructor(name: string, cmd: string, args: string[], envx: Record<string, string>) {
     this.name = name; this.cmd = cmd; this.args = args; this.envx = envx;
     this.log = createWriteStream(join(RUN_DIR, `${name}.log`), { flags: "a" });
@@ -99,13 +110,18 @@ class Proc {
     this.log.write(`\n=== ${this.name} start #${this.starts} ${new Date().toISOString()}\n`);
     const c = spawn(this.cmd, this.args, { env: { ...process.env, ...this.envx }, stdio: ["ignore", "pipe", "pipe"], cwd: ROOT });
     let buf = "";
-    const take = (d: Buffer) => { this.log.write(d); buf += d.toString(); let i; while ((i = buf.indexOf("\n")) >= 0) { const l = buf.slice(0, i); buf = buf.slice(i + 1); this.onLine?.(l); } };
+    const take = (d: Buffer) => { const t = redact(d.toString()); this.log.write(t); buf += t; let i; while ((i = buf.indexOf("\n")) >= 0) { const l = buf.slice(0, i); buf = buf.slice(i + 1); this.onLine?.(l); } };
     c.stdout!.on("data", take); c.stderr!.on("data", take);
-    c.on("exit", (code, sig) => { this.log.write(`=== ${this.name} exit code ${code} signal ${sig}\n`); if (this.child === c) this.child = null; });
+    c.on("exit", (code, sig) => {
+      this.log.write(`=== ${this.name} exit code ${code} signal ${sig}\n`);
+      if (this.child === c) this.child = null;
+      if (this.respawn && !this.stopping) setTimeout(() => { if (!this.stopping && !this.child) { this.args = this.respawn!(); this.start(); } }, 2000);
+    });
     this.child = c;
   }
   async stop(signal: NodeJS.Signals, why: string) {
     const c = this.child;
+    this.stopping = true;
     if (!c) return;
     this.kills.push({ at: Date.now() - T0, signal, why });
     const done = new Promise<void>((r) => c.once("exit", () => r()));
@@ -116,11 +132,13 @@ class Proc {
 }
 async function healthy(url: string, ms = 60_000) { return !!(await waitFor(async () => (await fetch(`${url}/healthz`, { signal: AbortSignal.timeout(2000) })).ok, ms, 200)); }
 
-const bridge = new Proc("bridge", process.execPath, ["--no-warnings", join(ROOT, "tools/arena-bridge/src/main.ts")], {
+const sshArgs = () => ["-o", "BatchMode=yes", "-o", "ConnectTimeout=30", "-o", "ServerAliveInterval=15", ...(env.R5_SSH_CONTROL ? ["-o", "ControlMaster=no", "-o", `ControlPath=${env.R5_SSH_CONTROL}`] : []), "-i", env.R5_SSH_KEY!, env.R5_SSH_HOST!];
+const SINCE = new Date().toISOString();
+const bridge = REMOTE ? new Proc("bridge", "ssh", [...sshArgs(), `docker logs -f --since ${SINCE} arena-bridge`], {}) : new Proc("bridge", process.execPath, ["--no-warnings", join(ROOT, "tools/arena-bridge/src/main.ts")], {
   ARENA_W3C: "1", ARENA_BRIDGE_ENV_FILE: join(ENV_DIR, "bridge.env"), ARENA_IDS: ARENAS.join(","), ARENA_PROGRAM_VERSION: env.R5_PROGRAM_VERSION ?? "1.2",
   ARENA_BRIDGE_DATA: RUN_STATE.bridgeData, ARENA_BRIDGE_PORT: String(BR_PORT), ARENA_GATEWAY_URL: GW, ARENA_NET: "local",
 });
-const gateway = new Proc("gateway", GW_BIN, [], {
+const gateway = REMOTE ? new Proc("gateway", "ssh", [...sshArgs(), `docker logs -f --since ${SINCE} arena-gateway`], {}) : new Proc("gateway", GW_BIN, [], {
   ...gwSecrets, ARENA_CHAIN: "bridge", ARENA_LOCAL_STACK: "1", ARENA_BRIDGE_URL: proxy ? `http://127.0.0.1:${PROXY_PORT}` : BR, ARENA_ER_RPC_URL: "http://127.0.0.1:7799", ARENA_MAPS_DIR: join(ROOT, "maps"),
   ARENA_STATE_DIR: RUN_STATE.gatewayState, ARENA_BIND: `127.0.0.1:${GW_PORT}`, ARENA_PUBLIC_URL: GW, ARENA_PACE: PACE, ARENA_SEAT_FILL: "house",
   ...(CLAIM_PUB_FILE ? { ARENA_HOUSE_CLAIM_PUBKEY_FILE: CLAIM_PUB_FILE, ARENA_HOUSE_CLAIM_PIN: CLAIM_PUB } : {}),
@@ -128,10 +146,12 @@ const gateway = new Proc("gateway", GW_BIN, [], {
 // bridge log lines (JSON on stderr): per match lifecycle and stats
 const bridgeEv: { ev: string; m?: string; [k: string]: any }[] = [];
 bridge.onLine = (l) => { if (!l.startsWith("{")) return; try { const o = JSON.parse(l); if (o.ev !== "tx" || o.what) bridgeEv.push(o); } catch {} };
+if (REMOTE) for (const p of [bridge, gateway]) p.respawn = () => [...p.args.slice(0, -1), p.args[p.args.length - 1].replace(/--since \S+/, `--since ${new Date(Date.now() - 5000).toISOString()}`)];
 const gwAlerts: any[] = [];
 gateway.onLine = (l) => { if (!l.includes('"level":"alert"')) return; try { gwAlerts.push({ t: Date.now() - T0, ...JSON.parse(l) }); } catch {} };
 
 async function restartBridge(signal: NodeJS.Signals, why: string) {
+  if (REMOTE) throw new Error(`restartBridge (${why}): never on the VPS stack`);
   await bridge.stop(signal, why);
   await sleep(signal === "SIGKILL" ? RESTART_MS : 200);
   bridge.start();
@@ -152,6 +172,12 @@ async function metricsP0(): Promise<number> {
   return Number(/arena_p0_total (\d+)/.exec(t)?.[1] ?? NaN);
 }
 
+// the gate watcher's own client: a short timeout, so one dropped request (devnet-as) cannot hide a run of short beats
+// (devnet m3: 3 poll errors at the 15 s default hid beats 38-45 of 5-71 ticks each)
+// (devnet m5: 7 poll errors hid the gates of two 60-tick Final beats): R5_WATCHERS independent pollers (default 1 on the
+// local stack, 3 with R5_REMOTE), each with its own client, started staggered; the first to see a gate records it
+const WATCHERS = Number(env.R5_WATCHERS ?? (REMOTE ? 3 : 1));
+const erWatch = Array.from({ length: WATCHERS }, (_, k) => new Rpc(httpTransport(ER_URL, Number(env.R5_WATCH_TIMEOUT_MS ?? 2500)), `er-watch-${k}`));
 // ------------------------------------------------------------------ one match
 interface Gate { beat: number; arenaBeat: number; gateTick: number; tick: number; hash: string; t: number; round: number; phase: number; bytes: Buffer }
 let running = 0;
@@ -164,7 +190,14 @@ async function playMatch(i: number): Promise<any> {
   const res: any = { match: i, seed: SEED, rounds: ROUNDS, econ: ECON, kill: KILL, pace: PACE, houseClaim: CLAIM_PUB || null };
   // create (Busy = no free arena: wait, restart the bridge first if a Track F stand-in left an arena leased)
   let created: any = null;
-  for (let a = 0; a < 40 && !created; a++) {
+  // A6 devnet: R5_ATTACH_WORLD=<id> drives an already running world (its house seats act from now on; gates before the
+  // attach are missing, so such a run is never a gated proof); R5_CREATE_TRIES (default 40 × 10 s) waits for a free arena
+  if (env.R5_ATTACH_WORLD) {
+    const w = env.R5_ATTACH_WORLD;
+    created = { id: w, seats: (await (await fetch(`${GW}/replay/${w}`)).json()).seats, attached: true };
+    res.attached = true;
+  }
+  for (let a = 0; a < Number(env.R5_CREATE_TRIES ?? 40) && !created; a++) {
     if (pendingRestart.length && running === 0) { const why = pendingRestart.join(","); pendingRestart = []; await restartBridge("SIGTERM", `release arenas after the harness settle (${why})`); }
     const c = await gw("POST", "/internal/v1/worlds", { rounds: ROUNDS }, 400_000).catch((e) => ({ error: String(e) }));
     if (c.id) { created = c; break; }
@@ -191,10 +224,11 @@ async function playMatch(i: number): Promise<any> {
   let stop = false, lastA: any = null, lastW: any = null, dropCount = 0;
   const onGate: ((g: Gate) => void)[] = [], onAdvance: ((beat: number) => void)[] = [];
   let pollErr = 0;
-  const watcher = (async () => {
+  const watcher = Promise.all(erWatch.map(async (cli, k) => {
+    await sleep(k * 30);
     while (!stop) {
       try {
-        const v = (await er.getMultipleAccounts([arena.toBase58(), worldAcc.toBase58(), drops.toBase58()])).value;
+        const v = (await cli.getMultipleAccounts([arena.toBase58(), worldAcc.toBase58(), drops.toBase58()])).value;
         if (v[0] && v[1]) {
           const a = decodeArena(v[0].data), w = decodeWorldAcc(v[1].data);
           lastA = a; lastW = w;
@@ -213,7 +247,7 @@ async function playMatch(i: number): Promise<any> {
       } catch { pollErr++; }
       await sleep(25);
     }
-  })();
+  }));
 
   // ---- spectator frames (what the gateway displays)
   const verify: any[] = [], reloads: any[] = [], chainEv: Record<string, Set<string>> = { commit: new Set(), reveal: new Set(), advance: new Set(), settle: new Set(), abort: new Set() };
@@ -396,7 +430,7 @@ async function playMatch(i: number): Promise<any> {
 
   // ---- collect
   const replay = await (await fetch(`${GW}/replay/${world}`)).json().catch(() => null) as any;
-  writeFileSync(join(RUN_DIR, `m${i}-replay.json`), JSON.stringify(replay));
+  writeFileSync(join(RUN_DIR, `m${i}-replay.json`), redact(JSON.stringify(replay)));
   const recs: any[] = replay?.beats ?? [];
   const cmp = { replayBeats: recs.length, chainGates: gates.size, compared: 0, equal: 0, mismatch: [] as any[], missingChain: [] as number[], notVerified: [] as number[], tickDiff: [] as any[], verifyFrames: verify.length, verifyOk: 0, verifyBad: [] as any[], verifyMissingChain: 0, reloads: reloads.length };
   for (const rec of recs) {
@@ -462,12 +496,12 @@ async function playMatch(i: number): Promise<any> {
     ...res, outcome, champion: settle?.champion, chainStatus: settle?.status, wallS: (tEnd - t0) / 1000,
     beats: recs.length, decisionBeats: intents.decisionBeats, beatMs: { n: beatMs.length, p50: pct(beatMs, 0.5), p95: pct(beatMs, 0.95), max: pct(beatMs, 1), perBeat: gs.slice(1).map((g, k) => [g.beat, g.t - gs[k].t, g.gateTick - gs[k].gateTick]) },
     preview: cmp, p0: { total: cmp.mismatch.length + cmp.verifyBad.length + cmp.reloads + p0Alerts.length, alerts: p0Alerts, gatewayCounterGlobal: await metricsP0().catch(() => null) },
-    intents, tx: { commitEvents: chainEvN.commit, commitTxs: chainEv.commit.size, revealEvents: chainEvN.reveal, revealTxs: chainEv.reveal.size, advanceEvents: chainEvN.advance, advanceTxs: chainEv.advance.size, settleTx: [...chainEv.settle], abortTx: [...chainEv.abort] },
+    intents, tx: { commitEvents: chainEvN.commit, commitTxs: chainEv.commit.size, revealEvents: chainEvN.reveal, revealTxs: chainEv.reveal.size, advanceEvents: chainEvN.advance, advanceTxs: chainEv.advance.size, settleTx: [...chainEv.settle], abortTx: [...chainEv.abort], sample: { commit: [...chainEv.commit].slice(0, 3), reveal: [...chainEv.reveal].slice(0, 3), advance: [...chainEv.advance].slice(0, 3) } },
     bridge: fin ? fin.stats : null, bridgeAlerts: bstats.filter((e) => /ALERT|error|retry/.test(e.ev)).map((e) => ({ ev: e.ev, err: e.err ?? e.reason })), bridgeResume: bridgeEv.filter((e) => e.ev === "resume" || (e.ev === "resumed" && e.m === m.toBase58())),
     crankCu, kill, econ, harnessSettle, settle, gatewayAlerts: myAlerts.filter((a) => !/P0/.test(a.what)).slice(0, 50),
     ws: { frames: wsFrames, reconnects: wsReconnects }, pollErrors: pollErr,
   };
-  writeFileSync(join(RUN_DIR, `m${i}.json`), JSON.stringify(result, (_k, v) => (typeof v === "bigint" ? v.toString() : v instanceof Uint8Array ? Buffer.from(v).toString("hex") : v), 1));
+  writeFileSync(join(RUN_DIR, `m${i}.json`), redact(JSON.stringify(result, (_k, v) => (typeof v === "bigint" ? v.toString() : v instanceof Uint8Array ? Buffer.from(v).toString("hex") : v), 1)));
   note(`m${i}: ${outcome} champion ${settle?.champion} chain ${settle?.status} beats ${recs.length} gates ${gates.size} equal ${cmp.equal}/${cmp.compared} P0 ${result.p0.total} wall ${result.wallS}s`);
   return result;
 }
@@ -537,7 +571,7 @@ const summary = {
 // one overall verdict (gates.ts): every gate check of every match; the exit code follows it
 const verdict = runVerdict(results, { econ: ECON, kill: KILL, claimPub: CLAIM_PUB || null });
 const out = { ...summary, pass: verdict.pass, failed: verdict.failed, crownGate: verdict.crownGate, gates: { run: verdict.run, perMatch: verdict.perMatch } };
-writeFileSync(join(RUN_DIR, "summary.json"), JSON.stringify(out, null, 1));
+writeFileSync(join(RUN_DIR, "summary.json"), redact(JSON.stringify(out, null, 1)));
 note(`summary: ${JSON.stringify(summary.perMatch)}`);
 note(`R5 run: ${summary.finished}/${summary.matches} completed on chain, P0 ${summary.p0Total}; gate ${verdict.pass ? "PASS" : `FAIL (${verdict.failed.join(", ")})`}`);
 process.exit(verdict.pass ? 0 : 1);

@@ -1,0 +1,35 @@
+{
+ "commit": "cc9d216c0c7351d85b92d4a3bda5c6e37e8faeb0",
+ "started": "20261128T134021Z",
+ "net": "devnet",
+ "stack": "VPS app.fallrush.fun (A12) images :96714fefdd3b, ARENA_CHAIN=bridge, bridge ARENA_NET=devnet",
+ "program": "7KUtUjMqAB2dy5e15DDdcSPkXCtSNuxX7d3Ef6aGgwv4",
+ "so_sha256": "52363e6c9e90204eae77837970e8921c7fd5b6979dd38b344ba8180565fae7f1",
+ "er": "https://devnet-as.magicblock.app",
+ "validator": "MAS1Dt9qreoRMQ14YQuhg8UTZMMzDdKhmkZMECCzk57",
+ "base": "Solana devnet (Helius RPC; key not recorded)",
+ "arenas": [
+  1,
+  2
+ ],
+ "args": {
+  "matches": 1,
+  "seed": 9,
+  "rounds": "full",
+  "econ": "bridge",
+  "pace": "1",
+  "kill": "none"
+ },
+ "houseClaimPubkey": "CPweGA4k5uii9rwqywn7stgMomGEpTuY19JA15CudVVv",
+ "gatewayHealth": {
+  "chain": "bridge",
+  "ok": true,
+  "stalled": [],
+  "worlds": 2
+ },
+ "host": {
+  "node": "v24.21.0"
+ },
+ "ended": "20261128T140453Z",
+ "driverExit": 1
+}

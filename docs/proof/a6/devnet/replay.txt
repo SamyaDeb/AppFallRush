@@ -1,0 +1,10 @@
+# A6 devnet: offline byte-exact replay of every run dump (2026-11-28T18:12:17Z, 2191dd7, scripts/a6-replay-check.sh)
+docs/proof/a6/devnet/20261128T134021Z-attach-orphan-cc9d216/m1-replay.json: MISMATCH 164 beat gates byte-exact, but beats [0, 1, 2, 3, 4, 5, 6] have no chain gate in the dump (not compared)
+docs/proof/a6/devnet/20261128T140536Z-m1-c9e827a/m1-replay.json: replay = chain World bytes at the start (not dumped) + all 199 beat gates (199 dumped); DONE at tick 11046, champion slot 4, hash 01264160c5681129
+docs/proof/a6/devnet/20261128T143408Z-m2-3faf9f1/m1-replay.json: replay = chain World bytes at the start (not dumped) + all 170 beat gates (170 dumped); DONE at tick 9103, champion slot 0, hash 57f7fde1fe9608a4
+docs/proof/a6/devnet/20261128T145901Z-m3-693cc14/m1-replay.json: MISMATCH 156 beat gates byte-exact, but beats [38, 39, 40, 41, 42, 43, 44, 45] have no chain gate in the dump (not compared)
+docs/proof/a6/devnet/20261128T152402Z-m4-a274446/m1-replay.json: replay = chain World bytes at the start (not dumped) + all 181 beat gates (181 dumped); DONE at tick 12881, champion slot 7, hash ca2c710d0b46af86
+docs/proof/a6/devnet/20261128T155751Z-m5-215fe54/m1-replay.json: MISMATCH 158 beat gates byte-exact, but beats [137, 157] have no chain gate in the dump (not compared)
+docs/proof/a6/devnet/20261128T162310Z-m6-04bcac0/m1-replay.json: MISMATCH 180 beat gates byte-exact, but beats [25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37] have no chain gate in the dump (not compared)
+docs/proof/a6/devnet/20261128T171419Z-m7-906fd1b/m1-replay.json: replay = chain World bytes at the start (not dumped) + all 178 beat gates (178 dumped); DONE at tick 9712, champion slot 10, hash 335aa40073ebbf0a
+docs/proof/a6/devnet/20261128T174301Z-m8-282a8a6/m1-replay.json: replay = chain World bytes at the start (not dumped) + all 173 beat gates (173 dumped); DONE at tick 9912, champion slot 11, hash cddbf711cb80ea94

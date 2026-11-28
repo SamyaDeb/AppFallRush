@@ -1,0 +1,96 @@
+{
+ "matches": 1,
+ "finished": 1,
+ "p0Total": 0,
+ "wallS": 2861.044,
+ "bridgeStarts": 5,
+ "bridgeKills": [
+  {
+   "at": 2860983,
+   "signal": "SIGTERM",
+   "why": "end of run"
+  }
+ ],
+ "gatewayStarts": 5,
+ "perMatch": [
+  {
+   "match": 1,
+   "arena": 1,
+   "outcome": "finished",
+   "chain": "completed",
+   "champion": 4,
+   "beats": 193,
+   "decisionBeats": 21,
+   "equal": "180/180",
+   "missingChain": 13,
+   "notVerified": 0,
+   "p0": 0,
+   "wallS": 2830.737,
+   "beatMsP50": 12778,
+   "beatMsP95": 28169,
+   "nonAuto": 193,
+   "refused": 11,
+   "drop": true,
+   "bet": true,
+   "kill": null,
+   "crownGate": true,
+   "crankCuMax": 80897
+  }
+ ],
+ "pass": false,
+ "failed": [
+  "m1:display_eq_chain"
+ ],
+ "crownGate": {
+  "evaluated": 1,
+  "ok": true
+ },
+ "gates": {
+  "run": [
+   {
+    "name": "matches",
+    "ok": true
+   },
+   {
+    "name": "drop_landed",
+    "ok": true
+   },
+   {
+    "name": "crown_gate_evaluated",
+    "ok": true
+   }
+  ],
+  "perMatch": [
+   {
+    "match": 1,
+    "checks": [
+     {
+      "name": "finished",
+      "ok": true
+     },
+     {
+      "name": "display_eq_chain",
+      "ok": false,
+      "why": "equal 180/180 of 193, missing 13, verifyBad 0, reloads 0"
+     },
+     {
+      "name": "p0_zero",
+      "ok": true
+     },
+     {
+      "name": "settled_on_solana",
+      "ok": true
+     },
+     {
+      "name": "markets_settled",
+      "ok": true
+     },
+     {
+      "name": "crown_gate",
+      "ok": true
+     }
+    ]
+   }
+  ]
+ }
+}

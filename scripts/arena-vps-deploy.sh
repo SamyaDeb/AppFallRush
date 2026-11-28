@@ -12,6 +12,9 @@
 #   scripts/arena-vps-deploy.sh --check                  status codes of every other server_name (+ ours), no changes
 #   scripts/arena-vps-deploy.sh --rollback [--purge]     remove only Arena's containers, images, nginx site, site, /opt/arena;
 #                                                        --purge also /etc/arena, /var/lib/arena, the arena user, its cert
+#   scripts/arena-vps-deploy.sh --only gateway|bridge|relay   rebuild + recreate ONE container from the current commit:
+#                                                        no site upload, no nginx change; compose.env pins that service
+#                                                        with ARENA_<SVC>_TAG, the others keep their images and stay up
 #   --dry-run prints every local command and the remote scripts instead of running them.
 # Env: ARENA_VPS_ENV (default ~/.config/fall-rush/vps.env: VPS_IP, SSH_KEY = a key path; never printed)
 #      ARENA_UNITY_DIR / ARENA_TWOD_DIR (the 3D WebGL + 2D builds for the site), ARENA_APK (optional; no APK = the
@@ -19,15 +22,17 @@
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-DRY=0 MODE=deploy PURGE=0
-for a in "$@"; do
+DRY=0 MODE=deploy PURGE=0 ONLY=""
+while [ $# -gt 0 ]; do
+  a="$1"; shift
   case "$a" in
+    --only) ONLY="${1:-}"; shift; case "$ONLY" in gateway|bridge|relay) ;; *) echo "--only gateway|bridge|relay" >&2; exit 2;; esac ;;
     --dry-run) DRY=1 ;;
     --rollback) MODE=rollback ;;
     --purge) PURGE=1 ;;
     --check) MODE=check ;;
     --site) MODE=site ;;
-    *) echo "usage: $0 [--dry-run] [--check] [--site] [--rollback [--purge]]" >&2; exit 2 ;;
+    *) echo "usage: $0 [--dry-run] [--check] [--site] [--only gateway|bridge|relay] [--rollback [--purge]]" >&2; exit 2 ;;
   esac
 done
 
@@ -50,11 +55,11 @@ run() { if [ "$DRY" = 1 ]; then printf '+ %s\n' "$*"; else "$@"; fi; }
 # remote <phase>: runs the phase of the remote script below on the VPS as root (dry run: prints it)
 remote() {
   if [ "$DRY" = 1 ]; then
-    printf '+ ssh root@<VPS_IP> PHASE=%s TAG=%s PURGE=%s bash -c <<REMOTE\n' "$1" "$TAG" "$PURGE"
+    printf '+ ssh root@<VPS_IP> PHASE=%s TAG=%s PURGE=%s ONLY=%s bash -c <<REMOTE\n' "$1" "$TAG" "$PURGE" "$ONLY"
     sed -n "/^# >>> $1\$/,/^# <<< $1\$/p" "$WORK/remote.sh"; echo "REMOTE"
   else
     # the script travels as an argument, not on stdin, so docker / curl inside it can never swallow the rest of it
-    "${SSH[@]}" "PHASE=$1 TAG=$TAG PURGE=$PURGE CARGO_JOBS=${ARENA_CARGO_JOBS:-1} LANDING_B64=${LANDING_B64:-} UNITY_B64=${UNITY_B64:-} bash -c $(printf '%q' "$(cat "$WORK/remote.sh")")" < /dev/null
+    "${SSH[@]}" "PHASE=$1 TAG=$TAG PURGE=$PURGE ONLY=$ONLY CARGO_JOBS=${ARENA_CARGO_JOBS:-1} LANDING_B64=${LANDING_B64:-} UNITY_B64=${UNITY_B64:-} bash -c $(printf '%q' "$(cat "$WORK/remote.sh")")" < /dev/null
   fi
 }
 
@@ -193,6 +198,34 @@ if [ "$PHASE" = install ]; then
 fi
 # <<< install
 
+# >>> install-one
+if [ "$PHASE" = install-one ]; then
+  svc=$ONLY; U=$(echo "$svc" | tr a-z A-Z)
+  ln -sfn "$REL" /opt/arena/current
+  # compose.env: keep ARENA_TAG (the other services' release) and every other line; pin this service to $TAG
+  cp -p /opt/arena/compose.env /opt/arena/compose.env.bak
+  { grep -v "^ARENA_${U}_TAG=" /opt/arena/compose.env.bak; echo "ARENA_${U}_TAG=$TAG"; } > /opt/arena/compose.env
+  chmod 0644 /opt/arena/compose.env
+  if docker image inspect "arena-$svc:$TAG" >/dev/null 2>&1; then say "image arena-$svc:$TAG exists"; else
+    say "building arena-$svc:$TAG"
+    ( cd "$REL" && nice -n 19 docker build --build-arg CARGO_JOBS="${CARGO_JOBS:-1}" -f "infra/arena/vps/Dockerfile.$svc" -t "arena-$svc:$TAG" . )
+  fi
+  docker ps --format '{{.Names}} {{.Status}}' | grep -v '^arena-' | sort > /opt/arena/others-before.txt
+  check_hosts > /opt/arena/check-before.txt
+  docker compose -p arena --env-file /opt/arena/compose.env -f "$REL/infra/arena/vps/docker-compose.yml" up -d --no-deps "arena-$svc"
+  sleep 5
+  say "gateway: $(curl -s -m 10 http://127.0.0.1:8790/healthz || echo DOWN)"
+  say "bridge:  $(curl -s -m 10 http://127.0.0.1:8791/healthz || echo DOWN)"
+  say "relay:   $(curl -s -m 10 http://127.0.0.1:8788/status | head -c 80 || echo DOWN)"
+  check_hosts | tee /opt/arena/check-after.txt
+  if diff <(grep -v '^app\.fallrush\.fun ' /opt/arena/check-before.txt) <(grep -v '^app\.fallrush\.fun ' /opt/arena/check-after.txt); then
+    say "every other server_name answers as before"; else say "WARNING: another server_name changed status (diff above)"; fi
+  docker ps --format '{{.Names}} {{.Status}}' | grep -v '^arena-' | sort > /opt/arena/others-after.txt
+  diff <(awk '{print $1}' /opt/arena/others-before.txt) <(awk '{print $1}' /opt/arena/others-after.txt) && say "other containers: same set"
+  docker ps --filter name=arena- --format '{{.Names}} {{.Image}} {{.Status}}'
+fi
+# <<< install-one
+
 # >>> site
 # the "arena landing" nginx block (the web/site landing's CSP + routes) into the installed site file, certbot copy
 # included: replaced between its markers, or inserted before the first `location / {`. nginx -t, else restore; reload.
@@ -282,6 +315,21 @@ case "$MODE" in
     ;;
   rollback) remote rollback ;;
   deploy)
+    if [ -n "$ONLY" ]; then
+      # one service: its sources into the release dir, its image, its container. No site, no nginx.
+      SRC1=(crates maps services/arena-gateway/Cargo.toml services/arena-gateway/Cargo.lock services/arena-gateway/src
+        tools/arena-bridge/package.json tools/arena-bridge/pnpm-lock.yaml tools/arena-bridge/src tools/arena-bridge/test/fixtures/r4-local-m1-24.bin
+        packages/chain/package.json packages/chain/src/p2.ts packages/chain/src/session.ts packages/chain/src/wire.ts
+        packages/chain/src/b58.ts packages/chain/src/config.ts tools/chain-emulator/src/ws.mjs tools/p3/chain-relay.mjs
+        client-unity/Assets/StreamingAssets/fallrush-chain.js tools/mobile-relay/relay.mjs infra/arena/vps)
+      UNTAR1="tar -x --no-same-owner --warning=no-unknown-keyword -f -"
+      if [ "$DRY" = 1 ]; then echo "+ tar … ${SRC1[*]} | ssh root@<VPS_IP> 'install -d $REL && cd $REL && $UNTAR1'"; else
+        COPYFILE_DISABLE=1 tar -C "$ROOT" -c --no-mac-metadata --exclude target --exclude node_modules -f - "${SRC1[@]}" \
+          | "${SSH[@]}" "install -d -m 0755 '$REL' && cd '$REL' && $UNTAR1 && chmod -R u=rwX,go=rX ."
+      fi
+      remote install-one
+      exit 0
+    fi
     # 1. the static site (infra/arena/site/build-site.mjs), built here
     UNITY=${ARENA_UNITY_DIR:-$ROOT/client-unity/Builds/WebGLSpectate}
     TWOD=${ARENA_TWOD_DIR:-$ROOT/web/app/src/pages/arena/dist}

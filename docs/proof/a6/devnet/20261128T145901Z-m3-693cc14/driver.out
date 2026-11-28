@@ -1,0 +1,7 @@
+[0.0s] R5 driver: matches 1 parallel 1 rounds full kill none econ bridge pace 1 seed 3 arenas 1,2
+[9.6s] m1: world w-2f21ff215ba447ac match AC76u7WNNHxjBmCtpq9fzn43EmG1qdvQT3WU83wqPzxB arena 1 (12 house seats, create 8.143s)
+[10.3s] m1: bridge opened markets true, DropQueue bound true
+[1170.0s] m1: Chaos Drop bought (wind gust) at beat 138
+[1383.3s] m1: finished champion 5 chain completed beats 164 gates 156 equal 156/156 P0 0 wall 1367.495s
+[1383.4s] summary: [{"match":1,"arena":1,"outcome":"finished","chain":"completed","champion":5,"beats":164,"decisionBeats":131,"equal":"156/156","missingChain":8,"notVerified":0,"p0":0,"wallS":1367.495,"beatMsP50":6960,"beatMsP95":27890,"nonAuto":845,"refused":0,"drop":true,"bet":true,"kill":null,"crownGate":true,"crankCuMax":106460}]
+[1383.4s] R5 run: 1/1 completed on chain, P0 0; gate FAIL (m1:display_eq_chain)
