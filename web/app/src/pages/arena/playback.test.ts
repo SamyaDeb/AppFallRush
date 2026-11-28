@@ -176,9 +176,10 @@ test('events fire when the playhead reaches their tick; duplicates from a resume
 
 test('unknown messages and fields never throw', () => {
   const pb = new Playback();
-  for (const m of ['{"t":"crown","x":1}', '{"t":"market","odds":{"byte-1":2.4,"bad":"x"}}', 'nope', '{"t":"frame","tick":"x"}', '{"t":"event","kind":"chaos","tick":3,"a":1,"extra":[1]}', '{"t":"say","slot":1,"text":"hi"}', '{"t":"caster","action":"focus","focus":3}']) pb.ingest(parseMessage(m), 0);
+  // (v1.1 made `crown` a known type: one without a stage is invalid; `future_kind` stays unknown)
+  for (const m of ['{"t":"future_kind","x":1}', '{"t":"crown","x":1}', '{"t":"market","odds":{"byte-1":2.4,"bad":"x"}}', 'nope', '{"t":"frame","tick":"x"}', '{"t":"event","kind":"chaos","tick":3,"a":1,"extra":[1]}', '{"t":"say","slot":1,"text":"hi"}', '{"t":"caster","action":"focus","focus":3}']) pb.ingest(parseMessage(m), 0);
   assert.equal(pb.unknown, 1);
-  assert.equal(pb.invalid, 2);
+  assert.equal(pb.invalid, 3);
   assert.deepEqual(pb.odds, { 'byte-1': 2.4 });
   assert.equal(pb.focus, 3);
   assert.equal(pb.says.length, 1);

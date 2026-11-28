@@ -9,6 +9,7 @@
 
 pub mod bridge;
 pub mod events;
+pub mod markets;
 pub mod mock;
 pub mod refbridge;
 pub mod rpc;
@@ -114,6 +115,19 @@ pub enum ChainEvent {
     /// driving it. `tx` = the abort transaction when the bridge sent it, else empty.
     Aborted { m: MatchKeys, tx: TxRef },
     Settled { m: MatchKeys, champion: u8, tx: TxRef },
+    /// bridge-api v1.3 (markets.md §9.3): econ `OPEN_MARKETS` landed for the match; the 5 Market accounts (k order) and
+    /// the DropQueue (base58).
+    MarketsOpened { m: MatchKeys, markets: Vec<String>, drop_queue: String, tx: TxRef },
+    /// bridge-api v1.3: a Chaos Drop purchase seen in the DropQueue (`index` in the match's queue, `kind` 1..4,
+    /// `by` = the buyer's wallet, base58; `tick` = World tick of the purchase; `beat_seen` = `Arena.beat` then).
+    DropBought { m: MatchKeys, index: u8, kind: u8, by: String, tick: u32, beat_seen: Option<u32> },
+    /// bridge-api v1.3: every market of the match settled and paid (`txs` = the settle signatures).
+    MarketsSettled { m: MatchKeys, markets: Vec<markets::MarketSettled>, txs: Vec<String> },
+    /// bridge-api v1.3 (W3c): the vault Crown of an agent champion was minted (`asset` = the Crown, `vault` = the
+    /// ArenaVault PDA, `tx` = the mint transaction; empty when the finalize's Magic Action minted it).
+    CrownToVault { m: MatchKeys, asset: String, vault: String, tx: TxRef },
+    /// bridge-api v1.3: the econ accounts were committed through the fee vault (accepted, not shown).
+    EconCommitted { m: MatchKeys, txs: Vec<String> },
 }
 
 /// `ArenaError` (§7, Anchor offset 6100), the live errors gated paths reuse (60xx), the bridge's `CommitMismatch`,
@@ -218,4 +232,14 @@ pub trait ChainBridge: Send + Sync {
     /// `CommitMismatch`). Idempotent; an already aborted match returns its first result.
     async fn abort(&self, m: &MatchKeys, reason: &str) -> ChainResult<TxRef>;
     fn subscribe(&self) -> tokio::sync::broadcast::Receiver<ChainEvent>;
+    /// frames.md v1.1 `market`: the match's Market accounts as the chain holds them now (k order; empty = not known:
+    /// no markets opened, or no rollup reader). Read-only, best effort: the spectator odds only.
+    async fn markets(&self, _m: &MatchKeys) -> ChainResult<Vec<markets::MarketView>> {
+        Ok(Vec::new())
+    }
+    /// Whether [`ChainBridge::markets`] can know the match's Markets at all (a `MarketsOpened` was seen and they can
+    /// be read). Cheap, never blocks: the driver skips the read otherwise.
+    fn markets_known(&self, _m: &MatchKeys) -> bool {
+        false
+    }
 }

@@ -22,6 +22,8 @@ use tokio::sync::broadcast;
 
 #[derive(Default)]
 pub struct Faults {
+    /// frames.md v1.1: every `markets` read takes this long (a slow rollup RPC).
+    pub markets_latency: Option<Duration>,
     /// `(beat, slot)` reveals that fail in transport (the seat plays AUTO that beat).
     pub fail_reveal: HashSet<(u32, u8)>,
     /// `(beat, slot)` reveals that **land** but whose response is lost (the caller sees a transport error; the chain
@@ -146,12 +148,14 @@ pub struct MockChain {
     /// Tests: every accepted create's spec, in order (what the bridge would be asked to join).
     pub created: Mutex<Vec<MatchSpec>>,
     extra_slots: Mutex<u64>,
+    /// frames.md v1.1: the crowd markets of each match (tests place bets with [`MockChain::place_bet`]).
+    markets: Mutex<HashMap<MatchKeys, Vec<super::markets::MarketView>>>,
 }
 
 impl MockChain {
     pub fn new(maps: Arc<MapSet>) -> MockChain {
         let (events, _) = broadcast::channel(8192);
-        MockChain { maps, matches: Mutex::new(HashMap::new()), next: Mutex::new(0), tx_seq: Mutex::new(0), faults: Mutex::new(Faults::default()), events, t0: std::time::Instant::now(), slot_ms: 50, extra_slots: Mutex::new(0), calls: Default::default(), created: Default::default() }
+        MockChain { maps, matches: Mutex::new(HashMap::new()), next: Mutex::new(0), tx_seq: Mutex::new(0), faults: Mutex::new(Faults::default()), events, t0: std::time::Instant::now(), slot_ms: 50, extra_slots: Mutex::new(0), calls: Default::default(), created: Default::default(), markets: Default::default() }
     }
 
     fn tx(&self, what: &str) -> TxRef {
@@ -186,10 +190,34 @@ impl MockChain {
 
     /// A Chaos Drop purchase landing in the match's DropQueue (the crowd buys on `/live`; not a gateway call).
     pub fn buy_drop(&self, m: &MatchKeys, kind: u8) -> ChainResult<()> {
-        let mut g = self.matches.lock().unwrap();
-        let st = g.get_mut(m).ok_or(ChainError::UnknownMatch)?;
-        st.drops.push(kind);
+        self.buy_drop_by(m, kind, "mock-buyer")
+    }
+
+    /// [`MockChain::buy_drop`] by a named wallet; reports the purchase as the bridge does (`DropBought`, v1.3).
+    pub fn buy_drop_by(&self, m: &MatchKeys, kind: u8, by: &str) -> ChainResult<()> {
+        let (index, tick, beat) = {
+            let mut g = self.matches.lock().unwrap();
+            let st = g.get_mut(m).ok_or(ChainError::UnknownMatch)?;
+            st.drops.push(kind);
+            (st.drops.len() as u8 - 1, st.sim.w.tick, st.beat)
+        };
+        self.emit(ChainEvent::DropBought { m: *m, index, kind, by: by.to_string(), tick, beat_seen: Some(beat) });
         Ok(())
+    }
+
+    /// A crowd bet (devnet chips): `amount` on slot `outcome` of Market `k` (0 Champion, 1 FinalWinner, 2..4
+    /// Qualify). The mock opens the 5 markets on first use; no windows, no balances (the program's rules are tested in
+    /// the bridge, `tools/arena-bridge/test/markets.test.ts`).
+    pub fn place_bet(&self, m: &MatchKeys, k: u8, outcome: usize, amount: u64) {
+        use super::markets::{kind, status, MarketView};
+        let mut g = self.markets.lock().unwrap();
+        let v = g.entry(*m).or_insert_with(|| {
+            (0..5u8).map(|k| MarketView { k, match_account: m.match_, kind: [kind::CHAMPION, kind::FINAL_WINNER, kind::QUALIFY, kind::QUALIFY, kind::QUALIFY][k as usize], round: if k >= 2 { k - 1 } else { 4 }, status: status::OPEN, ..Default::default() }).collect()
+        });
+        let mk = &mut v[k as usize];
+        mk.pool += amount;
+        mk.stake[outcome] += amount;
+        mk.n_bets = mk.n_bets.saturating_add(1);
     }
 
     fn cv(&self) -> u16 {
@@ -525,5 +553,18 @@ impl ChainBridge for MockChain {
 
     fn subscribe(&self) -> broadcast::Receiver<ChainEvent> {
         self.events.subscribe()
+    }
+
+    fn markets_known(&self, m: &MatchKeys) -> bool {
+        self.markets.lock().unwrap().contains_key(m)
+    }
+
+    async fn markets(&self, m: &MatchKeys) -> ChainResult<Vec<super::markets::MarketView>> {
+        self.count("markets");
+        let d = self.faults.lock().unwrap().markets_latency;
+        if let Some(d) = d {
+            tokio::time::sleep(d).await;
+        }
+        Ok(self.markets.lock().unwrap().get(m).cloned().unwrap_or_default())
     }
 }

@@ -13,8 +13,8 @@
 // (epoch LIMBO, no map art, the clock waits ≤ settleMs) until the evidence arrives: a round_start (limbo = the
 // previous round) or a frame of the snapshot's beat / the settle timeout (no round_start in the ring: limbo = the
 // snapshot's round).
-import { type Frame, type GameEvent, type Msg, type PRow, type Seat, type Thought, MOTOR, NO_ACTOR, b64bytes, worldPlayers } from './frames.ts';
-import { CLAIMS } from './wording.ts';
+import { type Frame, type GameEvent, type Market, type Msg, type PRow, type Seat, type Thought, MOTOR, NO_ACTOR, b64bytes, worldPlayers } from './frames.ts';
+import { CLAIMS, isMockTx } from './wording.ts';
 
 export const TPS = 30;
 /** epoch of frames / events whose round is not known yet (see the header) */
@@ -29,7 +29,9 @@ export interface BeatChain { beat: number; commits: Set<number>; reveals: Set<nu
 export interface TEvent extends GameEvent { epoch: number; fired: boolean; /** fired during normal play (not skipped by a jump) */ shown: boolean; firedAt: number }
 export interface Decide { beat: number; phase: string; deadlineAt: number; total: number; thoughts: Thought[]; at: number }
 export interface Epoch { mapKey: number; ended: boolean }
-export interface HeldWorld { bytes: Uint8Array; mapKey: number; tick: number; from: 'snapshot' | 'reload' }
+/** The newest canonical World the stream carried (snapshot, reload, and v1.1 round_start / beat): the 2D board poses
+ *  hazards from it while it is for the map on screen. */
+export interface HeldWorld { bytes: Uint8Array; mapKey: number; tick: number; from: 'snapshot' | 'reload' | 'round_start' | 'beat' }
 
 export interface PlaybackOpts {
   /** beats of frames kept (the gateway keeps 10) */ maxBeats: number;
@@ -102,7 +104,10 @@ export class Playback {
   focus: number | null = null;
   highlight: string | null = null;
   says: { slot: number | null; id: string | null; text: string; at: number }[] = [];
-  chaos: { at: number; a: number | null; b: number | null } | null = null;
+  chaos: { at: number; a: number | null; b: number | null; name: string | null; buyer: string | null } | null = null;
+  /** v1.1: Markets by k (last message of each) */ markets = new Map<number, Market>();
+  /** v1.1: Chaos Drop purchases by index (the banner names the buyer when the drop lands) */ purchases = new Map<number, { name: string; buyer: string | null; at: number }>();
+  /** v1.1: the Crown moment (settled, then the vault Crown) */ crown: { stage: string; champion: number | null; name: string | null; tx: string | null; at: number } | null = null;
   /** per epoch: stars (star events), finish order (finish events), max height seen (mm) */
   stats = new Map<number, { stars: number[]; places: number[]; height: number[]; next: number }>();
   /** counts for tests / diagnostics */ dupes = 0; invalid = 0; unknown = 0; dropped = 0;
@@ -115,12 +120,20 @@ export class Playback {
       case 'snapshot': return this.onSnapshot(m, now);
       case 'frame': return this.onFrame(m, now);
       case 'event': return this.onEvent(m);
-      case 'beat': this.decide = { beat: m.beat, phase: m.phase, deadlineAt: now + m.deadline_s * 1000, total: Math.max(m.deadline_s, 0.001), thoughts: m.thoughts, at: now }; return;
+      case 'beat':
+        this.decide = { beat: m.beat, phase: m.phase, deadlineAt: now + m.deadline_s * 1000, total: Math.max(m.deadline_s, 0.001), thoughts: m.thoughts, at: now };
+        if (m.world_bytes) this.hold(m.world_bytes, 'beat');
+        return;
       case 'chain': return this.onChain(m);
       case 'verify': { const c = this.beatChain(m.beat); if (!c.corrected) c.verify = m.ok ? 'ok' : m.unverified ? 'unverified' : c.verify; return; }
       case 'reload': return this.onReload(m.beat, m.tick, m.world_bytes, m.hash);
       case 'caster': if (m.focus != null) this.focus = m.focus; if (m.highlight != null) this.highlight = m.highlight; return;
-      case 'market': this.odds = m.odds; return;
+      case 'market': return this.onMarket(m);
+      case 'chaos': if (m.index != null) this.purchases.set(m.index, { name: m.name, buyer: m.buyer, at: now }); return;
+      case 'crown':
+        // the vault stage follows settled: keep the champion named by either
+        this.crown = { stage: m.stage, champion: m.champion ?? this.crown?.champion ?? null, name: m.name ?? this.crown?.name ?? null, tx: m.tx || this.crown?.tx || null, at: now };
+        return;
       case 'say': this.says.push({ slot: m.slot, id: m.id, text: m.text, at: now }); if (this.says.length > 2) this.says.splice(0, this.says.length - 2); return;
       case 'invalid': this.invalid++; return;
       case 'unknown': this.unknown++; return;
@@ -137,6 +150,21 @@ export class Playback {
       const b = b64bytes(s.world_bytes), wp = worldPlayers(b);
       if (wp) this.held = { bytes: b, mapKey: wp.mapKey, tick: wp.tick, from: 'snapshot' };
     }
+  }
+  /** v1.1: keeps a World the stream carried (round_start / beat) when it decodes. */
+  private hold(b64: string, from: HeldWorld['from']) {
+    let b: Uint8Array;
+    try { b = b64bytes(b64); } catch { return; }
+    const wp = worldPlayers(b);
+    if (wp) this.held = { bytes: b, mapKey: wp.mapKey, tick: wp.tick, from };
+  }
+  /** v1 `market` (odds only) → the odds; v1.1 → kept per Market, the odds bar shows Champion's (FinalWinner's when
+   *  Champion has none). */
+  private onMarket(m: Market) {
+    if (m.k == null) { this.odds = m.odds; return; }
+    this.markets.set(m.k, m);
+    const has = (k: number) => { const x = this.markets.get(k); return x && Object.keys(x.odds).length ? x.odds : null; };
+    this.odds = has(0) ?? has(1) ?? this.odds;
   }
   private reset() {
     const o = this.o;
@@ -217,6 +245,7 @@ export class Playback {
       const cur = this.epoch >= 0 ? this.curEpoch() : null;
       if (cur && !this.used(this.epoch) && (cur.mapKey === mk || cur.mapKey === -1)) cur.mapKey = mk;
       else this.openEpoch(mk);
+      if (e.world_bytes) this.hold(e.world_bytes, 'round_start'); // v1.1: this round's params, exact from its start
     }
     this.events.push({ ...e, epoch: this.target(), fired: false, shown: false, firedAt: -1 });
     if (this.events.length > 600) this.events.splice(0, this.events.length - 600);
@@ -346,7 +375,10 @@ export class Playback {
     if (e.kind === 'finish' && a != null && !st.places[a]) st.places[a] = ++st.next;
     if (e.kind === 'round_end') { const ep = this.epochs[e.epoch]; if (ep) ep.ended = true; }
     if (e.kind === 'champion') this.champion = { slot: a };
-    if (e.kind === 'chaos') this.chaos = { at: e.firedAt, a, b: e.b };
+    if (e.kind === 'chaos') {
+      const p = e.index != null ? this.purchases.get(e.index) ?? null : null;
+      this.chaos = { at: e.firedAt, a, b: e.b, name: e.name ?? p?.name ?? null, buyer: p?.buyer ?? null };
+    }
   }
   statsFor(epoch: number) {
     let s = this.stats.get(epoch);
@@ -401,4 +433,13 @@ export class Playback {
     const left = Math.max(0, (d.deadlineAt - now) / 1000);
     return { beat: d.beat, left, frac: Math.max(0, Math.min(1, left / d.total)) };
   }
+}
+
+/** A mock (`mock: true`) or a real (`mock: false`) tx anywhere on the stream (ticker, settle, crown). A mock tx: the
+ *  run is a test, whatever ?chain= says; the cluster label needs a real one. */
+export function txSeen(pb: Pick<Playback, 'settle' | 'crown' | 'chain'>, mock: boolean): boolean {
+  const is = (tx: string | null | undefined) => !!tx && isMockTx(tx) === mock;
+  if (is(pb.settle?.tx) || is(pb.crown?.tx)) return true;
+  for (const c of pb.chain.values()) if (is(c.advanceTx)) return true;
+  return false;
 }

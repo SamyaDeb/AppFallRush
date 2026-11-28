@@ -262,6 +262,10 @@ pub fn player(world: &ArenaWorld, slot: usize, applied_to_beat: Option<u32>, err
     v["you"] = you;
     v["rivals"] = rivals.into();
     v["round_facts"] = round_facts(world, w, slot);
+    // W5 R-6 (frames.md v1.1): this seat's bumps / lid events of the last resolved beat, e.g. `bumped_by: house-bolt`
+    if let Some(ev) = v["events"].as_array_mut() {
+        ev.extend(sh.spect.events_for(slot, sh.moves.saturating_sub(1), |s| world.seat_id(s)).into_iter().map(Value::from));
+    }
     v["radio"] = sh.radio.iter().map(|(f, t)| json!({"from": f, "text": t})).collect::<Vec<_>>().into();
     v["plan"] = json!({"sealed": false, "revealed": null});
     v["legal_intents"] = legal.into();
@@ -291,5 +295,7 @@ pub fn snapshot(world: &ArenaWorld, sh: &Shared) -> Value {
     json!({"t": "snapshot", "v": 1, "world": world.id, "match": bs58(&world.m.match_), "format": world.format,
         "rounds": match world.rounds { Rounds::Full => "full", Rounds::FinalOnly => "final_only" },
         "round": rn, "round_name": ROUND_NAMES[rn as usize], "mode": mode_name(w.round.mode), "map_key": w.map_key,
-        "beat": sh.beat, "tick": w.tick, "seats": seats, "world_bytes": frames::b64(&b[..n])})
+        "beat": sh.beat, "tick": w.tick, "seats": seats, "world_bytes": frames::b64(&b[..n]),
+        // v1.1 (additive; `v` stays 1): the schema minor and the Champion odds as of now
+        "schema": crate::spectate::SCHEMA, "odds": sh.spect.odds(|s| world.seat_id(s))})
 }

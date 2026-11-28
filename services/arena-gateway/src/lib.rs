@@ -15,5 +15,6 @@ pub mod http;
 pub mod intents;
 pub mod roster;
 pub mod sim;
+pub mod spectate;
 pub mod store;
 pub mod view;

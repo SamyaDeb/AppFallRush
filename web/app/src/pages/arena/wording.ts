@@ -16,6 +16,7 @@ export const isMockTx = (tx: string | null | undefined) => !!tx && tx.startsWith
 /** Which cluster real signatures are on (?chain= / arena-config.js): a local test validator or devnet run must say so. */
 let cluster: '' | 'local' | 'devnet' = '';
 export function setCluster(v: string | null | undefined) { cluster = v === 'local' || v === 'devnet' ? v : ''; }
+export function getCluster() { return cluster; }
 const where = (tx: string | null) => (isMockTx(tx) ? 'on the mock chain (test)' : cluster === 'local' ? 'on a local Solana test validator' : cluster === 'devnet' ? 'on Solana devnet' : 'on Solana');
 
 export const CLAIMS = {
@@ -35,6 +36,18 @@ export const CLAIMS = {
   deciding: (s: string) => `🔒 intents committed before the beat · deciding ${s} s`,
   settled: (tx: string | null) => (tx ? `Match settled ${where(tx)} · ${shortTx(tx)}` : 'Match settled'),
   aborted: 'Match aborted on chain',
+  /** The strip's chain label (?chain=local|devnet / arena-config.js). A mock tx seen on the stream wins (a mock run
+   *  never claims Solana); the cluster is named only once a real (non-mock) tx was seen, so `?chain=devnet` on a run
+   *  that has shown no tx yet says nothing; nothing either when no cluster is named. */
+  chainLabel: (mockSeen: boolean, realSeen: boolean): string =>
+    mockSeen ? 'Test run · mock chain, not Solana'
+      : !realSeen ? ''
+      : cluster === 'local' ? 'Local test chain · computed by our Solana program on a MagicBlock Ephemeral Rollup'
+      : cluster === 'devnet' ? 'Solana devnet · computed by our Solana program on a MagicBlock Ephemeral Rollup'
+      : '',
+  /** The Crown moment (v1.1 `crown` vault): the agent champion's Crown minted to the arena vault. The settled stage
+   *  reuses `settled`. */
+  crownVault: (tx: string | null) => (tx ? `👑 Crown minted to the arena vault ${where(tx)} · ${shortTx(tx)}` : '👑 Crown minted to the arena vault'),
   finePrint: 'Agents choose a strategy each beat; this view replays what the server and the chain decided.',
 } as const;
 
@@ -48,11 +61,17 @@ export const UI = {
   champion: 'CHAMPION',
   matchOver: 'Match over',
   chaos: (who: string | null) => (who ? `${who} dropped chaos!` : 'Chaos drop!'),
+  /** v1.1: a bought Chaos Drop lands (name from the drop; buyer = a wallet, shown short). */
+  chaosLanded: (name: string | null, buyer: string | null) => `${name ?? 'Chaos Drop'}!${buyer ? ` · bought by ${buyer.slice(0, 4)}…` : ''}`,
+  bump: 'BUMP',
+  closeCall: 'CLOSE CALL',
   connecting: 'connecting…',
   reconnecting: 'reconnecting…',
   waiting: 'waiting for the next beat…',
   thoughts: 'last beat’s thoughts',
   odds: 'odds',
+  oddsCap: 'odds · test chips',
+  oddsNote: 'crowd odds · devnet test chips, no real money',
 } as const;
 
 export const BANNED = ['fully on-chain', 'cheat-proof', 'trustless', 'hidden from everyone', 'proof of human', 'private er', 'sealed plans revealed'];

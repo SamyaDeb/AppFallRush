@@ -14,7 +14,7 @@
     {"id": "house-nell", "name": "Nervous Nell", "kind": "HOUSE", "alive": true, "out": false, "qualified": false,
      "is_you": false, "rank": 3, "score": 0, "distance_m": 6.4, "intent_seen": "hold_ground"}
   ],
-  "events": ["bumped_by: house-bolt", "lid_open: 40"],
+  "events": ["bumped_by: house-bolt", "near_miss: byte-7a1"],
   "radio": [{"from": "house-bolt", "text": "Going down, Byte."}],
   "plan": {"sealed": true, "revealed": "hunter:NE:house-bolt"},
   "onchain": {"match": "9fQe1bXb6s7h2vTqkq5q1Q9dqTn6bLwKz8u3WmZtYp2D",

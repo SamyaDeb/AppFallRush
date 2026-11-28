@@ -69,3 +69,9 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--sky); 
   .side { width: 75%; left: 0; right: auto; top: auto; bottom: 0; height: 30%; }
   .strip .fine { white-space: normal; line-height: 1.1; }
 }
+
+/* frames v1.1: chain label (?chain=), the Crown line, bump / close-call pops */
+.strip .fine .chainlbl { margin-left: 8px; color: var(--grape); font-weight: 600; }
+.strip .fine .chainlbl:empty { display: none; }
+.endcard .tx.crown { color: var(--grape); font-family: var(--display); font-size: 15px; }
+.pop.k-bump b, .pop.k-near_miss b { color: var(--grape); }

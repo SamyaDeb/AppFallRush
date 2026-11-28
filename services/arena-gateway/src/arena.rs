@@ -148,6 +148,8 @@ pub struct Shared {
     pub last_round: u8,
     /// W5 R-3: when a Byte (public) caster last acted or read state; the house caster yields while it is recent.
     pub byte_caster_at: Option<Instant>,
+    /// frames.md v1.1: markets and Chaos Drop purchases for the `market` / `chaos` messages and the caster view.
+    pub spect: crate::spectate::SpectState,
 }
 
 /// Internal events kept for SSE resume.
@@ -540,6 +542,7 @@ fn assemble(id: String, format: String, rounds: Rounds, seats: Vec<Seat>, m: Mat
         hl_seq: 0,
         eliminations: Vec::new(),
         predictions: Vec::new(),
+        spect: Default::default(),
     };
     Arc::new(ArenaWorld { id, format, rounds, seats, agent_mask: setup.agent_mask, m, seed: setup.seed, setup, maps, shared: Mutex::new(shared), spect, internal, resolved, opened, wake: Notify::new(), created: Instant::now(), store, hold_beats: 1, aborted: watch::channel(false).0 })
 }
@@ -857,6 +860,8 @@ pub async fn drive_from(w: Arc<ArenaWorld>, chain: Arc<dyn ChainBridge>, key: Ar
             }
         });
     }
+    // frames.md v1.1: chaos / market (settled) / crown messages from the bridge's pushes
+    tokio::spawn(crate::spectate::listen(w.clone(), chain.subscribe()));
     let mut aborted_rx = w.aborted.subscribe();
     while !sim.done() {
         if *aborted_rx.borrow() {
@@ -915,7 +920,8 @@ pub async fn drive_from(w: Arc<ArenaWorld>, chain: Arc<dyn ChainBridge>, key: Ar
             // H1: this beat's intents were committed before a restart: no new window, the same intents again
             alert(&w.id, "beat_resumed_preset", json!({"beat": beat}));
         } else if live != 0 {
-            w.publish(beat, &json!({"t":"beat","beat":beat,"phase":"decide","deadline_s":deadline_s,"thoughts":thoughts}));
+            // v1.1: the gate World (`world_bytes`, at `tick`) so 3D hazards are exact at every decision beat
+            w.publish(beat, &json!({"t":"beat","beat":beat,"phase":"decide","deadline_s":deadline_s,"thoughts":thoughts,"tick":sim.w.tick,"world_bytes":frames::b64(&sim.to_bytes())}));
             let seats: Vec<String> = (0..MAX_PLAYERS).filter(|s| live >> s & 1 == 1).map(|s| w.seat_id(s)).collect();
             w.internal_event(json!({"event":"beat_open","beat":beat,"deadline_s":deadline_s,"seats":seats}));
             loop {
@@ -962,8 +968,11 @@ pub async fn drive_from(w: Arc<ArenaWorld>, chain: Arc<dyn ChainBridge>, key: Ar
         let mut attempts = 0u32;
         let r = loop {
             out.clear();
+            // v1.1 derived events (bump / lid_open / near_miss / chaos), seeded from this attempt's gate World
+            let mut derive = crate::spectate::Deriver::new(&sim.w, &w.maps);
             let f = |s: &Sim, o: &crate::sim::TickOut| {
-                out.extend(frames::events(o));
+                out.extend(frames::events(s, o));
+                out.extend(derive.tick(s));
                 out.push(frames::frame(s, beat, false));
             };
             // G2: the first attempt runs the beat; a retry resumes it from the chain (skips what already landed)
@@ -1090,6 +1099,9 @@ pub async fn drive_from(w: Arc<ArenaWorld>, chain: Arc<dyn ChainBridge>, key: Ar
                 w.publish(beat, &json!({"t":"verify","beat":beat,"tick":sim.w.tick,"hash":format!("{:016x}", sim.hash()),"ok":false,"unverified":true}));
             }
         }
+        // v1.1: radio (house `say` lines) and market odds
+        crate::spectate::after_beat(&w, beat, &subs, &out);
+        tokio::spawn(crate::spectate::poll_markets(w.clone(), chain.clone(), beat)); // off the critical path
         // log line per beat (doc 04 §11)
         for (s, sub) in subs.iter().enumerate() {
             if r.live_mask >> s & 1 == 1 {
@@ -1125,6 +1137,9 @@ pub async fn drive_from(w: Arc<ArenaWorld>, chain: Arc<dyn ChainBridge>, key: Ar
             for v in &out {
                 if v["t"] == "event" {
                     if let (Some(k), Some(a)) = (v["kind"].as_str(), v["a"].as_u64()) {
+                        if crate::spectate::DERIVED.contains(&k) {
+                            continue; // v1.1 derived kinds: in the player views only (spectate::SpectState::events_for)
+                        }
                         sh.events.push_back(format!("{k}: {}", w.seat_id(a as usize)));
                         while sh.events.len() > 20 {
                             sh.events.pop_front();

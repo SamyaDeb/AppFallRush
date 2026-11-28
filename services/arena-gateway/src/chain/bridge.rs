@@ -41,6 +41,9 @@ pub struct HttpBridge {
     /// Poll period for `/world` when there is no RPC reader.
     pub every: Duration,
     accounts: std::sync::Mutex<std::collections::HashMap<MatchKeys, super::rpc::Accounts>>,
+    /// frames.md v1.1 odds: the Market accounts of each match, from the bridge's `MarketsOpened` pushes (read off
+    /// this bridge's own event channel when [`ChainBridge::markets`] is called).
+    market_keys: std::sync::Mutex<(broadcast::Receiver<ChainEvent>, std::collections::HashMap<MatchKeys, Vec<String>>)>,
 }
 
 fn mpath(m: &MatchKeys) -> String {
@@ -49,8 +52,24 @@ fn mpath(m: &MatchKeys) -> String {
 
 impl HttpBridge {
     pub fn new(base: &str, token: Secret) -> HttpBridge {
-        let (events, _) = broadcast::channel(8192);
-        HttpBridge { base: base.trim_end_matches('/').to_string(), token, c: reqwest::Client::new(), events, retry: Retry::default(), rpc: None, every: super::rpc::POLL, accounts: Default::default() }
+        let (events, rx) = broadcast::channel(8192);
+        HttpBridge { base: base.trim_end_matches('/').to_string(), token, c: reqwest::Client::new(), events, retry: Retry::default(), rpc: None, every: super::rpc::POLL, accounts: Default::default(), market_keys: std::sync::Mutex::new((rx, Default::default())) }
+    }
+
+    /// The Market accounts the bridge's `MarketsOpened` named for `m` (drains this bridge's own event channel).
+    fn market_keys(&self, m: &MatchKeys) -> Option<Vec<String>> {
+        let mut g = self.market_keys.lock().unwrap();
+        let (rx, map) = &mut *g;
+        loop {
+            match rx.try_recv() {
+                Ok(ChainEvent::MarketsOpened { m: k, markets, .. }) => {
+                    map.insert(k, markets);
+                }
+                Ok(_) | Err(broadcast::error::TryRecvError::Lagged(_)) => continue,
+                Err(_) => break,
+            }
+        }
+        map.get(m).cloned()
     }
 
     /// Feeds one pushed chain event to the subscribers (the `/internal/v1/chain-events` route calls this).
@@ -226,5 +245,19 @@ impl ChainBridge for HttpBridge {
 
     fn subscribe(&self) -> broadcast::Receiver<ChainEvent> {
         self.events.subscribe()
+    }
+
+    /// The match's 5 Market accounts read from the rollup (`ARENA_ER_RPC_URL`; one `getMultipleAccounts`), once the
+    /// bridge pushed `MarketsOpened`. Without a rollup reader or before that push: none (the odds stay empty until
+    /// `MarketsSettled`).
+    fn markets_known(&self, m: &MatchKeys) -> bool {
+        self.rpc.is_some() && self.market_keys(m).is_some()
+    }
+
+    async fn markets(&self, m: &MatchKeys) -> ChainResult<Vec<super::markets::MarketView>> {
+        let keys = self.market_keys(m);
+        let (Some(r), Some(keys)) = (&self.rpc, keys) else { return Ok(Vec::new()) };
+        let data = r.accounts(&keys).await?;
+        Ok(data.iter().enumerate().filter_map(|(k, d)| super::markets::MarketView::decode(k as u8, d.as_deref()?)).filter(|v| v.match_account == m.match_).collect())
     }
 }

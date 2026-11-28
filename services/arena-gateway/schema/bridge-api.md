@@ -223,6 +223,20 @@ create response carries the seed). `Aborted` and `Settled` have **no program eve
   `settle`, `abort`). Runs (Byte, house, caster) report `status: finished` once `Settled` or `Aborted` arrived (or
   120 s after the director's DONE without it).
 
+### 5.1 v1.3 events (accepted since the gateway's frames.md v1.1)
+The crowd / Crown pushes the bridge already builds (markets.md §9.3, bridge `crowd.ts`, `bridge.ts` crown loop) are
+accepted instead of `422`:
+```json
+{"kind":"MarketsOpened","m":{…},"tx":"<sig>","markets":["<b58>" × 5],"drop_queue":"<b58>"}
+{"kind":"DropBought","m":{…},"index":0,"kind_id":2,"by":"<b58>","tick":5123,"beat_seen":41}
+{"kind":"MarketsSettled","m":{…},"markets":[{"k":0,"status":3,"label":1,"refund":0,"winners":8,"pool":"…","winning_stake":"…","bets":3}, {"k":1,"status":null}],"txs":["<sig>"]}
+{"kind":"CrownToVault","m":{…},"asset":"<b58>","vault":"<b58>","tx":"<sig or empty>"}
+{"kind":"EconCommitted","m":{…},"txs":["<sig>"],"topup":"…","accounts":[…]}
+```
+They feed the spectator messages `market`, `chaos` and `crown` (frames.md v1.1); `EconCommitted` is accepted and not
+shown. With `ARENA_ER_RPC_URL` set, the gateway reads the 5 Markets named by `MarketsOpened` after every beat for the
+live odds (read-only).
+
 ## 6. What the gateway does per beat (for reference)
 `commit` × the chain's `elig_mask` (concurrent) → `reveal` × committed (concurrent) → `advance` (on `DecisionOpen`:
 `deadline`, the refused reveals again, `advance`) → `world` (`cur_intents`, drop cut) → preview **with the chain's

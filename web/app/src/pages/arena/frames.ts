@@ -1,11 +1,16 @@
-// Spectator frame stream v1 (services/arena-gateway/schema/frames.md): typed model + a validating parser.
+// Spectator frame stream v1.1 (services/arena-gateway/schema/frames.md; v1.1 is additive over v1): typed model + a
+// validating parser.
 // The parser never throws: an unknown `t` becomes {t:'unknown'}, a known `t` with bad fields becomes {t:'invalid'},
 // and unknown extra fields are ignored. Pure (no DOM): Node's test runner imports it directly.
 //
 // Facts checked against the gateway code (frames.rs / view.rs / arena.rs / http.rs), where frames.md differs:
 //  - the snapshot has no `frames` field: the ring's messages of beats ≥ from_beat follow it;
-//  - `event.a` is 255 for "no actor" (round_end) and null for a champion-less end; round_start has map_key, tick 0;
-//  - `chain` settle / abort have no beat; `crown` and `market` are not emitted yet (handled if they appear).
+//  - `event.a` is 255 for "no actor" (round_end, chaos) and null for a champion-less end;
+//  - `chain` settle / abort have no beat; `crown` is its own message (v1.1), never a chain kind.
+// v1.1: round_start carries its real tick + world_bytes (+ round / mode / variant); beat carries tick + world_bytes;
+// derived event kinds bump {a,b}, lid_open / near_miss {a,lid}, chaos {a:255,name,drop,at}; messages market (per
+// Market: k, market, status, pool, odds; only the primary Market is `market`, the rest `market_book`), chaos (a purchase: name, buyer), crown (settled / vault), radio (a house
+// agent's say line; read as `say`).
 
 export const MOTOR = { GROUNDED: 1, DIVING: 2, DIVE_LANDING: 4, RESPAWNING: 8, STUMBLING: 16, BOT: 128 } as const;
 export const STATE = { IN: 1, OUT: 2, DONE: 4, QUALIFIED: 8, ELIMINATED: 16, AGENT: 32 } as const;
@@ -24,19 +29,26 @@ export type PRow = [number, number, number, number, number, number, number];
 
 export interface Snapshot { t: 'snapshot'; v: number; world: string; match: string | null; format: string; rounds: string; round: number; round_name: string; mode: string; map_key: number; beat: number; tick: number; seats: Seat[]; world_bytes: string | null }
 export interface Frame { t: 'frame'; tick: number; beat: number; pending: boolean; p: PRow[]; lids: string | null }
-export interface GameEvent { t: 'event'; tick: number; kind: string; a: number | null; b: number | null; map_key: number | null; beat: number | null }
+export interface GameEvent { t: 'event'; tick: number; kind: string; a: number | null; b: number | null; map_key: number | null; beat: number | null;
+  /** v1.1: lid_open / near_miss */ lid: number | null; /** v1.1: round_start */ world_bytes: string | null; /** v1.1: chaos */ name: string | null; drop: string | null; index: number | null }
 export interface Thought { slot: number; text: string }
-export interface BeatMsg { t: 'beat'; beat: number; phase: string; deadline_s: number; thoughts: Thought[] }
+export interface BeatMsg { t: 'beat'; beat: number; phase: string; deadline_s: number; thoughts: Thought[]; /** v1.1: the gate World */ tick: number | null; world_bytes: string | null }
 export interface ChainMsg { t: 'chain'; kind: string; beat: number | null; slot: number | null; tx: string | null }
 export interface Verify { t: 'verify'; beat: number; tick: number; hash: string; ok: boolean; unverified: boolean }
 export interface Reload { t: 'reload'; beat: number; tick: number; hash: string; world_bytes: string; resync: boolean }
 export interface Caster { t: 'caster'; action: string; highlight: string | null; focus: number | null }
-export interface Market { t: 'market'; odds: Record<string, number> }
-/** Radio line (doc 08 §6 `say`); not in the stream yet. */
+/** v1: `odds` only; v1.1 adds which Market (k 0 Champion, 1 FinalWinner, 2..4 Qualify), its status, pool (u64
+ *  string, devnet test chips) and, once settled, the winners' seat ids. */
+export interface Market { t: 'market'; odds: Record<string, number>; k: number | null; market: string | null; status: string | null; pool: string | null; winners: string[] }
+/** Radio line: v1.1 `radio` {slot, from, text} (house agents' say lines), or the older `say` {slot, id, text}. */
 export interface Say { t: 'say'; slot: number | null; id: string | null; text: string }
+/** v1.1: a Chaos Drop purchase (the drop enters the World later: event kind `chaos`). */
+export interface Chaos { t: 'chaos'; index: number | null; name: string; drop: string; buyer: string | null; tick: number | null; beat: number | null }
+/** v1.1: the match settled (`settled`: finalize tx) / the agent champion's Crown reached the arena vault (`vault`). */
+export interface Crown { t: 'crown'; stage: string; champion: number | null; id: string | null; name: string | null; tx: string | null; asset: string | null }
 export interface Unknown { t: 'unknown'; type: string }
 export interface Invalid { t: 'invalid'; type: string; reason: string }
-export type Msg = Snapshot | Frame | GameEvent | BeatMsg | ChainMsg | Verify | Reload | Caster | Market | Say | Unknown | Invalid;
+export type Msg = Snapshot | Frame | GameEvent | BeatMsg | ChainMsg | Verify | Reload | Caster | Market | Say | Chaos | Crown | Unknown | Invalid;
 
 type Obj = Record<string, unknown>;
 const isObj = (x: unknown): x is Obj => typeof x === 'object' && x !== null && !Array.isArray(x);
@@ -84,11 +96,13 @@ export function parseMessage(raw: unknown): Msg {
       case 'event':
         need(typeof m.kind === 'string', 0, 'event.kind');
         need(m.tick === undefined || isInt(m.tick), 0, 'event.tick');
-        return { t, tick: isInt(m.tick) ? m.tick : 0, kind: m.kind as string, a: optInt(m.a), b: optInt(m.b), map_key: optInt(m.map_key), beat: optInt(m.beat) };
+        return { t, tick: isInt(m.tick) ? m.tick : 0, kind: m.kind as string, a: optInt(m.a), b: optInt(m.b), map_key: optInt(m.map_key), beat: optInt(m.beat),
+          lid: optInt(m.lid), world_bytes: optStr(m.world_bytes), name: optStr(m.name), drop: optStr(m.drop), index: optInt(m.index) };
       case 'beat':
         need(isInt(m.beat), 0, 'beat.beat');
         return { t, beat: m.beat as number, phase: str(m.phase), deadline_s: isNum(m.deadline_s) ? Math.max(0, m.deadline_s) : 0,
-          thoughts: Array.isArray(m.thoughts) ? (m.thoughts as unknown[]).filter((x): x is Obj => isObj(x) && isInt(x.slot) && typeof x.text === 'string').map((x) => ({ slot: x.slot as number, text: x.text as string })) : [] };
+          thoughts: Array.isArray(m.thoughts) ? (m.thoughts as unknown[]).filter((x): x is Obj => isObj(x) && isInt(x.slot) && typeof x.text === 'string').map((x) => ({ slot: x.slot as number, text: x.text as string })) : [],
+          tick: optInt(m.tick), world_bytes: optStr(m.world_bytes) };
       case 'chain':
         need(typeof m.kind === 'string', 0, 'chain.kind');
         return { t, kind: m.kind as string, beat: optInt(m.beat), slot: optInt(m.slot), tx: optStr(m.tx) };
@@ -100,15 +114,24 @@ export function parseMessage(raw: unknown): Msg {
         return { t, beat: m.beat as number, tick: m.tick as number, hash: str(m.hash), world_bytes: m.world_bytes as string, resync: m.resync === true };
       case 'caster':
         return { t, action: str(m.action), highlight: optStr(m.highlight), focus: optInt(m.focus) };
-      case 'market': {
+      case 'market':
+      case 'market_book': {
         need(isObj(m.odds), 0, 'market.odds');
         const odds: Record<string, number> = {};
         for (const [k, v] of Object.entries(m.odds as Obj)) if (isNum(v)) odds[k] = v;
-        return { t, odds };
+        return { t: 'market', odds, k: optInt(m.k), market: optStr(m.market), status: optStr(m.status), pool: optStr(m.pool),
+          winners: Array.isArray(m.winners) ? (m.winners as unknown[]).filter((x): x is string => typeof x === 'string') : [] };
       }
       case 'say':
-        need(typeof m.text === 'string', 0, 'say.text');
-        return { t, slot: optInt(m.slot), id: optStr(m.id), text: m.text as string };
+      case 'radio':
+        need(typeof m.text === 'string', 0, `${t}.text`);
+        return { t: 'say', slot: optInt(m.slot), id: optStr(m.from) ?? optStr(m.id), text: m.text as string };
+      case 'chaos':
+        need(typeof m.name === 'string' || typeof m.drop === 'string', 0, 'chaos.name');
+        return { t, index: optInt(m.index), name: str(m.name, 'Chaos Drop'), drop: str(m.drop), buyer: optStr(m.buyer), tick: optInt(m.tick), beat: optInt(m.beat) };
+      case 'crown':
+        need(typeof m.stage === 'string', 0, 'crown.stage');
+        return { t, stage: m.stage as string, champion: optInt(m.champion), id: optStr(m.id), name: optStr(m.name), tx: optStr(m.tx), asset: optStr(m.asset) };
       default:
         return { t: 'unknown', type: t };
     }

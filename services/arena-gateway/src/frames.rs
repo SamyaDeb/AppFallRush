@@ -1,4 +1,4 @@
-//! Spectator frame stream messages (`schema/frames.md` v1). Pure functions of the World: the same preview World always
+//! Spectator frame stream messages (`schema/frames.md` v1.1; the v1.1 additions are in [`crate::spectate`]). Pure functions of the World: the same preview World always
 //! gives the same frames, so a replay re-derives them byte for byte.
 
 use crate::sim::{map_id_of, MapSet, Sim, TickOut};
@@ -70,8 +70,9 @@ pub fn frame(sim: &Sim, beat: u32, pending: bool) -> Value {
     f
 }
 
-/// Spectator `event` messages for one tick's round events.
-pub fn events(o: &TickOut) -> Vec<Value> {
+/// Spectator `event` messages for one tick's round events (`s` = the World after that tick). `round_start` (v1.1)
+/// carries the real tick and the World bytes ([`crate::spectate::round_start`]).
+pub fn events(s: &Sim, o: &TickOut) -> Vec<Value> {
     let mut v = Vec::new();
     for e in o.events.as_slice() {
         if e.kind != ek::ROUND {
@@ -90,7 +91,7 @@ pub fn events(o: &TickOut) -> Vec<Value> {
         v.push(json!({"t": "event", "tick": e.tick, "kind": kind, "a": e.slot}));
     }
     if let Some(id) = o.map_loaded {
-        v.push(json!({"t": "event", "tick": 0, "kind": "round_start", "map_key": id}));
+        v.push(crate::spectate::round_start(s, id));
     }
     v
 }

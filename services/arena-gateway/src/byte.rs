@@ -195,7 +195,9 @@ pub fn caster_view(w: &ArenaWorld, rid: &str, error: Option<String>) -> Value {
         "round": rn, "round_name": crate::frames::ROUND_NAMES[rn as usize], "mode": crate::frames::mode_name(wd.round.mode),
         "beat": sh.beat, "moves": sh.moves,
         "deadline_s": sh.deadline.map(|d| (d.saturating_duration_since(Instant::now()).as_secs_f64() * 10.0).round() / 10.0),
-        "agents": agents, "highlights": sh.highlights.iter().rev().take(10).collect::<Vec<_>>(), "odds": {}, "chaos_queue": [],
+        "agents": agents, "highlights": sh.highlights.iter().rev().take(10).collect::<Vec<_>>(),
+        // W5 R-7 (frames.md v1.1): the Champion market's odds per seat id; purchases not in the World yet
+        "odds": sh.spect.odds(|s| w.seat_id(s)), "chaos_queue": sh.spect.chaos_queue(rush_core::drops::queued(&wd.drop_queue)),
         "events": sh.events.iter().rev().take(10).rev().collect::<Vec<_>>(),
         "caster": {"score": score.max(0), "open_predictions": open},
         "legal_actions": if sh.phase == Phase::Ended { vec![] } else { CASTER_ACTIONS.to_vec() },

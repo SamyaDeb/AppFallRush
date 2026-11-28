@@ -146,6 +146,12 @@ impl RpcReader {
         }
     }
 
+    /// Raw data of several accounts (base58 keys) in one read; `None` for an account that does not exist.
+    pub async fn accounts(&self, keys: &[String]) -> ChainResult<Vec<Option<Vec<u8>>>> {
+        let r = self.rpc("getMultipleAccounts", json!([keys, {"encoding": "base64", "commitment": "processed"}])).await?;
+        Ok((0..keys.len()).map(|i| base64::engine::general_purpose::STANDARD.decode(r["value"][i]["data"][0].as_str()?).ok()).collect())
+    }
+
     pub async fn slot(&self) -> ChainResult<u64> {
         self.rpc("getSlot", json!([{"commitment": "processed"}])).await?.as_u64().ok_or_else(|| ChainError::Transport("rpc getSlot".into()))
     }

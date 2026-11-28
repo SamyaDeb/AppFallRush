@@ -233,6 +233,20 @@ pub fn event_json(e: &ChainEvent) -> Value {
         ChainEvent::Aborted { m: k, tx } => json!({"kind": "Aborted", "m": m(k), "tx": tx.0}),
         ChainEvent::GateReached { m: k, beat, tick, deadline_slot } => json!({"kind": "GateReached", "m": m(k), "beat": beat, "tick": tick, "deadline_slot": deadline_slot}),
         ChainEvent::Settled { m: k, champion, tx } => json!({"kind": "Settled", "m": m(k), "champion": champion, "tx": tx.0}),
+        ChainEvent::MarketsOpened { m: k, markets, drop_queue, tx } => json!({"kind": "MarketsOpened", "m": m(k), "tx": tx.0, "markets": markets, "drop_queue": drop_queue}),
+        ChainEvent::DropBought { m: k, index, kind, by, tick, beat_seen } => json!({"kind": "DropBought", "m": m(k), "index": index, "kind_id": kind, "by": by, "tick": tick, "beat_seen": beat_seen}),
+        ChainEvent::MarketsSettled { m: k, markets, txs } => {
+            let ms: Vec<Value> = markets
+                .iter()
+                .map(|x| match x.status {
+                    Some(st) => json!({"k": x.k, "status": st, "label": x.label, "refund": x.refund, "winners": x.winners, "pool": x.pool.to_string(), "winning_stake": x.winning_stake.to_string(), "bets": x.bets}),
+                    None => json!({"k": x.k, "status": null}),
+                })
+                .collect();
+            json!({"kind": "MarketsSettled", "m": m(k), "markets": ms, "txs": txs})
+        }
+        ChainEvent::CrownToVault { m: k, asset, vault, tx } => json!({"kind": "CrownToVault", "m": m(k), "asset": asset, "vault": vault, "tx": tx.0}),
+        ChainEvent::EconCommitted { m: k, txs } => json!({"kind": "EconCommitted", "m": m(k), "txs": txs}),
     }
 }
 
@@ -263,6 +277,45 @@ pub fn event_of(v: &Value) -> Option<ChainEvent> {
         "GateReached" => ChainEvent::GateReached { m, beat: u("beat")? as u32, tick: u("tick")? as u32, deadline_slot: u("deadline_slot").unwrap_or(0) },
         "Settled" => ChainEvent::Settled { m, champion: u("champion")? as u8, tx: tx() },
         "Aborted" => ChainEvent::Aborted { m, tx: tx() },
+        // bridge-api v1.3 (markets.md §9.3, W3c Crown): accepted since frames.md v1.1
+        "MarketsOpened" => ChainEvent::MarketsOpened {
+            m,
+            markets: v["markets"].as_array()?.iter().map(|x| x.as_str().map(str::to_string)).collect::<Option<Vec<_>>>()?,
+            drop_queue: v["drop_queue"].as_str().unwrap_or_default().to_string(),
+            tx: tx(),
+        },
+        "DropBought" => ChainEvent::DropBought { m, index: u("index")? as u8, kind: u("kind_id")? as u8, by: v["by"].as_str().unwrap_or_default().to_string(), tick: u("tick").unwrap_or(0) as u32, beat_seen: u("beat_seen").map(|b| b as u32) },
+        "MarketsSettled" => ChainEvent::MarketsSettled {
+            m,
+            markets: v["markets"].as_array()?.iter().map(market_settled_of).collect::<Option<Vec<_>>>()?,
+            txs: strings(&v["txs"]),
+        },
+        "CrownToVault" => ChainEvent::CrownToVault { m, asset: v["asset"].as_str()?.to_string(), vault: v["vault"].as_str().unwrap_or_default().to_string(), tx: tx() },
+        "EconCommitted" => ChainEvent::EconCommitted { m, txs: strings(&v["txs"]) },
         _ => return None,
+    })
+}
+
+fn strings(v: &Value) -> Vec<String> {
+    v.as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect()).unwrap_or_default()
+}
+
+/// A u64 sent as a decimal string (the bridge's bigint amounts) or a number.
+fn u64_of(v: &Value) -> Option<u64> {
+    v.as_u64().or_else(|| v.as_str()?.parse().ok())
+}
+
+fn market_settled_of(x: &Value) -> Option<super::markets::MarketSettled> {
+    let k = x["k"].as_u64()? as u8;
+    let Some(st) = x["status"].as_u64() else { return Some(super::markets::MarketSettled { k, ..Default::default() }) };
+    Some(super::markets::MarketSettled {
+        k,
+        status: Some(st as u8),
+        label: x["label"].as_u64().unwrap_or(0) as u8,
+        refund: x["refund"].as_u64().unwrap_or(0) as u8,
+        winners: x["winners"].as_u64().unwrap_or(0) as u16,
+        pool: u64_of(&x["pool"]).unwrap_or(0),
+        winning_stake: u64_of(&x["winning_stake"]).unwrap_or(0),
+        bets: x["bets"].as_u64().unwrap_or(0) as u32,
     })
 }

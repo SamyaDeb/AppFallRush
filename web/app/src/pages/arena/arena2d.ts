@@ -11,7 +11,7 @@
 import { LiveBoard, SHELL } from '../../lib/board.ts';
 import { CoreWorld, type Hz } from '../../lib/core.ts';
 import { MAP_FILES, MAP_NAMES, MOTOR, STATE, decodeLids, worldRound } from './frames.ts';
-import { type Playback, type Row, type TEvent } from './playback.ts';
+import { type Playback, type Row, type TEvent, txSeen } from './playback.ts';
 import { CLAIMS, UI } from './wording.ts';
 import type { Status } from './source.ts';
 
@@ -115,12 +115,12 @@ export class Arena2D {
           <div class="odds" id="a-odds"></div>
           <div class="conn" id="a-conn"></div>
         </div>
-        <div class="fine">${esc(CLAIMS.finePrint)}</div>
+        <div class="fine">${esc(CLAIMS.finePrint)} <span class="chainlbl" id="a-chainlbl"></span></div>
       </header>
       <main class="stage"><canvas id="a-cv" aria-label="match map"></canvas><div class="banner" id="a-banner" hidden></div><div class="endcard" id="a-end" hidden></div></main>
       <aside class="side"><div id="a-decide"></div><div id="a-thoughts"></div><div id="a-pops"></div><div id="a-radio"></div></aside>
       <div class="safe" aria-hidden="true"></div>`;
-    for (const id of ['round', 'beat', 'ticker', 'odds', 'conn', 'banner', 'end', 'decide', 'thoughts', 'pops', 'radio']) this.el[id] = root.querySelector(`#a-${id}`) as HTMLElement;
+    for (const id of ['round', 'beat', 'ticker', 'odds', 'conn', 'banner', 'end', 'decide', 'thoughts', 'pops', 'radio', 'chainlbl']) this.el[id] = root.querySelector(`#a-${id}`) as HTMLElement;
     this.cv = root.querySelector('#a-cv') as HTMLCanvasElement;
     this.board = new LiveBoard(this.cv);
   }
@@ -146,6 +146,7 @@ export class Arena2D {
     this.html('ticker', lines.slice(0, 2).map((l, i) => `<div class="tk ${i ? 'sub' : ''} ${l.cls}">${esc(l.text)}</div>`).join(''));
     this.html('odds', pb.odds ? this.oddsBar(pb) : '');
     this.html('conn', this.status === 'open' ? '' : esc(this.status === 'reconnecting' ? UI.reconnecting : UI.connecting));
+    this.html('chainlbl', esc(CLAIMS.chainLabel(txSeen(pb, true), txSeen(pb, false))));
 
     // ---- side panel
     const dec = pb.deciding(now);
@@ -153,18 +154,20 @@ export class Arena2D {
     const th = pb.decide?.thoughts ?? [];
     this.html('thoughts', th.length ? `<div class="cap">${esc(UI.thoughts)}</div>` + th.slice(0, 4).map((t) => bubble(t.slot, pb.name(t.slot), pb.seat(t.slot)?.kind ?? '', t.text)).join('') : '');
     for (const e of pb.takePops()) {
-      const text = e.kind === 'fall' ? UI.out : e.kind === 'qualify' ? UI.qualified : e.kind === 'eliminate' ? UI.eliminated : null;
+      const agent = e.a != null && e.a < 12 && pb.seat(e.a)?.kind !== 'BOT';
+      const text = e.kind === 'fall' ? UI.out : e.kind === 'qualify' ? UI.qualified : e.kind === 'eliminate' ? UI.eliminated
+        : e.kind === 'near_miss' && agent ? UI.closeCall : e.kind === 'bump' && agent && e.b != null && e.b < 12 ? UI.bump : null;
       if (text && e.a != null && e.a < 12) this.pops.push({ e, text, at: now });
     }
     this.pops = this.pops.filter((p) => now - p.at < 7000).slice(-5);
-    this.html('pops', this.pops.map((p) => `<div class="pop k-${p.e.kind}" style="--c:${SHELL[p.e.a!]};opacity:${Math.min(1, (7000 - (now - p.at)) / 1500).toFixed(2)}"><b>${esc(p.text)}</b> <span class="dot"></span>${esc(pb.name(p.e.a))}</div>`).join(''));
+    this.html('pops', this.pops.map((p) => `<div class="pop k-${p.e.kind}" style="--c:${SHELL[p.e.a!]};opacity:${Math.min(1, (7000 - (now - p.at)) / 1500).toFixed(2)}"><b>${esc(p.text)}</b> <span class="dot"></span>${esc(pb.name(p.e.a))}${p.e.kind === 'bump' && p.e.b != null ? ` → ${esc(pb.name(p.e.b))}` : ''}</div>`).join(''));
     const radio = pb.says.filter((r) => now - r.at < 12000).slice(-2);
     this.html('radio', radio.map((r) => bubble(r.slot ?? -1, r.slot != null ? pb.name(r.slot) : r.id ?? '', r.slot != null ? pb.seat(r.slot)?.kind ?? '' : '', r.text, 'radio')).join(''));
 
     // ---- banner (chaos) + end card
-    const chaos = pb.chaos && now - pb.chaos.at < 4000 ? UI.chaos(pb.chaos.a != null ? pb.name(pb.chaos.a) : null) : '';
+    const chaos = pb.chaos && now - pb.chaos.at < 4000 ? (pb.chaos.name || pb.chaos.buyer ? UI.chaosLanded(pb.chaos.name, pb.chaos.buyer) : UI.chaos(pb.chaos.a != null ? pb.name(pb.chaos.a) : null)) : '';
     this.el.banner.hidden = !chaos; this.html('banner', esc(chaos));
-    const end = pb.champion ? `<div class="cap">${esc(UI.champion)}</div><div class="who">${pb.champion.slot != null ? `<span class="dot" style="--c:${SHELL[pb.champion.slot]}"></span>${esc(pb.name(pb.champion.slot))}` : esc(UI.matchOver)}</div>${pb.settle ? `<div class="tx">${esc(CLAIMS.settled(pb.settle.tx))}</div>` : ''}`
+    const end = pb.champion ? `<div class="cap">${esc(UI.champion)}</div><div class="who">${pb.champion.slot != null ? `<span class="dot" style="--c:${SHELL[pb.champion.slot]}"></span>${esc(pb.name(pb.champion.slot))}` : esc(UI.matchOver)}</div>${crownLines(pb)}`
       : pb.aborted ? `<div class="who">${esc(CLAIMS.aborted)}</div>` : '';
     this.el.end.hidden = !end; this.html('end', end);
 
@@ -226,8 +229,17 @@ export class Arena2D {
     const rows = Object.entries(pb.odds ?? {}).map(([id, o]) => ({ seat: pb.seats.find((s) => s.id === id), o })).filter((r) => r.seat && r.o > 0).sort((a, b) => a.o - b.o).slice(0, 4);
     if (!rows.length) return '';
     const tot = rows.reduce((s, r) => s + 1 / r.o, 0);
-    return `<div class="cap">${esc(UI.odds)}</div><div class="bar">${rows.map((r) => `<span style="--c:${SHELL[r.seat!.slot]};flex:${(1 / r.o / tot).toFixed(3)}" title="${esc(r.seat!.name)}">${esc(r.seat!.name.split(' ')[0])} ${r.o.toFixed(1)}</span>`).join('')}</div>`;
+    return `<div class="cap" title="${esc(UI.oddsNote)}">${esc(UI.oddsCap)}</div><div class="bar">${rows.map((r) => `<span style="--c:${SHELL[r.seat!.slot]};flex:${(1 / r.o / tot).toFixed(3)}" title="${esc(r.seat!.name)}">${esc(r.seat!.name.split(' ')[0])} ${r.o.toFixed(1)}</span>`).join('')}</div>`;
   }
+}
+
+/** The end card's chain lines: settled (v1 `chain` settle, or v1.1 `crown` settled), then the vault Crown (v1.1). */
+function crownLines(pb: Playback): string {
+  const c = pb.crown;
+  const lines: string[] = [];
+  if (c?.stage === 'settled' || c?.stage === 'vault' || pb.settle) lines.push(`<div class="tx">${esc(CLAIMS.settled(pb.settle?.tx ?? (c?.stage === 'settled' ? c.tx : null)))}</div>`);
+  if (c?.stage === 'vault') lines.push(`<div class="tx crown">${esc(CLAIMS.crownVault(c.tx))}</div>`);
+  return lines.join('');
 }
 
 function decideChip(left: number, frac: number): string {
