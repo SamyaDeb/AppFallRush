@@ -39,7 +39,7 @@ test("Caddy (FIN-07, one origin app.fallrush.fun): spectator paths send the Byte
   // the gateway's internal routes and metrics are hidden; the bridge port is never proxied
   assert.match(s, /@internal path \/internal \/internal\/\* \/metrics \/metrics\/\*\s*handle @internal \{\s*respond 404/);
   assert.doesNotMatch(conf, /8791/);
-  // the only fallrush.fun host named is exactly app.fallrush.fun (hard rule 1 + FIN-07)
+  // hard rule 1 + FIN-07: every live-domain host the config names is exactly our app host
   for (const h of conf.match(/[a-z0-9.-]*fallrush\.fun/gi) ?? []) assert.equal(h.toLowerCase(), "app.fallrush.fun", h);
 });
 
