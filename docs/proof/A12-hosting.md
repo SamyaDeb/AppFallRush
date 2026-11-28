@@ -317,3 +317,7 @@ other server_name and container unchanged). `/etc/arena/host.env` (0600 root): `
 RPC (value never printed), cap 6/day, floor 0.03 SOL, wait 30 s. Host `/status`: `state idle, arena 1, net devnet,
 waiting 0, cap 6, minSol 0.03`; relay `/status`: `waitingLobby 0`, gas tank `spent 0`. A devnet phone match through it
 is not yet recorded (needs a real phone or the emulator against devnet).
+
+### 29 Nov deploys
+- Site: release APK 51,611,706 B sha256 `2948f0ef146b46c07cded1483ed43f2ea3bf1be050108438ce8c728d1339b96b` (G6: an installed wallet app is the default, device wallet the fallback); 3D/2D builds unchanged.
+- Gateway `22ce5dd` (HTTPS client, 81a6c23), deployed with no live world; relay, host and bridge unchanged; every other container the same set. `ARENA_ER_RPC_URL` stays unset (the gateway reads the World through the bridge).
