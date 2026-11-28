@@ -143,13 +143,15 @@ pub struct MockChain {
     pub slot_ms: u8,
     /// Calls per job kind (`commit`, `reveal`, `advance`, `read_world`, …): tests check what was (not) sent.
     pub calls: Mutex<HashMap<&'static str, u32>>,
+    /// Tests: every accepted create's spec, in order (what the bridge would be asked to join).
+    pub created: Mutex<Vec<MatchSpec>>,
     extra_slots: Mutex<u64>,
 }
 
 impl MockChain {
     pub fn new(maps: Arc<MapSet>) -> MockChain {
         let (events, _) = broadcast::channel(8192);
-        MockChain { maps, matches: Mutex::new(HashMap::new()), next: Mutex::new(0), tx_seq: Mutex::new(0), faults: Mutex::new(Faults::default()), events, t0: std::time::Instant::now(), slot_ms: 50, extra_slots: Mutex::new(0), calls: Default::default() }
+        MockChain { maps, matches: Mutex::new(HashMap::new()), next: Mutex::new(0), tx_seq: Mutex::new(0), faults: Mutex::new(Faults::default()), events, t0: std::time::Instant::now(), slot_ms: 50, extra_slots: Mutex::new(0), calls: Default::default(), created: Default::default() }
     }
 
     fn tx(&self, what: &str) -> TxRef {
@@ -256,6 +258,7 @@ impl ChainBridge for MockChain {
             *g
         };
         let m = MatchKeys { arena: h32(b"mock-arena", n), match_: h32(b"mock-match", n) };
+        self.created.lock().unwrap().push(spec.clone());
         let seed = spec.seed.unwrap_or_else(|| h32(b"mock-vrf", n));
         let sim = Sim::new_match(self.maps.clone(), MatchSetup { seed, agent_mask: spec.agent_mask, final_alive: spec.final_alive });
         let window_ms = if spec.window_ms == 0 { 10_000 } else { spec.window_ms } as u64;

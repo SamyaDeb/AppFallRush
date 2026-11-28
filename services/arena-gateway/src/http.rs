@@ -204,7 +204,7 @@ pub async fn start_world_with_id(app: &AppRef, b: CreateBody, joined: &[roster::
         Some(_) if app.cfg.chain != "mock" => return Err("seed is set by the chain's VRF deal".into()),
         Some(h) => Some(hex::decode(&h).ok().and_then(|v| <[u8; 32]>::try_from(v).ok()).ok_or("seed must be 64 hex characters")?),
     };
-    let mut w = arena::create(app.chain.as_ref(), app.maps.clone(), NewWorld { id: id.clone(), format, rounds, seats, seed }, app.cfg.beat_deadline.as_millis() as u32, app.store.clone()).await?;
+    let mut w = arena::create_with(app.chain.as_ref(), app.maps.clone(), NewWorld { id: id.clone(), format, rounds, seats, seed }, app.cfg.beat_deadline.as_millis() as u32, app.store.clone(), app.cfg.house_claim).await?;
     if let Some(x) = Arc::get_mut(&mut w) {
         x.hold_beats = app.cfg.byte.hold_beats;
     }

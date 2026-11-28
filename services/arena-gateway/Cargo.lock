@@ -43,6 +43,7 @@ dependencies = [
  "hex",
  "hmac",
  "jsonschema",
+ "libc",
  "regex",
  "reqwest",
  "rush-core",

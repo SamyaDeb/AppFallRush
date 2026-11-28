@@ -420,8 +420,36 @@ pub struct NewWorld {
     pub seed: Option<[u8; 32]>,
 }
 
-/// Creates the match on the chain and the world; does not start the driver.
+/// Creates the match on the chain and the world; does not start the driver. House seats join without a claim key.
 pub async fn create(chain: &dyn ChainBridge, maps: Arc<MapSet>, n: NewWorld, window_ms: u32, store: Option<crate::store::Store>) -> Result<Arc<ArenaWorld>, String> {
+    create_with(chain, maps, n, window_ms, store, None).await
+}
+
+/// The per-seat specs the bridge joins with (bridge-api v1.2 §2.0): every agent seat its callsign (the seat id, when
+/// it fits the rule); `Kind::House` seats also `house_claim` (FIN-01), other agents none yet (their own key: W3c /
+/// model D). A claim key always comes with a callsign (`join_agent` refuses a wallet with a zero callsign).
+pub fn seat_specs(seats: &[crate::roster::Seat], agent_mask: u16, house_claim: Option<[u8; 32]>) -> Vec<crate::chain::SeatSpec> {
+    seats
+        .iter()
+        .filter(|x| agent_mask >> x.slot & 1 == 1)
+        .map(|x| {
+            let callsign = crate::chain::callsign_ok(&x.id).then(|| x.id.clone());
+            let claim_key = if x.kind == crate::roster::Kind::House && house_claim.is_some() {
+                if callsign.is_none() {
+                    // the program refuses a claim key with a zero callsign: this house seat's Crown stays NO_CROWN
+                    eprintln!("{}", serde_json::json!({"level": "warn", "what": "house_seat_without_callsign", "seat": x.id, "detail": "no claim key: a callsign is 1-32 of [A-Za-z0-9_-]"}));
+                }
+                callsign.as_ref().and(house_claim)
+            } else {
+                None
+            };
+            crate::chain::SeatSpec { slot: x.slot, claim_key, callsign }
+        })
+        .collect()
+}
+
+/// `create` with the house seats' claim key (FIN-01).
+pub async fn create_with(chain: &dyn ChainBridge, maps: Arc<MapSet>, n: NewWorld, window_ms: u32, store: Option<crate::store::Store>, house_claim: Option<[u8; 32]>) -> Result<Arc<ArenaWorld>, String> {
     let agent_mask = crate::roster::agent_mask(&n.seats);
     let final_alive = match n.rounds {
         Rounds::Full => None,
@@ -429,8 +457,7 @@ pub async fn create(chain: &dyn ChainBridge, maps: Arc<MapSet>, n: NewWorld, win
         Rounds::FinalOnly => Some((0..MAX_PLAYERS).filter(|s| agent_mask >> s & 1 == 1).take(3).fold(0u16, |m, s| m | 1 << s)),
     };
     let agent_mask = final_alive.unwrap_or(agent_mask);
-    // bridge-api v1.2 §2.0: per agent seat its callsign (the seat id, when it fits the rule); no claim keys yet (W3c)
-    let seat_specs = n.seats.iter().filter(|x| agent_mask >> x.slot & 1 == 1).map(|x| crate::chain::SeatSpec { slot: x.slot, claim_key: None, callsign: crate::chain::callsign_ok(&x.id).then(|| x.id.clone()) }).collect();
+    let seat_specs = seat_specs(&n.seats, agent_mask, house_claim);
     let spec = MatchSpec { agent_mask, window_ms, seed: n.seed, final_alive, seats: seat_specs };
     let mut rx = chain.subscribe();
     let m = chain.create_match(&spec).await.map_err(|e| format!("create_match failed: {e}"))?;

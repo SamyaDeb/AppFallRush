@@ -17,6 +17,11 @@ fn die(msg: &str) -> ! {
 #[tokio::main]
 async fn main() {
     let cfg = Config::from_env().unwrap_or_else(|e| die(&e));
+    // FIN-01: a public key, logged in full so a changed key is visible in the logs
+    match cfg.house_claim {
+        Some(k) => eprintln!("arena-gateway: house seats carry claim key {} (house champion, operator-claimed)", arena_gateway::auth::bs58(&k)),
+        None => eprintln!("arena-gateway: house seats carry no claim key (a house champion's receipt is NO_CROWN)"),
+    }
     let salt = SaltKey::from_env().unwrap_or_else(|e| die(e));
     let service = Secret::from_env("ARENA_SERVICE_TOKEN").unwrap_or_else(|e| die(&e)).unwrap_or_else(|| die("ARENA_SERVICE_TOKEN is not set"));
     let maps = Arc::new(MapSet::load(&cfg.maps_dir).unwrap_or_else(|e| die(&format!("maps: {e}"))));

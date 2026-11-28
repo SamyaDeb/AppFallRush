@@ -38,6 +38,11 @@ pub struct Config {
     /// World poll period (`ARENA_WORLD_POLL_MS`, default 150, as `packages/chain` `rollup.ts`).
     pub world_poll: Duration,
     pub byte: ByteCfg,
+    /// FIN-01 (G1): the Crown claim key every house seat carries (`ARENA_HOUSE_CLAIM_PUBKEY_FILE`, a file holding one
+    /// base58 public key of a dedicated claim-only wallet), so a house champion's Crown is minted to the ArenaVault
+    /// and claimable by the operator (CP-02 model A, disclosed: "house champion, operator-claimed"). `None`: house
+    /// seats join without one and a house champion's receipt is NO_CROWN.
+    pub house_claim: Option<[u8; 32]>,
 }
 
 /// The Byte contract's switches (doc 05; one per [ASK BYTE] answer that is still unknown, proof §6). Each likely
@@ -94,8 +99,65 @@ impl Default for Config {
             er_rpc_url: None,
             world_poll: Duration::from_millis(150),
             byte: ByteCfg::default(),
+            house_claim: None,
         }
     }
+}
+
+/// FIN-01: reads and checks the house claim key. Errors name the variable, never the file's content. The file holds a
+/// public key only (a keypair file is refused: the gateway never holds the claim wallet's secret); it must not be
+/// writable by group / others (whoever can edit it redirects every later house Crown); the all-zero key is refused
+/// (the program would read it as "no claim key"). On a real chain (`bridge`) the key must equal ARENA_HOUSE_CLAIM_PIN,
+/// so a changed file stops the gateway instead of silently redirecting Crowns.
+pub fn house_claim(path: &std::path::Path, pin: Option<&str>, real_chain: bool) -> Result<[u8; 32], String> {
+    const V: &str = "ARENA_HOUSE_CLAIM_PUBKEY_FILE";
+    let text = read_owner_only(path).map_err(|why| format!("{V} {why}"))?;
+    let t = text.trim();
+    if t.starts_with('[') {
+        return Err(format!("{V} must hold a base58 public key, not a keypair"));
+    }
+    let k: [u8; 32] = crate::auth::bs58_decode(t).and_then(|v| v.try_into().ok()).ok_or_else(|| format!("{V} must hold one base58 public key (32 bytes)"))?;
+    if k == [0u8; 32] {
+        return Err(format!("{V} holds the all-zero key (the program reads it as no claim key)"));
+    }
+    match pin {
+        Some(p) => {
+            let pk: [u8; 32] = crate::auth::bs58_decode(p).and_then(|v| v.try_into().ok()).ok_or("ARENA_HOUSE_CLAIM_PIN must be one base58 public key")?;
+            if pk != k {
+                return Err(format!("{V} does not hold the key ARENA_HOUSE_CLAIM_PIN pins"));
+            }
+        }
+        None if real_chain => return Err(format!("{V} on ARENA_CHAIN=bridge needs ARENA_HOUSE_CLAIM_PIN (the expected public key)")),
+        None => {}
+    }
+    Ok(k)
+}
+
+/// Reads a small config file that only this process's user may change: opened once without following a symlink, then
+/// checked on that same descriptor (a regular file, owned by the effective uid, mode 0400 or 0600: no group / other
+/// bits), so the file checked is the file read. Errors say what is wrong, never the content.
+#[cfg(unix)]
+fn read_owner_only(path: &std::path::Path) -> Result<String, &'static str> {
+    use std::io::Read;
+    use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+    let mut f = std::fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW).open(path).map_err(|_| "cannot be read (a symlink is refused)")?;
+    let m = f.metadata().map_err(|_| "cannot be read")?;
+    if !m.file_type().is_file() {
+        return Err("must be a regular file");
+    }
+    // SAFETY: geteuid has no preconditions and cannot fail
+    if m.uid() != unsafe { libc::geteuid() } {
+        return Err("must be owned by the user the gateway runs as");
+    }
+    if m.mode() & 0o177 != 0 {
+        return Err("must be readable by its owner only (chmod 400)");
+    }
+    if m.len() > 4096 {
+        return Err("is too large for one public key");
+    }
+    let mut s = String::new();
+    f.read_to_string(&mut s).map_err(|_| "cannot be read")?;
+    Ok(s)
 }
 
 impl Config {
@@ -183,6 +245,11 @@ impl Config {
         }
         if c.chain == "bridge" && c.bridge_url.is_none() {
             return Err("ARENA_CHAIN=bridge needs ARENA_BRIDGE_URL".into());
+        }
+        match (env("ARENA_HOUSE_CLAIM_PUBKEY_FILE"), env("ARENA_HOUSE_CLAIM_PIN")) {
+            (Some(path), pin) => c.house_claim = Some(house_claim(std::path::Path::new(&path), pin.as_deref(), c.chain == "bridge")?),
+            (None, Some(_)) => return Err("ARENA_HOUSE_CLAIM_PIN is set but ARENA_HOUSE_CLAIM_PUBKEY_FILE is not".into()),
+            (None, None) => {}
         }
         Ok(c)
     }

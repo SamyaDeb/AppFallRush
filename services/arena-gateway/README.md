@@ -68,3 +68,10 @@ Configuration comes from the environment; `.env.example` lists the names only. R
 `ARENA_SALT_KEY` = 64 hex characters (32 random bytes), e.g. generated with `openssl rand -hex 32`.
 
 Heavy runs (load tests, long soaks) go through `scripts/heavy-lock.sh` (8 GB machine).
+
+**House Crowns (FIN-01, CP-02 model A, disclosed: "house champion, operator-claimed").**
+`ARENA_HOUSE_CLAIM_PUBKEY_FILE` = a file (`chmod 400`, outside the repo) holding one base58 public key of a dedicated
+claim-only wallet (never a play, crank or authority key: the program refuses a human join whose wallet is already a
+seat's). Every house seat joins with it, so a house champion's Crown is minted to the ArenaVault and only that wallet
+can claim it. On `ARENA_CHAIN=bridge` the key must equal `ARENA_HOUSE_CLAIM_PIN` or the gateway refuses to start. The
+gateway never holds the wallet's secret (a keypair file is refused). Unset: house champions end NO_CROWN.
