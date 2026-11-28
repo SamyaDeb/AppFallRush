@@ -85,3 +85,4 @@ client-unity/Assets/StreamingAssets/mobile-chain.meta
 client-unity/.utmp/
 .mobile-stage/
 .mobile-logs/
+.light-logs/
