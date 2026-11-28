@@ -408,3 +408,34 @@ Each finding has a test in `test/final-review.test.ts` that failed on `5cb3f98` 
   Champion lock after `bet_window`'s OPEN / InvalidSlot checks; the treasury funds Crown assets).
 - The crank-throughput test asserts distinct signatures and no duplicates and reports the rate (R5 measures the real
   one; a loaded laptop gave 35.5/s).
+
+## 11. R5 gate (doc 19 Phase B): passed, 28 Nov
+
+Real local MagicBlock stack (mb-test-validator + ephemeral validator + 2 VRF oracles, committor and mpl-core cloned
+read-only), the `--features arena,localnet` build (1,405,008 B, sha256 fca9008f…), release gateway built from the run's
+tree, 12 house seats per match through the gateway's internal API, no `--dry-run`, no `--bridge-shim` (removed). Each run's
+verdict is `summary.json` → `pass` (r5/gates.ts: finished + Completed, display = chain at every gate, P0 = 0, back on
+Solana, 5 markets settled, ≥ 1 Chaos Drop landed, kill resumed on a partial mask where asked, Crown gate: VAULT set,
+NO_CROWN clear, Crown asset owned by the ArenaVault PDA = the receipt's vault); the driver exits non-zero otherwise.
+
+| Run (dir under `docs/proof/a4/r5/`) | Commit | Matches | Gates equal | P0 | Crown | Kill | Verdict |
+|---|---|---|---|---|---|---|---|
+| `20261128T034604Z-gate-full3-d0370c7` | d0370c7 | 3 full (champions 0, 11, 5) | 189/189, 203/203, 182/182 | 0 | vault-owned, then claimed with `claim_crown` (3/3) | — | **pass** |
+| `20261128T044145Z-gate-killadv-d0370c7` | d0370c7 | 1 full (champion 5) | 195/195 | 0 | vault-owned | bridge SIGKILL at the advance gate, beat 61; resumed | **pass** |
+| `20261128T053156Z-gate-killmid-60570ab` | 60570ab | 1 full (champion 10) | 177/177 | 0 | vault-owned | bridge SIGKILL mid-beat 61 with commits of seats 3, 5, 6, 11 on chain and 5 parked; resumed, parked commits landed | **pass** |
+| `20261128T045644Z-gate-par2-d0370c7` | d0370c7 | 2 full in parallel (champions 2, 10) | 197/197, 177/177 | 0 | vault-owned | — | **pass** |
+
+Every match bought and landed a Chaos Drop (wind gust, beats 127–151) and settled its 5 markets. Total: 7 full 12-agent
+matches, 1,320 gates, all equal, P0 0.
+
+**Failed runs, kept as evidence:** `20261128T022324Z-gate-full3-aca1f63` (m1, m2 passed; m3's create was refused for
+20+ min because every `dropq_topup` failed with system error 1: the rent pool was never funded on this stack, W5 R-9;
+fixed in d0370c7: set-up funds it and refuses to start otherwise, a top-up that fails 3 times is skipped with an alert,
+the econ hold is scoped to this chain's resumable matches, per-run state dirs) and `20261128T042750Z-gate-killmid-d0370c7`
+(no kill happened: the gateway sends a beat's commits in one burst, so the chain mask went 0 → full and the harness never
+saw a partial mask; fixed in 60570ab: a pass-through proxy parks the held seats' commits in the kill beat — the partial
+state is staged by the harness, the kill and resume are real).
+
+**Honest limits:** house seats only (no outside agent in these runs); the partial-commit state for the mid-beat kill is
+produced by the harness; local stack, not devnet (Phase F); the Crown is claimable only by the operator's claim key
+(FIN-01 [AKASH], "house champion, operator-claimed").
