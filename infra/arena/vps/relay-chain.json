@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "name": "arena devnet (relay config; the Arena program 7KUt... is not deployed yet, so the relay only idles)",
+  "name": "arena devnet (relay config; phones play on arena 1, the agent matches on arena 2)",
   "_source": "infra/arena/vps: packages/chain/config/devnet.json with the Arena program id (doc 19 Phase F) and no P2 arena address (the arena PDA is derived from rollup.p2.arenaId). Public data, no keys.",
   "transport": "rollup",
   "addresses": {

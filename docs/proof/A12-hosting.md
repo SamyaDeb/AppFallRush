@@ -157,3 +157,15 @@ Every other server_name and container unchanged after it (script output). Note: 
 public `POST /v1/start` (user agent `fall-rush-budget-probe/1.0`, a Byte seat + 11 house seats) was running on arena 1
 when the gateway was recreated; it resumed after the `ARENA_ER_RPC_URL` fix and went on. Public `/v1/start` on
 ARENA_CHAIN=bridge spends devnet SOL from the game authority (≈ 0.017 SOL per match): [AKASH: rate-limit or gate it].
+
+## Phones, budget and the new APK (2026-11-28 18:00–18:55 UTC)
+
+| change | where | check |
+|---|---|---|
+| world budget: `ARENA_MAX_LIVE_WORLDS=1`, `ARENA_MAX_NEW_WORLDS_PER_DAY=6` (96abb67) | `/etc/arena/gateway.env` (backup `.bak-budget`, `.bak-arena-split`) | `docker exec arena-gateway printenv` → 1, 6 |
+| arena split: agent matches on arena 2 only, arena 1 left to phones' Quick Match (an agent match on arena 1 left the phone with Watch only, A11 G4) | `/etc/arena/bridge.env` `ARENA_IDS=2` (was `1,2`; backup `.bak-arena-split`) | bridge log `"arenas":[2]` |
+| relay devnet gas tank for device wallets (A11 G4, MD-24): 0.006 SOL once per new wallet, ≤ 3 wallets per IP a day, ≤ 0.25 SOL per relay process | `/etc/arena/relay.env` `ARENA_RELAY_FUND_FROM=/etc/arena/relay-keys/relay-gas.json`; the key alone in `/etc/arena/relay-keys` (0700 dir, 0400 file, owner arena, mounted read-only into the relay only); relay image 8a5b204 | relay log `gas tank on … payer 5ijkYTF1…`; `/status` `gas: {spent: 0, budget: 250000000, wallets: 0}` |
+| relay gas payer `5ijkYTF1EdqRcsoHqHrdCKSPJBFNPw8dPFTeGNT7GsUz`: new devnet key (`~/.config/fall-rush/arena-devnet/relay-gas.json`, 0600), 0.15 SOL from the bridge decide payer (sig 5YFEvsQo…; decide payer 0.5698 → 0.4198). No airdrop. | | key sha256 prefix equal on the Mac and the VPS |
+| site: new release APK 51,603,958 B sha256 `11695d79ac9a25b8852adbed0575f322649d7f5822325dd65238c98259a8dfe1` (device wallet), the 3D + 2D builds re-used from the live site (byte-identical: `Build/*`, `arena/index.html`, `arena-bridge.js`) | `/var/www/arena-app` via `--site` | `/download/fall-rush-arena.apk.sha256`, `content-length` through Cloudflare |
+
+Every other server_name answered as before and the other containers were the same set after each step.
