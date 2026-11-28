@@ -14,9 +14,10 @@
 // one Chaos Drop bought in the Final's RUSH; at `markets_pending` (the bridge's Track F stub) the driver settles the 5
 // markets, writes the receipt and finalizes, then restarts the bridge when no other match runs so it releases the arena
 // (labelled in the results; not the bridge's own settle).
-// Kills: R5_KILL=mid-beat (kill.ts: in a decision beat, one group of seats acts, the bridge is SIGKILLed once the chain
-// shows a partial commit mask of that beat, the held-back group acts while it restarts; no partial mask within
-// R5_KILL_WAIT_MS → the next decision beat, up to R5_KILL_TRIES) | advance-gate (SIGKILL as soon as an advance is seen
+// Kills: R5_KILL=mid-beat (the gateway reaches the bridge through proxy.ts, which parks one group of seats' commit
+// jobs of the kill beat; once the chain shows the other group's partial commit mask of that beat (kill.ts) the bridge is
+// SIGKILLed, restarted, and the parked commits are forwarded to it; no partial mask within R5_KILL_WAIT_MS → the next
+// decision beat, up to R5_KILL_TRIES; never a kill on mask 0) | advance-gate (SIGKILL as soon as an advance is seen
 // on chain and its gate is not reached); the bridge restarts R5_RESTART_MS later; one kill per match at a seeded
 // decision beat in kill.ts killWindow (by --rounds; R5_KILL_FROM / R5_KILL_TO override).
 // Crown (FIN-01): the house seats carry the run's throwaway claim key (scripts/a4-r5.sh, R5_HOUSE_CLAIM_PUBKEY); a house
@@ -34,6 +35,7 @@ import { b58, sleep } from "../src/util.ts";
 import { claimCrownOnChain } from "./claim.ts";
 import { crownGate, runVerdict } from "./gates.ts";
 import { runStateDirs } from "./statedir.ts";
+import { CommitHoldProxy } from "./proxy.ts";
 import { killBeat, killWindow, splitForKill, waitPartial } from "./kill.ts";
 import { BASE_URL, E, P, ROOT, X, base, decodeDrops, decodeMarket, decodeReceipt, er, fnv64, info, loadKp, send, waitFor, ONE_RUSH, MARKETS } from "./lib.ts";
 
@@ -56,13 +58,17 @@ const CLAIM_PUB_FILE = env.R5_HOUSE_CLAIM_PUBKEY_FILE ?? "", CLAIM_PUB = env.R5_
 const CLAIM = env.R5_CLAIM === "1";
 const PACE = env.R5_PACE ?? "1";
 // mid-beat: how long to wait for a partial commit mask in one beat, and how many decision beats to try (kill.ts)
-const KILL_WAIT_MS = Number(env.R5_KILL_WAIT_MS ?? 4_000), KILL_MAX_TRIES = Number(env.R5_KILL_TRIES ?? 8);
+const KILL_WAIT_MS = Number(env.R5_KILL_WAIT_MS ?? 15_000), KILL_MAX_TRIES = Number(env.R5_KILL_TRIES ?? 8);
 const RESTART_MS = Number(env.R5_RESTART_MS ?? 1500);
 const MATCH_TIMEOUT_MS = Number(env.R5_MATCH_TIMEOUT_MS ?? 90 * 60_000);
 const ARENAS = (env.R5_ARENAS ?? "5,6").split(",").map(Number);
 const GW_BIN = env.R5_GATEWAY_BIN!;
 const GW_PORT = Number(env.R5_GATEWAY_PORT ?? 8790), BR_PORT = Number(env.R5_BRIDGE_PORT ?? 8791);
 const GW = `http://127.0.0.1:${GW_PORT}`, BR = `http://127.0.0.1:${BR_PORT}`;
+// --kill mid-beat: the gateway talks to the bridge through the commit-hold proxy (proxy.ts)
+const PROXY_PORT = Number(env.R5_BRIDGE_PROXY_PORT ?? 8792);
+const proxy = KILL === "mid-beat" ? new CommitHoldProxy({ host: "127.0.0.1", port: BR_PORT }) : null;
+if (proxy) await proxy.listen(PROXY_PORT);
 const ENV_DIR = env.R5_ENV_DIR ?? join(homedir(), ".config/fall-rush/arena-r5");
 if (!RUN_DIR || !GW_BIN) throw new Error("R5_RUN_DIR and R5_GATEWAY_BIN are required (run through scripts/a4-r5.sh)");
 mkdirSync(RUN_DIR, { recursive: true });
@@ -115,7 +121,7 @@ const bridge = new Proc("bridge", process.execPath, ["--no-warnings", join(ROOT,
   ARENA_BRIDGE_DATA: RUN_STATE.bridgeData, ARENA_BRIDGE_PORT: String(BR_PORT), ARENA_GATEWAY_URL: GW, ARENA_NET: "local",
 });
 const gateway = new Proc("gateway", GW_BIN, [], {
-  ...gwSecrets, ARENA_CHAIN: "bridge", ARENA_BRIDGE_URL: BR, ARENA_ER_RPC_URL: "http://127.0.0.1:7799", ARENA_MAPS_DIR: join(ROOT, "maps"),
+  ...gwSecrets, ARENA_CHAIN: "bridge", ARENA_BRIDGE_URL: proxy ? `http://127.0.0.1:${PROXY_PORT}` : BR, ARENA_ER_RPC_URL: "http://127.0.0.1:7799", ARENA_MAPS_DIR: join(ROOT, "maps"),
   ARENA_STATE_DIR: RUN_STATE.gatewayState, ARENA_BIND: `127.0.0.1:${GW_PORT}`, ARENA_PUBLIC_URL: GW, ARENA_PACE: PACE, ARENA_SEAT_FILL: "house",
   ...(CLAIM_PUB_FILE ? { ARENA_HOUSE_CLAIM_PUBKEY_FILE: CLAIM_PUB_FILE, ARENA_HOUSE_CLAIM_PIN: CLAIM_PUB } : {}),
 });
@@ -274,29 +280,30 @@ async function playMatch(i: number): Promise<any> {
       const split = splitForKill(live.map((s) => slotOf.get(s)!).filter((x) => x !== undefined), r);
       if (!split) { kill.tries.push({ beat, skipped: "fewer than 2 live seats" }); killBeatIdx = intents.decisionBeats + 1; return void (await Promise.all(live.map((s) => actSeat(beat, s)))); }
       killPlan = { match: i, beat };
-      const firstIds = live.filter((s) => split.first.includes(slotOf.get(s)!)), heldIds = live.filter((s) => split.held.includes(slotOf.get(s)!));
-      const firstActs = Promise.all(firstIds.map((s) => actSeat(beat, s)));
+      // the gateway commits a beat's seats all at once (beat.rs decide): the proxy parks the held slots' commit jobs
+      // of this beat so only the first group lands (proxy.ts); every seat acts as usual
+      proxy!.arm(beat, split.held);
+      const acts = Promise.all(live.map((s) => actSeat(beat, s)));
       const seen = await waitPartial(() => (lastA && b58(lastA.matchAccount) === m.toBase58() ? { commitMask: lastA.commitMask, beat: lastA.beat, advanced: advances.has(beat) } : null), beat, split.first, split.held, KILL_WAIT_MS);
       const a = lastA;
       if (!seen) {
-        kill.tries.push({ beat, first: split.first, held: split.held, commitMask: a?.commitMask, partialSeen: false });
-        note(`m${i}: no partial commit mask at beat ${beat} within ${KILL_WAIT_MS} ms (mask ${a?.commitMask?.toString(16)}); the kill moves to the next decision beat`);
+        proxy!.release();
+        kill.tries.push({ beat, first: split.first, held: split.held, commitMask: a?.commitMask, chainBeat: a?.beat, parked: proxy!.heldCount, partialSeen: false });
+        note(`m${i}: no partial commit mask at beat ${beat} within ${KILL_WAIT_MS} ms (mask ${a?.commitMask?.toString(16)}, chain beat ${a?.beat}, parked ${proxy!.heldCount}); the kill moves to the next decision beat`);
         killPlan = null;
         if (kill.tries.length < KILL_MAX_TRIES) killBeatIdx = intents.decisionBeats + 1; else { killDone = true; kill.gaveUp = true; }
-        await Promise.all([firstActs, ...heldIds.map((s) => actSeat(beat, s))]);
+        await acts;
         return;
       }
       killDone = true;
-      kill.beat = beat; kill.first = split.first; kill.held = split.held; kill.partialSeen = true;
+      kill.beat = beat; kill.first = split.first; kill.held = split.held; kill.partialSeen = true; kill.parked = proxy!.heldCount;
       kill.chainAtKill = a ? { beat: a.beat, gateReached: a.gateReached, commitMask: a.commitMask, revealMask: a.revealMask } : null;
       kill.tKill = Date.now() - t0;
-      note(`m${i}: KILL mid-beat at beat ${beat} (partial commit mask ${a?.commitMask?.toString(16)}: first ${split.first} held ${split.held})`);
-      const restart = restartBridge("SIGKILL", `mid-beat m${i} beat ${beat}`);
-      // the held-back seats act while the bridge is down / restarting: their commits are in flight across the kill
-      const heldActs = (async () => { await sleep(50); await Promise.all(heldIds.map((s) => actSeat(beat, s))); })();
-      kill.restartOk = await restart;
+      note(`m${i}: KILL mid-beat at beat ${beat} (partial commit mask ${a?.commitMask?.toString(16)}: first ${split.first} landed, held ${split.held} parked ${proxy!.heldCount})`);
+      // the parked commits go to the restarted bridge: commit jobs in flight across the kill
+      try { kill.restartOk = await restartBridge("SIGKILL", `mid-beat m${i} beat ${beat}`); } finally { proxy!.release(); }
       killPlan = null;
-      await Promise.all([firstActs, heldActs]);
+      await acts;
       return;
     }
     await Promise.all(live.map((s) => actSeat(beat, s)));

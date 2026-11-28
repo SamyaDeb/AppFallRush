@@ -1,11 +1,12 @@
 // R5 harness kill planning (A4 §9.6 item 3), pure so test/r5-harness.test.ts can pin it.
 //
 // `--kill mid-beat` must SIGKILL the bridge while a beat's commits are partly on chain (dry run killmid landed before
-// any commit: mask 0). The driver therefore splits the beat's live seats in two: it acts the first group, waits until
-// the chain's commit mask shows some of the first group and none of the held-back group (a partial mask of THIS beat:
-// a stale mask of the previous beat would carry held-back bits too), kills, then acts the held-back seats while the
-// bridge restarts. When no partial mask is seen in time (or the beat has fewer than 2 live seats) the kill moves to the
-// next decision beat; after `maxTries` beats it gives up and the run records that (never a kill with mask 0).
+// any commit: mask 0). The driver splits the beat's live seats in two; the gateway commits every seat at once, so the
+// held-back group's commit jobs are parked by the commit-hold proxy (proxy.ts) between gateway and bridge. The driver
+// waits until the chain's commit mask shows some of the first group and none of the held-back group (a partial mask of
+// THIS beat: a stale mask of the previous beat would carry held-back bits too), kills, restarts the bridge and releases
+// the parked commits to it. When no partial mask is seen in time (or the beat has fewer than 2 live seats) the kill
+// moves to the next decision beat; after `maxTries` beats it gives up and the run records that (never a kill with mask 0).
 //
 // `--kill` with `--rounds full`: the kill beat is drawn from a window that fits the match length: final_only has
 // 26-42 decision beats, a full League 135-150, so the default window of a full run reaches into round 2-3 (eliminated
