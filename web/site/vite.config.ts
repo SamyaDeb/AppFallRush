@@ -23,6 +23,27 @@ function preload3d(): Plugin {
   };
 }
 
+/** app.fallrush.fun only: with VITE_APP_DOWNLOAD_URL set, the `{/* app-download: <JSX> *\/}` comments in Home.tsx and
+ *  TopBar.tsx become that JSX (src/addons/AppDownload.tsx). Unset (every live-game build) this plugin does nothing, the
+ *  comments compile to nothing and the dist is byte-for-byte what it was. */
+function appDownload(url: string | undefined): Plugin {
+  const MARK = /\{\/\* app-download: (<AppDownload .*?\/>) \*\/\}/g;
+  const files = ['/src/pages/Home.tsx', '/src/components/TopBar.tsx'];
+  return {
+    name: 'app-download',
+    enforce: 'pre',
+    configResolved() {
+      if (url && !/^(\/[\w./-]*|https:\/\/[\w.-]+(\/[\w./-]*)?)$/.test(url)) throw new Error(`VITE_APP_DOWNLOAD_URL: a /path or https:// URL, got ${url}`);
+    },
+    transform(code, id) {
+      if (!url || !files.some((f) => id.endsWith(f))) return null;
+      const n = code.match(MARK)?.length ?? 0;
+      if (n !== 1) throw new Error(`app-download: expected 1 marker in ${id}, found ${n}`);
+      return `import { AppDownload } from '/src/addons/AppDownload';\n` + code.replace(MARK, '$1');
+    },
+  };
+}
+
 // In dev, /api, /r and /p go to the waitlist worker (`npm run worker`, wrangler dev on :8787),
 // the same split Cloudflare does in production (worker routes on the site's domain).
 export default defineConfig(({ mode }) => {
@@ -39,7 +60,7 @@ export default defineConfig(({ mode }) => {
     ]),
   );
   return {
-    plugins: [react(), preload3d()],
+    plugins: [appDownload(env.VITE_APP_DOWNLOAD_URL), react(), preload3d()],
     server: { port: 5173, strictPort: true, proxy },
     preview: { port: 4173, proxy },
     // site-assets/: the game URL serves this landing next to web/app (which owns /assets/), see infra/prod/nginx-web.conf

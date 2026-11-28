@@ -7,6 +7,8 @@
 # It never edits, restarts, stops, upgrades or removes anything else (no apt, no prune, nginx reload only after nginx -t).
 #
 #   scripts/arena-vps-deploy.sh [--dry-run]              deploy the current commit (MOCK chain until the devnet deploy)
+#   scripts/arena-vps-deploy.sh --site [--dry-run]       the static site only (landing, /download/, spectators, skill docs) +
+#                                                        the nginx "arena landing" block; never touches containers/images
 #   scripts/arena-vps-deploy.sh --check                  status codes of every other server_name (+ ours), no changes
 #   scripts/arena-vps-deploy.sh --rollback [--purge]     remove only Arena's containers, images, nginx site, site, /opt/arena;
 #                                                        --purge also /etc/arena, /var/lib/arena, the arena user, its cert
@@ -24,7 +26,8 @@ for a in "$@"; do
     --rollback) MODE=rollback ;;
     --purge) PURGE=1 ;;
     --check) MODE=check ;;
-    *) echo "usage: $0 [--dry-run] [--check] [--rollback [--purge]]" >&2; exit 2 ;;
+    --site) MODE=site ;;
+    *) echo "usage: $0 [--dry-run] [--check] [--site] [--rollback [--purge]]" >&2; exit 2 ;;
   esac
 done
 
@@ -35,7 +38,7 @@ set -a; . "$ENV_FILE"; set +a
 SSH=(ssh -o BatchMode=yes -o ConnectTimeout=20 -i "$SSH_KEY" "root@$VPS_IP")
 
 TAG=$(git -C "$ROOT" rev-parse --short=12 HEAD)
-if [ "$MODE" = deploy ] && [ -n "$(git -C "$ROOT" status --porcelain -- infra/arena scripts services/arena-gateway/src crates tools/arena-bridge/src tools/mobile-relay packages/chain/src maps)" ]; then
+if { [ "$MODE" = deploy ] || [ "$MODE" = site ]; } && [ -n "$(git -C "$ROOT" status --porcelain -- infra/arena scripts services/arena-gateway/src crates tools/arena-bridge/src tools/mobile-relay packages/chain/src maps)" ]; then
   echo "uncommitted changes in the deployed paths: commit first (the release dir is named after the commit)" >&2
   [ "$DRY" = 1 ] || exit 2
 fi
@@ -51,7 +54,7 @@ remote() {
     sed -n "/^# >>> $1\$/,/^# <<< $1\$/p" "$WORK/remote.sh"; echo "REMOTE"
   else
     # the script travels as an argument, not on stdin, so docker / curl inside it can never swallow the rest of it
-    "${SSH[@]}" "PHASE=$1 TAG=$TAG PURGE=$PURGE CARGO_JOBS=${ARENA_CARGO_JOBS:-1} bash -c $(printf '%q' "$(cat "$WORK/remote.sh")")" < /dev/null
+    "${SSH[@]}" "PHASE=$1 TAG=$TAG PURGE=$PURGE CARGO_JOBS=${ARENA_CARGO_JOBS:-1} LANDING_B64=${LANDING_B64:-} bash -c $(printf '%q' "$(cat "$WORK/remote.sh")")" < /dev/null
   fi
 }
 
@@ -190,6 +193,33 @@ if [ "$PHASE" = install ]; then
 fi
 # <<< install
 
+# >>> site
+# the "arena landing" nginx block (the web/site landing's CSP + routes) into the installed site file, certbot copy
+# included: replaced between its markers, or inserted before the first `location / {`. nginx -t, else restore; reload.
+if [ "$PHASE" = site ]; then
+  [ -f "$AV" ] || { say "$AV missing: run a full deploy first"; exit 3; }
+  BLOCK=$(mktemp); printf '%s' "$LANDING_B64" | base64 -d > "$BLOCK"
+  grep -q '^    # >>> arena landing' "$BLOCK" || { say "landing block missing"; exit 3; }
+  BAK=$(mktemp); cp -p "$AV" "$BAK"
+  NEW=$(mktemp)
+  BLOCK="$BLOCK" perl -e '
+    open(B, $ENV{BLOCK}) or die; local $/; my $b = <B>; close B; $b =~ s/\n*\z/\n/;
+    my $f = <STDIN>;
+    if ($f =~ s/^    # >>> arena landing.*?^    # <<< arena landing\n/$b/ms) {}
+    elsif ($f =~ s/^(    location \/ \{\n)/$b\n$1/m) {}
+    else { die "no location / in the site file\n" }
+    print $f;' < "$AV" > "$NEW"
+  if cmp -s "$NEW" "$AV"; then say "nginx: landing block already current"
+  else
+    cat "$NEW" > "$AV"
+    if nginx -t 2>&1; then systemctl reload nginx; say "nginx: landing block installed, reloaded"
+    else cp -p "$BAK" "$AV"; say "nginx -t FAILED: restored $AV, not reloaded"; exit 4; fi
+  fi
+  say "site:    $(curl -sI -m 10 -H 'Host: app.fallrush.fun' http://127.0.0.1/ | head -1)"
+  docker ps --filter name=arena- --format '{{.Names}} {{.Status}}'
+fi
+# <<< site
+
 # >>> rollback
 if [ "$PHASE" = rollback ]; then
   # only Arena's containers (by exact name), images (by repository), nginx file + symlink, site and sources
@@ -219,6 +249,21 @@ REMOTE
 
 case "$MODE" in
   check) remote check ;;
+  site)
+    # the static site only: built here, swapped in whole; the running containers (and any match) are not touched
+    UNITY=${ARENA_UNITY_DIR:-$ROOT/client-unity/Builds/WebGLSpectate}
+    TWOD=${ARENA_TWOD_DIR:-$ROOT/web/app/src/pages/arena/dist}
+    run node "$ROOT/infra/arena/site/build-site.mjs" --out "$WORK/site" --unity "$UNITY" --twod "$TWOD" --apk "${ARENA_APK:-/nonexistent/no-apk}" --build "$TAG"
+    UNTAR="tar -x --no-same-owner --warning=no-unknown-keyword -f -"
+    if [ "$DRY" = 1 ]; then
+      echo "+ COPYFILE_DISABLE=1 tar -C $WORK/site -c --no-mac-metadata -f - . | ssh root@<VPS_IP> '... mv /var/www/arena-app.new /var/www/arena-app'"
+    else
+      COPYFILE_DISABLE=1 tar -C "$WORK/site" -c --no-mac-metadata -f - . \
+        | "${SSH[@]}" "rm -rf /var/www/arena-app.new && mkdir -m 755 /var/www/arena-app.new && cd /var/www/arena-app.new && $UNTAR && chmod -R u=rwX,go=rX . && rm -rf /var/www/arena-app.old && mv /var/www/arena-app /var/www/arena-app.old && mv /var/www/arena-app.new /var/www/arena-app && rm -rf /var/www/arena-app.old"
+    fi
+    LANDING_B64=$(sed -n '/^    # >>> arena landing/,/^    # <<< arena landing/p' "$ROOT/infra/arena/vps/nginx-arena-app.conf" | base64 | tr -d '\n')
+    remote site
+    ;;
   rollback) remote rollback ;;
   deploy)
     # 1. the static site (infra/arena/site/build-site.mjs), built here

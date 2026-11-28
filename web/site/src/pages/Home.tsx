@@ -206,6 +206,7 @@ export default function Home() {
             <a className="navlink btn" href={LIVE_URL}>
               Watch live
             </a>
+            {/* app-download: <AppDownload variant="top" /> */}
             <a className="playfree btn mag" href={PLAY_URL}>
               ▶ Play the beta
             </a>

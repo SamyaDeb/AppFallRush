@@ -2,7 +2,7 @@
 # FIN-07 (Akash): the Arena is hosted at exactly app.fallrush.fun on its own VPS. No other fallrush.fun host is served
 # here (the apex, www and the live game's servers are a separate deployment and stay untouched).
 # One origin:
-#   /                 landing + APK download (static: infra/arena/site/build-site.mjs → /srv/arena-app)
+#   /                 the main game landing (web/site) + /download/ (APK) (static: infra/arena/site/build-site.mjs → /srv/arena-app)
 #   /arena/<rid>      3D WebGL spectator (Byte embeds it: CSP frame-ancestors as a header), /2d/ the 2D fallback
 #   /v1/*             gateway API + /v1/watch/ WebSocket (127.0.0.1:8790); /replay/*, /healthz too; /internal, /metrics never
 #   /relay            the phone relay over wss:// (127.0.0.1:8788). The bridge (8791) is never proxied.

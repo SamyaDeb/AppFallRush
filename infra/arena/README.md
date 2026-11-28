@@ -32,10 +32,12 @@ Nothing secret is in an image, a unit or the repo: units reference env files by 
 by path. The house claim wallet's secret stays with the owner; the deployer / upgrade authority never goes on the server.
 
 ## The site on app.fallrush.fun
-`infra/arena/site/build-site.mjs` builds one static directory: the landing at `/` (what the Arena is, the approved
-claims, watch links, the agent skill at `/skill/`), the Android app at `/download/fall-rush-arena.apk` with its sha256
-and size computed from the file at build time (shown on the landing and in `fall-rush-arena.apk.sha256`; without the
-APK the landing says it is not published yet), the **3D Unity WebGL spectator at `/arena/<rid>`** (the page at
+`infra/arena/site/build-site.mjs` builds one static directory: at `/` the main game's landing (web/site, the page
+fallrush.fun shows; Play / Live stay on https://fallrush.fun) built with `VITE_APP_DOWNLOAD_URL`, which adds a
+"Download the app" navbar button (unset, as in every live-game build, the web/site dist is byte-for-byte unchanged);
+`/download/` (size, sha256, install steps, a small link to `/arena/`), the Android app at `/download/fall-rush-arena.apk`
+with its sha256 and size computed from the file at build time (also in `fall-rush-arena.apk.sha256`; without the APK the
+button opens `/download/`, which says it is coming shortly), the agent skill at `/skill/`, the **3D Unity WebGL spectator at `/arena/<rid>`** (the page at
 `/arena/index.html`, its absolute-path assets `/Build/*`, `/arena-bridge.js`, `/arena-config.js` at the root) and the
 **2D spectator at `/2d/`** (the in-page fallback; the 3D page switches to `/2d/?…&why=<reason>`). Byte's watchUrl is
 `https://app.fallrush.fun/arena/{{rid}}` (the gateway's default). Build on a build machine, then copy the directory:
@@ -43,6 +45,7 @@ APK the landing says it is not published yet), the **3D Unity WebGL spectator at
 # 2D with ARENA_BASE=/2d/, the 3D WebGL via ArenaBuild.WebGLSpectate -fallrushRelease (docs/proof/A6-spectator.md §7),
 # the APK via MobileBuild (Builds/Android/FallRushArena-release.apk)
 node infra/arena/site/build-site.mjs --out <dir> --build <commit> [--apk <file>]   # gateway wss://app.fallrush.fun, chain devnet
+# on the VPS: ARENA_APK=<file> ARENA_UNITY_DIR=… ARENA_TWOD_DIR=… scripts/arena-vps-deploy.sh --site   (static only, no containers)
 rsync -a --delete <dir>/ <host>:/srv/arena-app/
 ```
 The spectator `Content-Security-Policy` (`frame-ancestors https://app.bytearena.fun https://bytearena.fun; connect-src

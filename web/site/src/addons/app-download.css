@@ -1,0 +1,14 @@
+/* "Download the app" (src/addons/AppDownload.tsx): the white nav pill, kept visible on phones */
+.navdl { display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; }
+.tb-play.tb-dl { gap: 6px; background: #fff; color: var(--ink) !important; }
+@media (max-width: 860px) {
+  .topnav .navlink.navdl { display: inline-flex; font-size: 15px; padding: 10px 14px; }
+}
+/* narrow phones: the brand row, then the buttons on their own row (the label stays whole) */
+@media (max-width: 560px) {
+  header.top:has(.navdl) { flex-wrap: wrap; row-gap: 10px; }
+  .topnav:has(.navdl) { width: 100%; gap: 8px; justify-content: flex-end; }
+  .topnav .navlink.navdl, .topnav:has(.navdl) .playfree.btn { font-size: 14px; padding: 9px 11px; }
+  .tb-right:has(.tb-dl) .tb-play { font-size: 13px; padding: 0 10px; }
+  .tb-inner:has(.tb-dl) .tb-rail { display: none; }
+}
