@@ -310,3 +310,10 @@ Packaging (not deployed): `infra/arena/vps/Dockerfile.host`, the `arena-host` se
 creates `/etc/arena/host.env` empty (0600 root), so the host stays disabled until `HOST_ENABLE=1` is set.
 [AKASH: deploy + enable.]
 
+
+### Lobby host deployed (2026-11-28 20:14 UTC)
+`--only relay` then `--only host` at 452ee21 (relay and host images 452ee21706dc; gateway and bridge unchanged; every
+other server_name and container unchanged). `/etc/arena/host.env` (0600 root): `HOST_ENABLE=1`, the private devnet
+RPC (value never printed), cap 6/day, floor 0.03 SOL, wait 30 s. Host `/status`: `state idle, arena 1, net devnet,
+waiting 0, cap 6, minSol 0.03`; relay `/status`: `waitingLobby 0`, gas tank `spent 0`. A devnet phone match through it
+is not yet recorded (needs a real phone or the emulator against devnet).
