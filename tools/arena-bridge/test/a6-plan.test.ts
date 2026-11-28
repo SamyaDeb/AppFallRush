@@ -8,7 +8,7 @@ import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, re
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { ARENA_ID_B58, ARENA_ONLY_IX, KEEP, LIVE_ID_B58, SIZE, buildPlan, check, delegations, mapBlobs, metadataSize, needs, totals, withDelegationBuffers } from "../r5/plan.ts";
+import { ARENA_ID_B58, ARENA_ONLY_IX, KEEP, applyKeep, parseKeep, LIVE_ID_B58, SIZE, buildPlan, check, delegations, mapBlobs, metadataSize, needs, totals, withDelegationBuffers } from "../r5/plan.ts";
 import { rentExempt } from "../src/markets.ts";
 
 const ROOT = new URL("../../../", import.meta.url).pathname;
@@ -166,4 +166,81 @@ test("plan: sizes, account list and the deploy peak (one rent at a time)", () =>
   const table = JSON.parse(readFileSync(join(ROOT, "docs/proof/a6/rent-devnet.json"), "utf8")).rent as Record<string, number>;
   for (const [b, v] of Object.entries(table)) assert.equal(v, rent(Number(b)), `${b} B`);
   assert.ok(rentExempt(0) > rent(0));
+});
+
+// ------------------------------------------------------------------ per-role keep overrides (approval file / A6_KEEP)
+const tot = () => {
+  const rent = (b: number) => (b + 128) * 2_540 * 2;
+  const maps = mapBlobs().map((m) => ({ stem: m.stem, bytes: m.blob.length }));
+  const steps = buildPlan({ soBytes: 1_405_008, maxLen: 1_500_000, arenas: [1, 2], matches: 10, maps, rent });
+  return withDelegationBuffers(totals(steps), steps, rent);
+};
+
+test("keep override lowers the need by exactly the difference; raising / below the floor / junk are refused", () => {
+  const t = tot();
+  const base = needs(t, KEEP);
+  const low = needs(t, applyKeep(KEEP, parseKeep("deployer=0.005,game-authority=0.01,decide-payer=0.3")));
+  assert.equal(low.deployer, base.deployer - 195_000_000);
+  assert.equal(low["game-authority"], base["game-authority"] - 190_000_000);
+  assert.equal(low["decide-payer"], base["decide-payer"] - 200_000_000);
+  assert.equal(low["crank-payer"], base["crank-payer"]);
+  assert.deepEqual(parseKeep(""), []);
+  assert.equal(parseKeep("house-claim=0")[0].lamports, 0); // 0 is allowed
+  assert.equal(parseKeep("deployer=0.2")[0].lamports, 200_000_000); // equal is not a raise
+  assert.throws(() => parseKeep("deployer=0.3"), /only lower/);
+  assert.throws(() => parseKeep("decide-payer=0.6"), /only lower/);
+  assert.throws(() => parseKeep("decide-payer=0.29"), /below the 0\.300000 SOL floor/);
+  assert.throws(() => parseKeep("decide-payer=0"), /floor/);
+  assert.throws(() => parseKeep("deployer=-1"), /not a SOL amount/);
+  assert.throws(() => parseKeep("deployer=abc"), /not a SOL amount/);
+  assert.throws(() => parseKeep("seat-master=0"), /unknown role/);
+  assert.throws(() => parseKeep("deployer=0.1,deployer=0.05"), /twice/);
+  // the funded-10-SOL case: the deployer's 7.63888 SOL clears peak + 0.005, not peak + 0.2
+  const dep = 7_638_880_000;
+  assert.equal(check({ deployer: base.deployer }, { deployer: dep }).ok, false);
+  assert.equal(check({ deployer: low.deployer }, { deployer: dep }).ok, true);
+});
+
+test("dry run: A6_KEEP shows in the output and lowers the budget; a raise or a below-floor value refuses (exit 3); no calls", () => {
+  const a = ["--dry-run", "--offline", "--so-bytes", "1405008"];
+  const r = run(a, { A6_KEEP: "deployer=0.005,game-authority=0.01" });
+  assert.equal(r.code, 0, r.err);
+  assert.equal(r.called, "");
+  assert.match(r.out, /keep overrides \(lowered from the default keep\): deployer 0\.005000 SOL \(default 0\.200000\); game-authority 0\.010000 SOL \(default 0\.200000\)/);
+  const budget = (o: string) => Number(/budget \(.*\): ([0-9.]+) SOL/.exec(o)![1]);
+  assert.ok(Math.abs(budget(run(a).out) - budget(r.out) - 0.385) < 1e-6);
+  assert.doesNotMatch(run(a).out, /keep overrides/);
+  for (const [v, want] of [["deployer=0.5", /only lower/], ["decide-payer=0.1", /floor/]] as const) {
+    const x = run(a, { A6_KEEP: v });
+    assert.equal(x.code, 3);
+    assert.match(x.err, want);
+    assert.equal(x.called, "");
+  }
+});
+
+test("--execute: keep_sol_* in the approval file is validated before any call; --execute ignores A6_KEEP; no approval still refuses first", () => {
+  const d = mkdtempSync(join(tmpdir(), "a6-keep-"));
+  const so = fakeSo(d), f = join(d, "approved.txt");
+  const base = `commit=${"a".repeat(40)}\nbudget_sol=50\nso_sha256=${so.sha}\n`;
+  for (const [extra, want] of [["keep_sol_deployer=0.5\n", /only lower/], ["keep_sol_decide-payer=0.1\n", /floor/], ["keep_sol_bogus=0\n", /unknown role/]] as const) {
+    writeFileSync(f, base + extra);
+    const r = run(["--execute", "--offline", "--so", so.path], { A6_APPROVED: f });
+    assert.equal(r.code, 3, r.err);
+    assert.match(r.err, want);
+    assert.equal(r.called, "");
+  }
+  // a valid override passes the keep stage and stops at the later (commit) check, still before any call
+  writeFileSync(f, base + "keep_sol_deployer=0.005\n");
+  const ok = run(["--execute", "--offline", "--so", so.path], { A6_APPROVED: f, A6_KEEP: "deployer=0.9" });
+  assert.match(ok.err, /approval names commit/);
+  assert.equal(ok.called, "");
+  assert.equal(run(["--execute"], { A6_APPROVED: "", A6_KEEP: "deployer=0.005" }).code, 3);
+});
+
+test("--execute logs the keep overrides and the lowered need gates the balances", () => {
+  const e = fakeRun();
+  const appr = join(e.d, "approved.txt");
+  writeFileSync(appr, readFileSync(appr, "utf8") + "keep_sol_deployer=0.005\n");
+  const r = e.go();
+  assert.match(r.err + r.out, /keep overrides/);
 });

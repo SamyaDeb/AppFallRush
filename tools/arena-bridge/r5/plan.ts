@@ -245,6 +245,33 @@ export function check(need: Record<string, number>, balances: Record<string, num
  * rules); the house claim wallet 0.01 SOL (claim_crown fee + the Core transfer it pays); the deployer and the game
  * authority 0.2 SOL each (re-sent writes / set-up txs, more matches than budgeted). */
 export const KEEP: Partial<Record<Role, number>> = { deployer: 200_000_000, "game-authority": 200_000_000, "decide-payer": 500_000_000, "crank-payer": 100_000_000, "house-claim": 10_000_000 };
+/** The decide payer's keep may never be lowered below 0.3 SOL: during matches the bridge's DropQueue top-up
+ * (markets.ts dropqTopup) pays rent + fees out of this wallet and needs headroom above its own skip threshold, so a
+ * thinner wallet stalls decisions mid-match. */
+export const KEEP_FLOOR: Partial<Record<Role, number>> = { "decide-payer": 300_000_000 };
+export const KEEP_ROLES = Object.keys(KEEP) as Role[];
+export type KeepOverride = { role: Role; lamports: number; was: number };
+/** "deployer=0.005,game-authority=0.01" (SOL) → the lowered keeps. Throws on anything but a lowering of a known role's
+ * keep, to a value ≥ its floor (0 for every role, 0.3 SOL for the decide payer). */
+export function parseKeep(spec: string | undefined, base: Partial<Record<Role, number>> = KEEP): KeepOverride[] {
+  const out: KeepOverride[] = [];
+  for (const kv of (spec ?? "").split(",").map((x) => x.trim()).filter(Boolean)) {
+    const m = /^([a-z-]+)=(.*)$/.exec(kv);
+    if (!m) throw new Error(`keep override '${kv}': expected role=SOL`);
+    const role = m[1] as Role;
+    if (!KEEP_ROLES.includes(role)) throw new Error(`keep override: unknown role '${m[1]}' (${KEEP_ROLES.join(", ")})`);
+    if (!/^\d+(\.\d{1,9})?$/.test(m[2])) throw new Error(`keep override ${role}: '${m[2]}' is not a SOL amount (>= 0, at most 9 decimals)`);
+    if (out.some((o) => o.role === role)) throw new Error(`keep override ${role}: given twice`);
+    const lamports = Math.round(Number(m[2]) * 1e9), was = base[role] ?? 0, floor = KEEP_FLOOR[role] ?? 0;
+    if (lamports > was) throw new Error(`keep override ${role}=${m[2]}: an override may only lower the keep (default ${sol(was)} SOL)`);
+    if (lamports < floor) throw new Error(`keep override ${role}=${m[2]}: below the ${sol(floor)} SOL floor (the bridge's top-up rule needs headroom during matches)`);
+    out.push({ role, lamports, was });
+  }
+  return out;
+}
+export function applyKeep(base: Partial<Record<Role, number>>, o: KeepOverride[]): Partial<Record<Role, number>> {
+  return { ...base, ...Object.fromEntries(o.map((x) => [x.role, x.lamports])) };
+}
 
 // ------------------------------------------------------------------ text
 const sol = (l: number) => (l / 1e9).toFixed(6);
@@ -346,7 +373,9 @@ if (import.meta.main) {
   } else if (mode !== "offline") { console.error("--rent offline|rpc|file:<path>"); process.exit(2); }
   const steps = buildPlan({ ...base, rent });
   const t = withDelegationBuffers(totals(steps), steps, rent);
-  const need = needs(t, KEEP);
+  let ko: KeepOverride[];
+  try { ko = parseKeep(arg("--keep")); } catch (e) { console.error(`REFUSED: ${(e as Error).message}`); process.exit(3); }
+  const need = needs(t, applyKeep(KEEP, ko));
   const chk = arg("--check");
   if (a.includes("--budget")) { console.log(Object.values(need).reduce((x, v) => x + v, 0)); process.exit(0); }
   if (chk) {
@@ -358,11 +387,12 @@ if (import.meta.main) {
     console.log(`balances OK: ${Object.keys(bal).map((k) => `${k} ${sol(bal[k])} ≥ ${sol(need[k])}`).join("; ")}`);
     process.exit(0);
   }
-  if (a.includes("--json")) console.log(JSON.stringify({ input: { ...base, rentSource }, steps, totals: t, needs: need }, null, 1));
+  if (a.includes("--json")) console.log(JSON.stringify({ input: { ...base, rentSource }, steps, totals: t, needs: need, keepOverrides: ko }, null, 1));
   else {
     console.log(render(steps, t, { soBytes, maxLen, arenas, matches, rentSource }));
     console.log("need per role (peak + keep; fund at least this before --execute):");
     for (const [k, v] of Object.entries(need)) console.log(`  ${k.padEnd(15)} ${sol(v)} SOL`);
+    if (ko.length) console.log(`keep overrides (lowered from the default keep): ${ko.map((x) => `${x.role} ${sol(x.lamports)} SOL (default ${sol(x.was)})`).join("; ")}`);
     console.log(`budget (Σ needs; the approval file's budget_sol must be ≥ this): ${sol(Object.values(need).reduce((a, v) => a + v, 0))} SOL`);
   }
   if (so && existsSync(so)) console.log(`# .so sha256 ${createHash("sha256").update(readFileSync(so)).digest("hex")}`);

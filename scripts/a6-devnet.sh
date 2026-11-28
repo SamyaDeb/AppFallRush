@@ -16,6 +16,11 @@
 #   commit=<40-hex commit this script runs at>
 #   budget_sol=<the devnet SOL the owner allows for the whole run>
 #   so_sha256=<sha256 of the .so the owner approved (shasum -a 256)>
+#   keep_sol_<role>=<SOL>   (optional, one line per role; roles deployer, game-authority, decide-payer, crank-payer,
+#                           house-claim) lowers that wallet's keep above its peak (need = peak + keep). Only lowers,
+#                           never below 0; decide-payer never below 0.3 (the bridge's top-up rule needs headroom during
+#                           matches). Printed in the plan and recorded in the run log. The dry run takes the same as
+#                           A6_KEEP="deployer=0.005,game-authority=0.01"; --execute reads ONLY the approval file.
 # Wallet paths (never printed beyond the path; never read here except by the solana CLI / setup.ts on --execute):
 #   A6_WALLETS (default ~/.config/fall-rush/arena-devnet), A6_DEPLOYER, A6_PROGRAM_KEYPAIR, A6_GAME_AUTHORITY,
 #   A6_DECIDE_PAYER, A6_CRANK_PAYER, A6_SEAT_MASTER, A6_HOUSE_CLAIM_PUB. RPC: A6_BASE_RPC, A6_ER_RPC (devnet only).
@@ -61,6 +66,7 @@ while [ $# -gt 0 ]; do
   esac
   shift
 done
+KEEPSPEC=""
 PLAN=(node tools/arena-bridge/r5/plan.ts --max-len "$MAXLEN" --arenas "$ARENAS" --matches "$MATCHES")
 if [ -n "$SO_BYTES" ]; then
   [ "$MODE" = exec ] && { echo "--so-bytes is for the dry run; --execute measures the real .so" >&2; exit 2; }
@@ -68,6 +74,7 @@ if [ -n "$SO_BYTES" ]; then
 elif [ -f "$SO" ]; then PLAN+=(--so "$SO")
 else PLAN+=(--so-bytes 1405008); fi           # docs/proof/a7/p2/builds.txt @ d02e9df
 if [ "$OFFLINE" = 1 ]; then PLAN+=(--rent file:docs/proof/a6/rent-devnet.json); else PLAN+=(--rent rpc --rpc "$BASE_RPC"); fi
+if [ "$MODE" = dry ] && [ -n "${A6_KEEP:-}" ]; then PLAN+=(--keep "$A6_KEEP"); fi
 refuse() { echo "REFUSED: $*" >&2; exit 3; }
 have() { if [ -e "$1" ]; then echo "present"; else echo "MISSING"; fi; }
 
@@ -116,13 +123,15 @@ A_SHA=$(sed -n 's/^so_sha256=\([0-9a-f]\{64\}\)[[:space:]]*$/\1/p' "$A6_APPROVED
 [ -n "$A_COMMIT" ] || refuse "approval file: no commit=<40 hex> line"
 [ -n "$A_BUDGET" ] || refuse "approval file: no budget_sol=<number> line"
 [ -n "$A_SHA" ] || refuse "approval file: no so_sha256=<64 hex> line"
+KEEPSPEC=$(sed -n 's/^keep_sol_\([^=[:space:]]*\)=\(.*[^[:space:]]\)[[:space:]]*$/\1=\2/p' "$A6_APPROVED" | paste -sd, -)
+[ -z "$KEEPSPEC" ] || PLAN+=(--keep "$KEEPSPEC")
 [ -f "$SO" ] || refuse "no .so at $SO (build it at the approved commit first)"
 SO_SIZE=$(wc -c < "$SO" | tr -d ' ')
 [ "$SO_SIZE" -le "$MAXLEN" ] || refuse ".so is $SO_SIZE B, over --max-len $MAXLEN"
 SO_SHA=$(shasum -a 256 "$SO" | cut -d' ' -f1)
 [ "$SO_SHA" = "$A_SHA" ] || refuse ".so sha256 $SO_SHA is not the approved $A_SHA"
 node tools/arena-bridge/r5/plan.ts --so-check "$SO" || refuse "the .so is not an Arena build (above)"
-NEED=$("${PLAN[@]}" --budget)
+NEED=$("${PLAN[@]}" --budget) || refuse "the plan could not be computed (a keep override in the approval file refused: see above)"
 node -e 'process.exit(Math.round(Number(process.argv[1]) * 1e9) >= Number(process.argv[2]) ? 0 : 1)' "$A_BUDGET" "$NEED" \
   || refuse "approved budget $A_BUDGET SOL is below the plan's $(node -e 'console.log((Number(process.argv[1])/1e9).toFixed(6))' "$NEED") SOL"
 HEAD=$(git rev-parse HEAD)
@@ -172,6 +181,7 @@ mkdir -p docs/proof/a6
 {
   echo "# a6-devnet --execute at $HEAD, .so $SO_SIZE B sha256 $SO_SHA, budget $A_BUDGET SOL"
   echo "# rollup slot $SLOT_MS ms (re-measured); balances before: $CHECK"
+  echo "# keep overrides (approval file): ${KEEPSPEC:-none}"
   commands "$SLOT_MS"
 } | tee "$LOG"
 solana program deploy "$SO" --program-id "$PROGRAM_KP" --max-len "$MAXLEN" --upgrade-authority "$DEPLOYER" -k "$DEPLOYER" -u "$BASE_RPC" --use-rpc --max-sign-attempts 60 2>&1 | tee -a "$LOG"
