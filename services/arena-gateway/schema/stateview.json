@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://arena.fallrush.fun/schema/stateview-v1.json",
+  "$id": "https://arena.example.invalid/schema/stateview-v1.json",
   "title": "Fall Rush Arena StateView v1 (frozen W2-0)",
   "description": "Returned by POST /v1/start (as `state`), POST /v1/act, GET /v1/state and the internal seat API. Facts, not answers (AR-10): no risk scores, no suggested moves. Whole-word names, stable types, `moves` only increases. Typical size <= 8 KB, hard limit 64 KB.",
   "oneOf": [{ "$ref": "#/$defs/PlayerView" }, { "$ref": "#/$defs/CasterView" }],

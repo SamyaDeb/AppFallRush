@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # light-suites.sh: every suite that needs no heavy lock, at one commit, one summary line per suite.
 #   bash scripts/light-suites.sh [suite...]      (default: all)   → exit 0 only if every selected suite passes
-# Suites: core gateway bridge house web frames cs skill relay. Heavy ones (program builds, LiteSVM, identity, Unity,
+# Suites: core gateway bridge house web frames cs skill relay hosts (H0: the live domain only in allowlisted guards). Heavy ones (program builds, LiteSVM, identity, Unity,
 # local chain) are scripts/p2-suites.sh, scripts/p1-check.sh --sbf, scripts/m1-android-tests.sh.
 # Runs with CARGO_BUILD_JOBS=2 and nice; never takes the heavy lock. Logs: $LS_OUT (default .light-logs/).
 set -uo pipefail
@@ -10,7 +10,7 @@ cd "$ROOT"
 export CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-2}"
 OUT="${LS_OUT:-$ROOT/.light-logs}"; mkdir -p "$OUT"
 REV="$(git rev-parse --short HEAD)$(git diff --quiet HEAD || echo +dirty)"
-SEL="${*:-core gateway bridge house web frames cs skill relay}"
+SEL="${*:-core gateway bridge house web frames cs skill relay hosts}"
 fail=0
 row() { printf '%-8s %-5s %s\n' "$1" "$2" "$3"; [ "$2" = ok ] || fail=1; }
 cargo_count() { grep -E '^test result' "$1" | awk '{p+=$4; f+=$6; i+=$8} END {printf "%d passed, %d failed, %d ignored", p, f, i}'; }
@@ -45,6 +45,8 @@ for s in $SEL; do
            else row skill skip "no skills/fall-rush-agent yet"; fi ;;
     relay) node --experimental-strip-types --no-warnings --test tools/mobile-relay/relay.test.mjs >"$L" 2>&1; r=$?
           row relay "$([ $r = 0 ] && echo ok || echo FAIL)" "$(node_count "$L")" ;;
+    hosts) bash scripts/check-hosts.sh >"$L" 2>&1; r=$?
+          row hosts "$([ $r = 0 ] && echo ok || echo FAIL)" "$(tail -1 "$L")" ;;
     *) row "$s" FAIL "unknown suite" ;;
   esac
 done

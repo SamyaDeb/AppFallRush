@@ -323,13 +323,13 @@ async fn hold_beats_halves_a_byte_agents_decisions() {
 }
 
 /// The spec documents we would upload (rule 5: uploading needs Akash's OK) are committed under `byte/` and must equal
-/// the generator's output for the production URL with the bridge wired. `ARENA_WRITE_SPEC=1` rewrites them.
+/// the generator's output for the placeholder host (H0: our real host comes with M-7) with the bridge wired. `ARENA_WRITE_SPEC=1` rewrites them.
 #[test]
 fn committed_spec_documents_match_the_generator() {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("byte");
     let cfg = Config::default().byte;
     for (file, caster) in [("fall-rush-arena.md", false), ("fall-rush-arena-caster.md", true)] {
-        let md = arena_gateway::byte::spec_markdown("https://arena.fallrush.fun", &cfg, true, caster);
+        let md = arena_gateway::byte::spec_markdown(arena_gateway::config::PLACEHOLDER_HOST, &cfg, true, caster);
         let p = dir.join(file);
         if std::env::var("ARENA_WRITE_SPEC").is_ok() {
             std::fs::create_dir_all(&dir).unwrap();

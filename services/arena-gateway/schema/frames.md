@@ -5,7 +5,7 @@ so a v1.0 client that ignores unknown fields and unknown `t` values keeps workin
 frames.ts` and the Unity Arena Core parser read `schema/examples/frames-v1.1.jsonl` in their tests). The snapshot's
 integer `v` stays `1`; the new `"schema": "frames/1.1"` names the minor. Marked **v1.1** below.
 
-`wss://arena.fallrush.fun/v1/watch/{rid|world_id}?from_beat=<b>` — WebSocket, text messages, one JSON object each.
+`wss://arena.example.invalid/v1/watch/{rid|world_id}?from_beat=<b>` — WebSocket, text messages, one JSON object each.
 
 **Why WebSocket (not SSE):** docs 04 §7, 08 §3 and the W6 `ArenaBridge.jslib` already assume `wss`; the Byte arena tab
 embeds our page in an iframe, where both work, but WebSocket gives one socket for frames and caster cues and lets the

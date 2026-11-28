@@ -63,6 +63,11 @@ WebSocket upgrade for `/v1/watch/`; `ARENA_CHAIN=bridge` + `ARENA_BRIDGE_URL` + 
 chain; `ARENA_STATE_DIR` on persistent disk; uptime monitor on `/healthz`, scrape `/metrics`. Don't redeploy
 mid-match (it closes spectator sockets; worlds resume from the state dir).
 
+Hosts (H0): the defaults and examples use the placeholder `https://arena.example.invalid` (never resolves). A deploy sets
+our hosts (M-7): `ARENA_PUBLIC_URL` and `ARENA_BYTE_WATCH_URL` (`https://<spectator host>/arena/{{rid}}`). On
+`ARENA_CHAIN=bridge` the gateway refuses to start on the placeholder watchUrl (unless `ARENA_PUBLIC_URL` is loopback: a
+local chain stack), and on any chain it refuses a URL naming the live game's domain (`config::check_hosts`).
+
 Configuration comes from the environment; `.env.example` lists the names only. Real values go in an env file
 **outside the repo** (`chmod 600`) or a secret manager. Never commit, log or return a secret.
 `ARENA_SALT_KEY` = 64 hex characters (32 random bytes), e.g. generated with `openssl rand -hex 32`.

@@ -71,8 +71,60 @@ pub struct ByteCfg {
 
 impl Default for ByteCfg {
     fn default() -> Self {
-        ByteCfg { caster: "entry".into(), spectate: "watch".into(), watch_url: "https://fallrush.fun/arena/{{rid}}".into(), chaos_default: true, sealed: "gateway".into(), max_calls: 400, hold_beats: 1 }
+        ByteCfg { caster: "entry".into(), spectate: "watch".into(), watch_url: format!("{PLACEHOLDER_HOST}/arena/{{{{rid}}}}"), chaos_default: true, sealed: "gateway".into(), max_calls: 400, hold_beats: 1 }
     }
+}
+
+/// H0: the default public host in examples and defaults. `.invalid` never resolves (RFC 2606), so a deploy that forgets
+/// to name our host (M-7) fails loudly instead of pointing agents or spectators somewhere real. Never `fallrush.fun`:
+/// that domain is the separate live Fall Rush game.
+pub const PLACEHOLDER_HOST: &str = "https://arena.example.invalid";
+
+/// The live game's domain: no gateway URL may name it or a subdomain of it (hard rule 1).
+pub const LIVE_DOMAIN: &str = "fallrush.fun";
+
+fn host_of(url: &str) -> &str {
+    let rest = url.split_once("://").map_or(url, |(_, r)| r);
+    let auth = rest.split(['/', '?', '#']).next().unwrap_or("");
+    let auth = auth.rsplit_once('@').map_or(auth, |(_, h)| h);
+    if let Some(v6) = auth.strip_prefix('[') {
+        return v6.split(']').next().unwrap_or("");
+    }
+    auth.split(':').next().unwrap_or("")
+}
+
+fn names_live(url: &str) -> bool {
+    let h = host_of(url).trim_end_matches('.').to_ascii_lowercase();
+    h == LIVE_DOMAIN || h.ends_with(&format!(".{LIVE_DOMAIN}"))
+}
+
+fn is_placeholder(url: &str) -> bool {
+    let h = host_of(url).trim_end_matches('.').to_ascii_lowercase();
+    h == "invalid" || h.ends_with(".invalid")
+}
+
+fn is_loopback(url: &str) -> bool {
+    matches!(host_of(url).to_ascii_lowercase().as_str(), "127.0.0.1" | "localhost" | "::1")
+}
+
+/// H0: the host rules, checked after the environment is read. No URL may name fallrush.fun (any chain). On
+/// `ARENA_CHAIN=bridge` (devnet / prod) the Byte `watchUrl` must be our real spectator host, not the placeholder:
+/// set `ARENA_BYTE_WATCH_URL`. A bridge gateway whose `public_url` is loopback is a local chain stack (R5, W5 local),
+/// where the placeholder is allowed: nothing there is published.
+pub fn check_hosts(c: &Config) -> Result<(), String> {
+    let urls = [("ARENA_PUBLIC_URL", Some(c.public_url.as_str())), ("ARENA_BYTE_WATCH_URL", Some(c.byte.watch_url.as_str())), ("ARENA_BRIDGE_URL", c.bridge_url.as_deref()), ("ARENA_ER_RPC_URL", c.er_rpc_url.as_deref())];
+    for (k, v) in urls {
+        if v.is_some_and(names_live) {
+            return Err(format!("{k} must not name {LIVE_DOMAIN} (the live Fall Rush game)"));
+        }
+    }
+    if c.chain == "bridge" && is_placeholder(&c.public_url) {
+        return Err("ARENA_CHAIN=bridge needs ARENA_PUBLIC_URL (our gateway host; not the placeholder)".into());
+    }
+    if c.chain == "bridge" && is_placeholder(&c.byte.watch_url) && !is_loopback(&c.public_url) {
+        return Err("ARENA_CHAIN=bridge needs ARENA_BYTE_WATCH_URL (our spectator host; the default is a placeholder)".into());
+    }
+    Ok(())
 }
 
 pub const DIRECTOR_MIN_ROSTER: u8 = rush_core::rules::targets::MIN_PLAYERS as u8;
@@ -251,6 +303,7 @@ impl Config {
             (None, Some(_)) => return Err("ARENA_HOUSE_CLAIM_PIN is set but ARENA_HOUSE_CLAIM_PUBKEY_FILE is not".into()),
             (None, None) => {}
         }
+        check_hosts(&c)?;
         Ok(c)
     }
 }

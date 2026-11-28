@@ -3,7 +3,7 @@
 Payload schemas: `stateview.json` (player and caster views), `frames.md` (spectator stream). This file freezes the
 routes, auth, timing and the gateway ↔ chain boundary. Byte-facing details follow doc 04 §5 / doc 05 §2.
 
-## 1. Public (Byte contract, `https://arena.fallrush.fun`) — v1.1 (W2c)
+## 1. Public (Byte contract, `https://arena.example.invalid`) — v1.1 (W2c)
 
 | Method | Path | Auth | Body | Returns |
 |---|---|---|---|---|
