@@ -38,7 +38,9 @@ for s in $SEL; do
           row frames "$([ $r = 0 ] && echo ok || echo FAIL)" "$(node_count "$L")" ;;
     cs)   OUT="$OUT/cs-build" bash tools/arena-frames/cs/run-tests.sh >"$L" 2>&1; r=$?
           row cs "$([ $r = 0 ] && echo ok || echo FAIL)" "$(grep -E 'core tests:' "$L" | tail -1)" ;;
-    skill) if [ -d skills/fall-rush-agent/test ]; then node --test skills/fall-rush-agent/test/ >"$L" 2>&1; r=$?
+    skill) if [ -d skills/fall-rush-agent/test ]; then
+             # the harness engine is built, not committed (sha256 pinned): build-wasm.mjs fails if the pin differs
+             node skills/fall-rush-agent/harness/build-wasm.mjs >"$L" 2>&1 && node --test skills/fall-rush-agent/test/ >>"$L" 2>&1; r=$?
              row skill "$([ $r = 0 ] && echo ok || echo FAIL)" "$(node_count "$L")"
            else row skill skip "no skills/fall-rush-agent yet"; fi ;;
     relay) node --experimental-strip-types --no-warnings --test tools/mobile-relay/relay.test.mjs >"$L" 2>&1; r=$?
