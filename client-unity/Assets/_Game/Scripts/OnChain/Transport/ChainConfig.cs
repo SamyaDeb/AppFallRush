@@ -44,6 +44,13 @@ namespace FallRush.OnChain
         /// phone's shipped chain config; none installed = a target the guard refuses).</summary>
         public static Func<ChainConfig> PhoneConfig;
 
+        /// <summary>A11 mobile: false while the phone's shipped chain config is still being read (a boot coroutine);
+        /// the dev auto-start (<c>-fallrushOnchain</c>) waits for it. Android only; null = ready.</summary>
+        public static Func<bool> PhoneConfigReady;
+
+        /// <summary>Pure (EditMode-tested): the dev auto-start waits while the phone's config is not ready.</summary>
+        public static bool AutoStartDeferred(Func<bool> phoneConfigReady) => phoneConfigReady != null && !phoneConfigReady();
+
         /// <summary>A11 N1: the arena's real input window as the phone's transport read it from the World account
         /// (<c>input_lead</c>), or null while unknown. Android only.</summary>
         public static Func<IChainTransport, int?> PhoneInputWindow;

@@ -423,7 +423,15 @@ namespace FallRush.Client
         {
             var kb = UnityEngine.InputSystem.Keyboard.current;
             var mouse = UnityEngine.InputSystem.Mouse.current;
+#if UNITY_ANDROID
+            // A11 M5: `?.` skips Unity's destroyed-object check: a selected button destroyed by its own click (the phone's
+            // Watch prompt) threw a NullReferenceException here every frame until something else was selected
+            var es = UnityEngine.EventSystems.EventSystem.current;
+            var sel = es != null ? es.currentSelectedGameObject : null;
+            var typing = _codeField != null && _codeField.isFocused || sel != null && sel.GetComponent<TMP_InputField>() != null;
+#else
             var typing = _codeField != null && _codeField.isFocused || UnityEngine.EventSystems.EventSystem.current?.currentSelectedGameObject?.GetComponent<TMP_InputField>() != null;
+#endif
             switch (_screen)
             {
                 case Page.Title:

@@ -124,6 +124,32 @@ namespace FallRush.Tests.Mobile
             Assert.IsNotNull(FallRush.Mobile.Editor.MobileBuild.CheckStagedConfig("{\"rollup\":{}}", true, out _), "no mobile section");
         }
 
+        [Test]
+        public void TheDevnetReleaseConfigStagesWithTheAppRelayAndGateway()
+        {
+            var devnet = File.ReadAllText(Path.Combine(MobileDir, "Config/chain-devnet-arena.json"));
+            Assert.IsNull(FallRush.Mobile.Editor.MobileBuild.CheckStagedConfig(devnet, true, out var skip));
+            Assert.IsFalse(skip, "the devnet config ships in a release");
+            Assert.AreEqual(LiveGuard.AppRelay, MobileProfile.RelayOf(devnet, false));
+            Assert.AreEqual(LiveGuard.AppGateway, MobileProfile.GatewayOf(devnet, false));
+            StringAssert.DoesNotContain("localhost", devnet);
+            StringAssert.DoesNotContain("127.0.0.1", devnet);
+            StringAssert.DoesNotContain("http://", devnet);
+            StringAssert.DoesNotContain("ws://", devnet.Replace("wss://", ""));
+        }
+
+        [Test]
+        public void TheReleaseNetworkPolicyHasNoCleartext()
+        {
+            var dev = File.ReadAllText(FallRush.Mobile.Editor.MobileBuild.NetPolicy);
+            StringAssert.Contains("cleartextTrafficPermitted=\"true\"", dev, "dev keeps loopback for adb reverse");
+            var rel = FallRush.Mobile.Editor.MobileBuild.ReleaseNetPolicy(dev);
+            StringAssert.DoesNotContain("cleartextTrafficPermitted=\"true\"", rel);
+            StringAssert.DoesNotContain("<domain>", rel);
+            StringAssert.Contains("<base-config cleartextTrafficPermitted=\"false\">", rel);
+            StringAssert.Contains("<certificates src=\"system\" />", rel);
+        }
+
         // ---------- B6 ----------
 
         [Test]

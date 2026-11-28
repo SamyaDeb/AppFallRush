@@ -41,10 +41,48 @@ namespace FallRush.Mobile.Editor
         /// from ~/.config/fall-rush/android/release.env). They are set in memory for this build and cleared after, so
         /// nothing about the key is written to ProjectSettings. Non-development, no test vectors staged.
         /// </summary>
+        /// <summary>M5 / S7: the network policy. Development builds keep cleartext to loopback (adb reverse); the release
+        /// APK ships the same file with the loopback domain-config cut out, so cleartext is off for every host.</summary>
+        public const string NetPolicy = "Assets/Plugins/Android/FallRushRes.androidlib/res/xml/network_security_config.xml";
+
+        /// <summary>Pure (EditMode-tested): the release policy text: the dev policy without any cleartext domain-config.</summary>
+        public static string ReleaseNetPolicy(string dev)
+        {
+            var r = System.Text.RegularExpressions.Regex.Replace(dev, @"\s*<domain-config cleartextTrafficPermitted=""true"">.*?</domain-config>", "",
+                System.Text.RegularExpressions.RegexOptions.Singleline);
+            if (r.Contains("cleartextTrafficPermitted=\"true\"") || !r.Contains("<base-config cleartextTrafficPermitted=\"false\">"))
+                throw new BuildFailedException("release network policy: cleartext still permitted");
+            return r;
+        }
+
+        /// <summary>M5: StreamingAssets entries only the WebGL player reads (the browser bundle and its chain configs, which
+        /// name loopback endpoints and the live program). The release APK leaves them out: moved under Builds/ for the
+        /// build and moved back after (and at the start of the next build if one crashed in between).</summary>
+        public static readonly string[] WebGlOnlyStreaming = { "chain", "fallrush-chain.js", "fallrush-tee.js", "rush_core.wasm" };
+        private const string HiddenStreaming = "Builds/release-hidden-streaming";
+
+        private static void HideWebGlStreaming(bool hide)
+        {
+            Directory.CreateDirectory(HiddenStreaming);
+            foreach (var n in WebGlOnlyStreaming)
+                foreach (var name in new[] { n, n + ".meta" })
+                {
+                    var live = Path.Combine("Assets/StreamingAssets", name);
+                    var away = Path.Combine(HiddenStreaming, name);
+                    var (from, to) = hide ? (live, away) : (away, live);
+                    if (Directory.Exists(from) && !Directory.Exists(to))
+                        Directory.Move(from, to);
+                    else if (File.Exists(from) && !File.Exists(to))
+                        File.Move(from, to);
+                }
+        }
+
         public static void AndroidRelease()
         {
+            HideWebGlStreaming(false); // a crashed earlier release build left them out
             var ok = false;
             var oldProduct = PlayerSettings.productName;
+            string devPolicy = null;
             string Env(string k) => Environment.GetEnvironmentVariable(k);
             try
             {
@@ -62,6 +100,12 @@ namespace FallRush.Mobile.Editor
                 Debug.Log("[mbuild] release managed stripping " + PlayerSettings.GetManagedStrippingLevel(NamedBuildTarget.Android));
                 PlayerSettings.productName = ProductName;
                 StageConfigs(release: true);
+                HideWebGlStreaming(true);
+                AssetDatabase.Refresh();
+                Debug.Log("[mbuild] release leaves out the WebGL-only StreamingAssets: " + string.Join(", ", WebGlOnlyStreaming));
+                devPolicy = File.ReadAllText(NetPolicy);
+                File.WriteAllText(NetPolicy, ReleaseNetPolicy(devPolicy));
+                Debug.Log("[mbuild] release network policy: cleartext off for every host");
                 PlayerSettings.Android.useCustomKeystore = true;
                 PlayerSettings.Android.keystoreName = ks;
                 PlayerSettings.Android.keystorePass = Env("FRA_KEYSTORE_PASS");
@@ -88,6 +132,9 @@ namespace FallRush.Mobile.Editor
             }
             finally
             {
+                if (devPolicy != null)
+                    File.WriteAllText(NetPolicy, devPolicy);
+                HideWebGlStreaming(false);
                 PlayerSettings.Android.useCustomKeystore = false;
                 PlayerSettings.Android.keystoreName = string.Empty;
                 PlayerSettings.Android.keystorePass = string.Empty;
@@ -262,7 +309,7 @@ namespace FallRush.Mobile.Editor
             if (r != null)
                 return "mobile.relay " + r;
             var gw = FallRush.Mobile.Chain.MiniJson.Str(mobile, "gateway");
-            if (gw != null && LiveGuard.CheckEndpoint(gw, dev, true) is string ge)
+            if (gw != null && LiveGuard.CheckGateway(gw, dev, true) is string ge)
                 return "mobile.gateway " + ge; // M2: the watch stream obeys the same rules as the relay
             var rollup = FallRush.Mobile.Chain.MiniJson.Get(cfg, "rollup");
             foreach (var k in new[] { "erHttp", "baseHttp" })

@@ -23,6 +23,7 @@ namespace FallRush.Mobile
             ChainConfig.ConnectGuard = c => LiveGuard.CheckConnect(c.target, c.url, MobileProfile.PinnedRelay(c.target), MobileDebug.IsDevelopment);
             ChainConfig.TransportFactory = c => c.target == "emu" || UseRelayKeys() ? null : new SignedRelayTransport();
             ChainConfig.PhoneConfig = MobileProfile.Build;
+            ChainConfig.PhoneConfigReady = () => MobileChainConfig.Settled; // the dev auto-start waits for the relay pin
             ChainConfig.PhoneInputWindow = tx => (tx as SignedRelayTransport)?.ChainInputWindow; // N1
             ChainConfig.PhoneChainTick = tx => (tx as SignedRelayTransport)?.OwnChainTick; // N3
             ChainConfig.PhoneTxStats = tx => (tx as SignedRelayTransport)?.InputStats(); // N4

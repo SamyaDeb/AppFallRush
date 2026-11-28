@@ -50,6 +50,41 @@ guard() {
   done
 }
 
+# MOBILE-REVIEW 6025 (28 Nov): the keeper's slice mode (tools/keeper/run.ts, the whole match on chain) runs
+# open_lobby -> request_deal -> start_sim with NO wait for humans (HUMANS / WAIT_HUMANS_S apply to MODE=final only), so
+# a phone's join lands after the lobby closed. The production keeper (tools/keeper/daemon.ts) waits FULL_WAIT_HUMANS_S
+# (20 s; "a first join (session + gas) measured 8.5 s on production") before start_sim. This patches the STAGED copy
+# only (never tools/keeper) to do the same when HUMANS is set; requested upstream from the keeper owner.
+patch_keeper_slice_wait() { # $1 = a run.ts file; idempotent; fails if the anchor is gone
+  python3 -I - "$1" <<'PY'
+import sys
+p = sys.argv[1]; s = open(p).read()
+mark = "// mobile local-arena.sh: slice-mode human wait"
+if mark in s: sys.exit(0)
+anchor = '  } else {\n    sigs.startSim = (await act("start_sim"'
+if s.count(anchor) != 1 or "async function waitHumans" not in s: sys.exit("keeper anchor not found: slice-mode wait not patched")
+ins = ('  } else {\n    if (HUMANS_ENV) { const wh = await waitHumans(HUMANS_ENV, WAIT_HUMANS_S); log(LOG, { act: "wait_humans", want: HUMANS_ENV, ...wh }); '
+       'console.log(`  humans ${wh.joined}/${HUMANS_ENV} after ${wh.ms} ms`); } ' + mark + '\n    sigs.startSim = (await act("start_sim"')
+open(p, "w").write(s.replace(anchor, ins))
+PY
+}
+
+QUICKPLAY_ARGS="-fallrushQuickPlay -fallrushHud -fallrushName A11"
+
+# selftest: the patch applied to a pristine copy of $REF's run.ts (no stack, no device)
+selftest() {
+  local t; t="$(mktemp -d)"
+  git -C "$ROOT" show "$REF:tools/keeper/run.ts" > "$t/run.ts" || die "no run.ts on $REF"
+  grep -q "slice-mode human wait" "$t/run.ts" && die "selftest: the pristine copy already has the wait?"
+  echo "[local-arena] selftest: pristine $REF run.ts has no slice-mode human wait"
+  patch_keeper_slice_wait "$t/run.ts" || die "selftest: patch failed"
+  grep -q 'if (HUMANS_ENV) { const wh = await waitHumans(HUMANS_ENV, WAIT_HUMANS_S).*slice-mode human wait' "$t/run.ts" || die "selftest: wait not inserted"
+  patch_keeper_slice_wait "$t/run.ts"; [ "$(grep -c 'slice-mode human wait' "$t/run.ts")" = 1 ] || die "selftest: not idempotent"
+  rm -rf "$t"; echo "[local-arena] selftest PASS: start_sim waits for HUMANS (<= WAIT_HUMANS_S) in slice mode"
+  case " $QUICKPLAY_ARGS " in *" -fallrushOnchain "*) die "selftest: quick play also starts the shared auto-play session";; esac
+  echo "[local-arena] selftest PASS: quick play starts one session (MobilePlay), not the shared -fallrushOnchain one too"
+}
+
 stage() {
   rm -rf "$STAGE"; mkdir -p "$STAGE"
   git -C "$ROOT" archive "$REF" programs crates maps packages/shared tools/keeper tools/chain-worker docs/arena/interfaces package.json pnpm-lock.yaml pnpm-workspace.yaml \
@@ -59,6 +94,7 @@ stage() {
   grep -rl "$LIVE_ID" "$STAGE/tools/keeper" "$STAGE/tools/chain-worker" | while read -r f; do sed -i '' "s/$LIVE_ID/$ARENA_ID/g" "$f"; done
   grep -q 'FR_PROGRAM === "arena"' "$STAGE/tools/keeper/lib.ts" || die "keeper has no FR_PROGRAM switch (REF too old?)"
   ! grep -rq "$LIVE_ID" "$STAGE/tools/keeper" "$STAGE/tools/chain-worker" || die "the live id is still in the staged keeper"
+  patch_keeper_slice_wait "$STAGE/tools/keeper/run.ts" || die "could not give the staged keeper a human wait"
   mkdir -p "$STAGE/programs/target/idl"
   git -C "$ROOT" show "$REF:docs/arena/interfaces/fall_rush_arena.json" > "$STAGE/programs/target/idl/fall_rush.json"
   grep -q "\"address\": \"$ARENA_ID\"" "$STAGE/programs/target/idl/fall_rush.json" || die "arena IDL address mismatch"
@@ -89,7 +125,9 @@ match() {
   [ -f "$STAGE/programs/target/deploy/fall_rush.so" ] || die "run: local-arena.sh build"
   guard "$STAGE/relay-local-arena.json"
   local STACK_RE="mb-stack|mb-test-validator|solana-test-validator|ephemeral-validator|query-filtering-service|vrf-oracle"
-  pgrep -fl "$STACK_RE" >/dev/null && die "a validator is already running: $(pgrep -fl "$STACK_RE" | head -3)"
+  # a heavy-lock.sh wrapper WAITING for the lock carries its job's script (validator names) in its command line: not a validator
+  local RUNNING; RUNNING="$(pgrep -fl "$STACK_RE" | grep -v 'heavy-lock\.sh' || true)"
+  [ -n "$RUNNING" ] && die "a validator is already running: $(echo "$RUNNING" | head -3)"
   PIDS=""
   # only this script's own processes and their descendants (never pkill by name: other sessions run validators too)
   tree() { local p c; for p in "$@"; do echo "$p"; for c in $(pgrep -P "$p" 2>/dev/null); do tree "$c"; done; done; }
@@ -130,8 +168,9 @@ match() {
   local try_
   for try_ in 1 2 3; do
     ECON=$ECONV ARENA=0 PARTS=${PARTS:-3} node_modules/.bin/tsx tools/keeper/setup.ts > "$LOGS/setup.log" 2>&1 && break
-    grep -q "AccountNotInitialized" "$LOGS/setup.log" && [ "$try_" -lt 3 ] || { tail -20 "$LOGS/setup.log"; die "setup failed"; }
-    echo "[local-arena] setup: config not yet visible at confirmed (try $try_), retrying"; sleep 3
+    # 3012 (config) and 6021 BadMap at seal_map (the last chunk not yet visible): the same race; the upload resumes
+    grep -qE "AccountNotInitialized|BadMap" "$LOGS/setup.log" && [ "$try_" -lt 3 ] || { tail -20 "$LOGS/setup.log"; die "setup failed"; }
+    echo "[local-arena] setup: a fresh write not yet visible at confirmed (try $try_), retrying"; sleep 3
   done
   echo "[local-arena] setup ok: $(tail -1 "$LOGS/setup.log" | cut -c1-200)"
 
@@ -165,7 +204,9 @@ match() {
   "${A[@]}" shell am force-stop com.fallrusharena.app
   local UARGS="-fallrushOnchain local -fallrushOnchainAuto 600 -fallrushHud -fallrushName A11 $([ "${SIGNED:-0}" = 1 ] || echo -fallrushRelayKeys)"
   # M1 Quick Play: the menu's PLAY path (MobilePlay: whole 4-round match), the keeper runs the whole match (slice)
-  [ "${QUICKPLAY:-0}" = 1 ] && UARGS="-fallrushQuickPlay -fallrushOnchain local -fallrushHud -fallrushName A11"
+  # no -fallrushOnchain here: it starts the shared auto-play session as well (not a whole-match Quick Play); the
+  # phone's own default target in a development build is local, pinned by its shipped config
+  [ "${QUICKPLAY:-0}" = 1 ] && UARGS="$QUICKPLAY_ARGS"
   UARGS="$UARGS $ASIS_ARG"
   [ "${CROWD:-0}" = 1 ] && UARGS="$UARGS -fallrushCrowdTest" # M3: the phone bets and buys a drop (MobileCrowdTest)
   echo "[local-arena] arm ${ARM:-none}: keeper LEAD=${LEAD:-unset} phone ${ASIS_ARG:-input fixes on}"
@@ -175,7 +216,9 @@ match() {
   PIDS="$PIDS $!"
   for _ in $(seq 1 120); do grep -q 'waitingLobby\|lobby' "$LOGS/$RUN-relay.log" 2>/dev/null && break; sleep 1; done
   echo "[local-arena] keeper LEAD=${LEAD:-unset (program window 8)} PARTS=${PARTS:-3} INTERVAL_MS=${INTERVAL_MS:-50}"
-  env ${LEAD:+LEAD=$LEAD} ECON=$ECONV ARENA=0 MATCHES=1 MODE=${KEEPER_MODE:-final} INTERVAL_MS=${INTERVAL_MS:-50} RUN=$RUN \
+  # a phone-signed run holds the lobby for one human seat, like production (daemon FULL_WAIT_HUMANS_S = 20 s)
+  [ "${SIGNED:-0}" = 1 ] && { grep -q "slice-mode human wait" "$STAGE/tools/keeper/run.ts" || patch_keeper_slice_wait "$STAGE/tools/keeper/run.ts" || die "keeper not patched"; }
+  env ${LEAD:+LEAD=$LEAD} $([ "${SIGNED:-0}" = 1 ] && echo "HUMANS=1 WAIT_HUMANS_S=${WAIT_HUMANS_S:-20}") ECON=$ECONV ARENA=0 MATCHES=1 MODE=${KEEPER_MODE:-final} INTERVAL_MS=${INTERVAL_MS:-50} RUN=$RUN \
     node --experimental-strip-types --no-warnings tools/keeper/run.ts > "$LOGS/$RUN-keeper.log" 2>&1
   echo "[local-arena] keeper exit $?"
   sleep 8
@@ -197,9 +240,10 @@ match() {
 
 case "$MODE" in
   stage) stage ;;
+  selftest) selftest ;;
   build) build ;;
   match) match ;;
   match-signed) SIGNED=1 match ;;
   quickplay) SIGNED=1 QUICKPLAY=1 KEEPER_MODE=slice match ;;
-  *) die "usage: local-arena.sh stage|build|match|match-signed|quickplay" ;;
+  *) die "usage: local-arena.sh stage|selftest|build|match|match-signed|quickplay" ;;
 esac

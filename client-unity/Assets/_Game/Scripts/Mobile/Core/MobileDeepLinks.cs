@@ -164,19 +164,58 @@ namespace FallRush.Mobile
             Debug.Log("[mlink] watch: on-chain spectate (" + cfg.target + ")");
         }
 
-        /// <summary>The menu builds its buttons in Start: rewire for a few seconds after every scene load.</summary>
+        /// <summary>
+        /// Pure (EditMode-tested): when the menu rewire runs after a scene load. The menu builds its hub in Start, and a
+        /// cold first launch can stall for seconds before it exists, so the window counts frames, not seconds, and ends
+        /// once PLAY is rewired (or after <see cref="MaxFrames"/>).
+        /// </summary>
+        public sealed class RewireWindow
+        {
+            public const int EveryFrames = 15, MaxFrames = 3600;
+            private int _frames;
+            private bool _done = true;
+
+            /// <summary>A scene load (or the boot): rewire again. <paramref name="now"/> is unused (frames, not time).</summary>
+            public void Arm(float now)
+            {
+                _frames = 0;
+                _done = false;
+            }
+
+            /// <summary>Called once per frame: true when a rewire pass is due this frame (every 15 frames).</summary>
+            public bool Due(float now)
+            {
+                if (_done)
+                    return false;
+                if (++_frames > MaxFrames)
+                {
+                    _done = true;
+                    return false;
+                }
+
+                return _frames % EveryFrames == 0;
+            }
+
+            /// <summary>The result of a pass: PLAY is rewired (now or before) ends the window.</summary>
+            public void Rewired(bool playRewired)
+            {
+                if (playRewired)
+                    _done = true;
+            }
+        }
+
         private sealed class Rewirer : MonoBehaviour
         {
-            private float _until;
+            private readonly RewireWindow _w = new RewireWindow();
             private void OnEnable() => SceneManager.sceneLoaded += OnScene;
             private void OnDisable() => SceneManager.sceneLoaded -= OnScene;
-            private void OnScene(Scene s, LoadSceneMode m) => _until = Time.unscaledTime + 5f;
-            private void Start() => _until = Time.unscaledTime + 5f;
+            private void OnScene(Scene s, LoadSceneMode m) => _w.Arm(Time.unscaledTime);
+            private void Start() => _w.Arm(Time.unscaledTime);
 
             private void Update()
             {
-                if (Time.unscaledTime < _until && Time.frameCount % 15 == 0)
-                    RewireMenu();
+                if (_w.Due(Time.unscaledTime))
+                    _w.Rewired(RewireMenu());
             }
         }
 
@@ -193,7 +232,7 @@ namespace FallRush.Mobile
         /// resolves to a loopback address that cannot exist), so their mode cards are hidden and the menu stays on Quick
         /// Match. Mobile code only (the menu's private mode cards, by reflection); the WebGL menu is unchanged.
         /// </summary>
-        internal static int HideClassicRooms(Component menu)
+        public static int HideClassicRooms(Component menu)
         {
             var f = menu.GetType().GetField("_modeCards", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
             if (!(f?.GetValue(menu) is UiKit.Card[] cards))
@@ -212,30 +251,45 @@ namespace FallRush.Mobile
             return hidden;
         }
 
-        /// <summary>The menu's Watch button → in-app Watch (its web listener opens /live).</summary>
         /// <summary>The menu's buttons to rewire, inactive ones included: the hub (PLAY, Watch, the mode cards) is built
         /// in Start but stays hidden until TAP TO PLAY, after the rewire window has closed.</summary>
         public static Button[] MenuButtons() =>
             UnityEngine.Object.FindObjectsByType<Button>(FindObjectsInactive.Include, FindObjectsSortMode.None);
 
-        private static void RewireMenu()
+        /// <summary>The menu's PLAY → on-chain Quick Play, its Watch button → in-app Watch (its web listener opens /live),
+        /// and the classic CREATE / JOIN mode cards hidden.</summary>
+        private static bool RewireMenu()
         {
-            foreach (var b in MenuButtons())
+            Rewire(FindMenu(), MenuButtons(), out var play);
+            return play;
+        }
+
+        /// <summary>One rewire pass over <paramref name="buttons"/> of <paramref name="menu"/> (null when not found);
+        /// returns how many classic mode cards it hid.</summary>
+        public static int Rewire(Component menu, System.Collections.Generic.IEnumerable<Button> buttons) => Rewire(menu, buttons, out _);
+
+        /// <summary>As above; <paramref name="playRewired"/> = a PLAY button is rewired after this pass.</summary>
+        public static int Rewire(Component menu, System.Collections.Generic.IEnumerable<Button> buttons, out bool playRewired)
+        {
+            playRewired = false;
+            // the classic cards go whatever the PLAY label says right now (the player may have picked CREATE first)
+            var hidden = menu != null ? HideClassicRooms(menu) : 0;
+            foreach (var b in buttons)
             {
                 var t = b.GetComponentInChildren<TMP_Text>(true);
+                if (t != null && t.text == "PLAY" && b.GetComponent<Rewired>() != null)
+                    playRewired = true;
                 if (t != null && t.text == "PLAY" && b.GetComponent<Rewired>() == null)
                 {
-                    // M1: Quick Play = the on-chain match (CREATE / JOIN labels keep the menu's handler)
-                    var menu = FindMenu();
+                    // M1: Quick Play = the on-chain match; no label ever reaches the menu's off-chain handler
                     if (menu == null)
                         continue;
-                    var own = MobilePlay.MenuOnPlay(menu);
                     b.gameObject.AddComponent<Rewired>();
                     b.onClick.RemoveAllListeners();
                     var btn = b;
-                    b.onClick.AddListener(() => MobilePlay.OnPlay(btn, own));
+                    b.onClick.AddListener(() => MobilePlay.OnPlay(btn));
+                    playRewired = true;
                     Debug.Log("[mlink] menu PLAY → on-chain quick play");
-                    HideClassicRooms(menu);
                     continue;
                 }
 
@@ -248,6 +302,8 @@ namespace FallRush.Mobile
                 b.onClick.AddListener(Watch);
                 Debug.Log("[mlink] menu Watch → in-app spectate");
             }
+
+            return hidden;
         }
     }
 }

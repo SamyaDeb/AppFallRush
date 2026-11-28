@@ -1,0 +1,46 @@
+# A11 N1 A/B + M3 crowd on the EMULATOR (fra34, Android 14 arm64), local MagicBlock stack, Arena program built from arena a30e567 (fall_rush.so 6e7381ab…)
+# dev APK 7435ff83d4d073992ac7776f9fe7d5444fcd453db07f84062af5f26bc8d42949 built at 6fafd9f · runner scratchpad/emu3.out (EXIT 0, 11:26)
+# validity rule: relay 'connected' AND 'joined', AND input-health lists a human seat
+
+## arm asis (keeper LEAD unset = program window 8; phone -fallrushInputAsIs) — INVALID (no seat)
+relay:
+[mrelay] local stack (Arena program, mobile M0): listening ws://127.0.0.1:8788/ (wire v2, no player keys; program 7KUtUjMqAB2dy5e15DDdcSPkXCtSNuxX7d3Ef6aGgwv4)
+[mrelay] p1 connected
+[mrelay] p1 hello v2 wallet VSNYa469zShBpYrxdGmZq3nHgQ6dQoFMBUaHkugFRm9 session CoQHS4cEVemd2z1VgVKGgvrjX24m8mH2o4qpF1QESQbx
+[mrelay] p1 airdrop {"lamports":2000000000}
+[mrelay] p1 session {"state":"creating"}
+[mrelay] p1 session {"state":"active","token":"BXdTUaUZTpkkgvZPVkbvNoKzf5nVqtQmFKRmREvX49z9","sig":"5FNMqYHiVAbdQusSdiB8HBr3r9jimukbQwtYvigfFkFv29dUAN8UEhD8mQe1KeHUu4ffUAECFuYDVDuBSThDxK67"}
+[mrelay] p1 waitingLobby {"arenaStatus":0}
+[mrelay] p1 lobbyOpen {"match":"GYQMKicWiH6vh2kCw9dCu18UpNxEg6VZYQii5mg1f2A7","humanMask":0}
+[mrelay] p1 finalists {"finalists":[5,7,9]}
+[mrelay] p1 closed
+phone:
+ Unity   : [onchain] session: target local via mobile-signed-relay ws://127.0.0.1:8788/, lead T+5, 3 ticks per tx, core 0x10003
+ Unity   : [mobile-tx] wallet dev-wallet (local stack) VSNYa469zShBpYrxdGmZq3nHgQ6dQoFMBUaHkugFRm9 session CoQHS4cEVemd2z1VgVKGgvrjX24m8mH2o4qpF1QESQbx
+ Unity   : [mobile-tx] join: airdrop
+ Unity   : [mobile-tx] join: session creating
+ Unity   : [mobile-tx] signed create_session (395 B)
+ Unity   : [mobile-tx] join: session active
+ Unity   : [mobile-tx] join: waitingLobby
+ Unity   : [mobile-tx] join: lobbyOpen
+ Unity   : [mobile-tx] join: finalists
+ Unity   : [mobile-tx] signed join_lobby (311 B)
+phone status line (screenshot m1-signed-local-asis-20261128-110212-phone.png): 'The arena is not taking players right now…' = program error 6025 (ChainErrors.cs): the lobby closed before the join landed (signed 0.45 s after lobbyOpen; keeper slice mode)
+input-health (chain truth):
+ticks 1..11338 (11338 complete)  input window 8  humans []
+  serial-0 file: input-health.py IndexError (line 56), reported to its owner
+keeper: {"realTime":{"gameS":377.8333333333333,"wallS":1405.806,"ratio":0.2687663399738892,"slotWallS":1405.85,"slotRatio":0.268757928181053,"tickGapOnChainMs":{"p50":100,"p95":350,"p99":450,"max":3650,"n":11
+
+## arms lead13, read + M3 crowd (CROWD=1 match-signed) — NOT RUN
+[local-arena] a validator is already running: 71222 bash /Users/samya/Downloads/fall-rush-arena/scripts/heavy-lock.sh a4-r5 -- bash -c 
+[local-arena] a validator is already running: 71222 bash /Users/samya/Downloads/fall-rush-arena/scripts/heavy-lock.sh a4-r5 -- bash -c 
+[local-arena] a validator is already running: 71222 bash /Users/samya/Downloads/fall-rush-arena/scripts/heavy-lock.sh a4-r5 -- bash -c 
+cause: local-arena.sh's validator guard matched another session's heavy-lock.sh a4-r5 wrapper waiting for the lock (fixed in 0c10f3f)
+
+sha256 of the cited logs:
+40ee968806cd668742af530713dcdeca26be7d26f48752a53033e0ad500d7d94  .mobile-logs/m1-signed-local-asis-20261128-110212-relay.log
+8586e7445a5b6d56f256346912706bfcaa9e96e7fe63679f232c28eaf54a929e  .mobile-logs/m1-signed-local-asis-20261128-110212-phone.log
+5527e4bc6fd8d6fb4cb04c11e07f9a64ac01217464cbce7340e868edc753cb21  .mobile-logs/m1-signed-local-asis-20261128-110212-keeper.log
+da57839117e2e433f3dc460f18ad15e06967bee35e8b836f6b6e63ae43468fd0  .mobile-logs/m1-signed-local-asis-20261128-110212-input-health-6A57RPq1TJVy44zoc2Zpxki9i4AHd5TzCnPCMer8kuBH.00000000.txt
+39c02aa01ccd614751cc7be8035b9d588bb306ffc0c0cd665ccb0d79e8277c34  .mobile-logs/m1-signed-local-asis-20261128-110212-input-health-6A57RPq1TJVy44zoc2Zpxki9i4AHd5TzCnPCMer8kuBH.01000000.txt
+ce69c698158ea308af1ec63d8312a313ded47bff79a657ffb9fbcd455f1ee10e  emu3.out

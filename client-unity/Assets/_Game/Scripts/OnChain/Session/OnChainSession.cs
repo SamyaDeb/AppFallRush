@@ -110,8 +110,32 @@ namespace FallRush.OnChain
             if (scene.name.IndexOf("Menu", StringComparison.OrdinalIgnoreCase) < 0)
                 return;
             _autoStarted = true;
+#if UNITY_ANDROID
+            // A11: the phone's relay comes from its shipped config, read by a boot coroutine: start once it is there
+            if (ChainConfig.AutoStartDeferred(ChainConfig.PhoneConfigReady))
+            {
+                var go = new GameObject("OnChainAutoStart");
+                DontDestroyOnLoad(go);
+                go.AddComponent<AutoStartWhenReady>();
+                return;
+            }
+#endif
             Begin(ChainConfig.FromArgs());
         }
+#if UNITY_ANDROID
+
+        private sealed class AutoStartWhenReady : MonoBehaviour
+        {
+            private void Update()
+            {
+                if (ChainConfig.AutoStartDeferred(ChainConfig.PhoneConfigReady))
+                    return;
+                if (Instance == null)
+                    Begin(ChainConfig.FromArgs());
+                Destroy(gameObject);
+            }
+        }
+#endif
 
         /// <summary>Starts a standalone on-chain session (menu entry / URL arg).</summary>
         public static OnChainSession Begin(ChainConfig cfg)

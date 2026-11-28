@@ -112,5 +112,14 @@ namespace FallRush.Tests.Mobile
             // the activity's sanitizer accepts this shape (MobileDeepLinks.Parse mirrors FallRushActivity)
             Assert.AreEqual(FallRush.Mobile.MobileDeepLinks.Kind.Duel, FallRush.Mobile.MobileDeepLinks.Parse("fallrusharena://duel/c58a9011b3d87228e06b5ad7fe14950f").Kind);
         }
+
+        [Test]
+        public void DuelCopyIsPracticeOnly()
+        {
+            // FIN-03 fallback (judge wording): no settled Duel is claimed anywhere the player reads
+            Assert.AreEqual("Practice Duel: ghost replay, no settlement", DuelScreen.PracticeLabel);
+            StringAssert.Contains("no settlement", DuelScreen.ShareText("c58a9011b3d87228e06b5ad7fe14950f"));
+            StringAssert.StartsWith(DuelScreen.PracticeLabel, DuelScreen.Open("00000000000000000000000000000000"));
+        }
     }
 }

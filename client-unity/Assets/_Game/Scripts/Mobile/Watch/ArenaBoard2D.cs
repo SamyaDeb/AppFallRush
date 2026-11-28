@@ -62,7 +62,7 @@ namespace FallRush.Mobile.Watch
             var (target, gateway) = MobileProfile.DefaultGateway();
             if (gateway == null)
                 return "no League gateway in this build";
-            var refused = LiveGuard.CheckEndpoint(gateway, MobileDebug.IsDevelopment, true);
+            var refused = LiveGuard.CheckGateway(gateway, MobileDebug.IsDevelopment, true);
             if (refused != null)
                 return refused;
             Create();
@@ -138,7 +138,7 @@ namespace FallRush.Mobile.Watch
         {
             _note = "finding a live match…";
             var url = HttpBase(gateway) + "/v1/worlds";
-            if (LiveGuard.CheckEndpoint(url, MobileDebug.IsDevelopment, false) == null)
+            if (LiveGuard.CheckGateway(url, MobileDebug.IsDevelopment, false) == null)
                 using (var req = UnityWebRequest.Get(url))
                 {
                     req.redirectLimit = 0;
@@ -364,7 +364,7 @@ namespace FallRush.Mobile.Watch
                 return;
             }
             _savedGhost = g.Save(Application.persistentDataPath);
-            _note = $"Ghost saved ({g.Samples.Length} ticks). Share it: {FallRush.Mobile.Duel.DuelScreen.Link(_savedGhost)}";
+            _note = $"Ghost saved ({g.Samples.Length} ticks; {FallRush.Mobile.Duel.DuelScreen.PracticeLabel.ToLowerInvariant()}). Share it: {FallRush.Mobile.Duel.DuelScreen.Link(_savedGhost)}";
             Debug.Log($"[mduel] saved champion ghost {_savedGhost} slot {g.Slot} ticks {g.Samples.Length}");
             FallRush.Mobile.Duel.DuelScreen.Share(_savedGhost);
         }

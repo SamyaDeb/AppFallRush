@@ -26,6 +26,65 @@ namespace FallRush.Mobile
         /// <summary>FIN-07: <paramref name="url"/> is exactly <see cref="AppRelay"/> (<see cref="SameEndpoint"/>).</summary>
         public static bool IsAppRelay(string url) => SameEndpoint(url, AppRelay);
 
+        /// <summary>FIN-07 (launch plan §2: <c>/v1/*</c> on app.fallrush.fun is the League gateway): the Arena Watch base the
+        /// release config ships, exactly this string. Only the Watch paths may use it (<see cref="CheckGateway"/>);
+        /// <see cref="Check"/>, <see cref="CheckEndpoint"/> and so every relay / RPC path still refuse it.</summary>
+        public const string AppGateway = "wss://app.fallrush.fun";
+
+        private const string AppHost = "app.fallrush.fun";
+
+        /// <summary>FIN-07: one of the three gateway URLs the Watch board uses on app.fallrush.fun, exactly: the base
+        /// <c>wss://app.fallrush.fun[/]</c>, <c>https://app.fallrush.fun/v1/worlds</c>, or
+        /// <c>wss://app.fallrush.fun/v1/watch/&lt;world&gt;[?from_beat=&lt;n&gt;]</c> (world = 1–88 of [A-Za-z0-9_-]).
+        /// Port 443, no user info, no fragment, nothing percent-encoded.</summary>
+        public static bool IsAppGateway(string url, bool websocket)
+        {
+            var raw = url?.Trim() ?? "";
+            if (raw.IndexOf('%') >= 0 || raw.IndexOf("..", StringComparison.Ordinal) >= 0 || raw.IndexOf('\\') >= 0)
+                return false;
+            if (!Uri.TryCreate(raw, UriKind.Absolute, out var u) || !string.IsNullOrEmpty(u.UserInfo) || !string.IsNullOrEmpty(u.Fragment))
+                return false;
+            if (!string.Equals(u.Scheme, websocket ? "wss" : "https", StringComparison.OrdinalIgnoreCase)
+                || !string.Equals(u.Host, AppHost, StringComparison.OrdinalIgnoreCase) || !(u.IsDefaultPort || u.Port == 443))
+                return false;
+            var path = u.AbsolutePath;
+            var query = u.Query;
+            if (!websocket)
+                return path == "/v1/worlds" && query.Length == 0;
+            if (path == "/" || path.Length == 0)
+                return query.Length == 0;
+            const string watch = "/v1/watch/";
+            if (!path.StartsWith(watch, StringComparison.Ordinal))
+                return false;
+            var world = path.Substring(watch.Length);
+            if (world.Length == 0 || world.Length > 88)
+                return false;
+            foreach (var c in world)
+                if (!(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '-'))
+                    return false;
+            if (query.Length == 0)
+                return true;
+            const string beat = "?from_beat=";
+            if (!query.StartsWith(beat, StringComparison.Ordinal) || query.Length == beat.Length || query.Length > beat.Length + 10)
+                return false;
+            for (var i = beat.Length; i < query.Length; i++)
+                if (query[i] < '0' || query[i] > '9')
+                    return false;
+            return true;
+        }
+
+        /// <summary>The check for the Watch board's gateway URLs: <see cref="IsAppGateway"/> passes (release or dev), else
+        /// the ordinary <see cref="CheckEndpoint"/> rules (TLS, loopback in development only, no other fallrush.fun).</summary>
+        public static string CheckGateway(string url, bool development, bool websocket)
+        {
+            if (IsAppGateway(url, websocket))
+                return null;
+            var host = HostOf(url ?? "");
+            if (host != null && IsLiveDomain(host))
+                return $"refused: {host} is the live Fall Rush deployment (only the app gateway's Watch paths)"; // not the relay either
+            return CheckEndpoint(url, development, websocket);
+        }
+
         /// <summary>Null when allowed, else the reason (safe to show: names no key or secret).</summary>
         public static string Check(string programId, IEnumerable<string> endpoints)
         {
@@ -122,15 +181,16 @@ namespace FallRush.Mobile
         }
 
         /// <summary>MD-04: a chain config the phone would sign against. Refused when it names the live program at all (the
-        /// phone's configs are the Arena program's) or any fallrush.fun endpoint but the JSON string
-        /// <c>"wss://app.fallrush.fun/relay"</c> (FIN-07, exactly).</summary>
+        /// phone's configs are the Arena program's) or any fallrush.fun endpoint but the JSON strings
+        /// <c>"wss://app.fallrush.fun/relay"</c> and <c>"wss://app.fallrush.fun"</c> (FIN-07, exactly; where each may be
+        /// used is checked per field: the relay pin, <see cref="CheckGateway"/>).</summary>
         public static string CheckConfigText(string json)
         {
             if (string.IsNullOrEmpty(json))
                 return "refused: empty chain config";
             if (json.IndexOf(LiveProgramId, StringComparison.Ordinal) >= 0)
                 return "refused: the chain config names the live Fall Rush program";
-            if (json.Replace("\"" + AppRelay + "\"", "\"\"").IndexOf(LiveDomain, StringComparison.OrdinalIgnoreCase) >= 0)
+            if (json.Replace("\"" + AppRelay + "\"", "\"\"").Replace("\"" + AppGateway + "\"", "\"\"").IndexOf(LiveDomain, StringComparison.OrdinalIgnoreCase) >= 0)
                 return "refused: the chain config names a fallrush.fun endpoint";
             return null;
         }

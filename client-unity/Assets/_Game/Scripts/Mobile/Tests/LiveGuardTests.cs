@@ -110,6 +110,52 @@ namespace FallRush.Tests.Mobile
             Assert.IsNotNull(LiveGuard.CheckConfigText("{\"mobile\":{\"relay\":\"wss://app.fallrush.fun/relay.evil\"}}"));
         }
 
+        // FIN-07: the League gateway on app.fallrush.fun (/v1/*), for the Watch board only
+        [TestCase("wss://app.fallrush.fun", true, true)]
+        [TestCase("wss://app.fallrush.fun/", true, true)]
+        [TestCase("wss://app.fallrush.fun/v1/watch/live", true, true)]
+        [TestCase("wss://app.fallrush.fun/v1/watch/Ab9_x-Z?from_beat=12", true, true)]
+        [TestCase("https://app.fallrush.fun/v1/worlds", false, true)]
+        [TestCase("https://app.fallrush.fun/v1/worlds?x=1", false, false)]
+        [TestCase("https://app.fallrush.fun/", false, false)]                 // the base is a WebSocket base only
+        [TestCase("wss://app.fallrush.fun/v1/worlds", true, false)]
+        [TestCase("wss://app.fallrush.fun/relay", true, false)]               // the relay is not the gateway
+        [TestCase("wss://app.fallrush.fun/v1/watch/", true, false)]
+        [TestCase("wss://app.fallrush.fun/v1/watch/a%2Fb", true, false)]
+        [TestCase("wss://app.fallrush.fun/v1/watch/a/b", true, false)]
+        [TestCase("wss://app.fallrush.fun/v1/watch/live?from_beat=x", true, false)]
+        [TestCase("wss://app.fallrush.fun/v1/watch/live?other=1", true, false)]
+        [TestCase("wss://app.fallrush.fun/v1/../relay", true, false)]
+        [TestCase("ws://app.fallrush.fun/v1/watch/live", true, false)]
+        [TestCase("http://app.fallrush.fun/v1/worlds", false, false)]
+        [TestCase("wss://app.fallrush.fun:8443/v1/watch/live", true, false)]
+        [TestCase("wss://u@app.fallrush.fun/v1/watch/live", true, false)]
+        [TestCase("wss://x.app.fallrush.fun/v1/watch/live", true, false)]
+        [TestCase("wss://fallrush.fun/v1/watch/live", true, false)]
+        public void OnlyTheAppGatewayPathsPassTheWatchCheck(string url, bool ws, bool allowed)
+        {
+            Assert.AreEqual(allowed, LiveGuard.IsAppGateway(url, ws), url);
+            Assert.AreEqual(allowed, LiveGuard.CheckGateway(url, false, ws) == null, url);
+        }
+
+        [Test]
+        public void AppGatewayDoesNotOpenRelayOrRpcPaths()
+        {
+            // the relay / RPC checks are unchanged: the gateway base is never a relay or an RPC
+            Assert.IsNotNull(LiveGuard.Check(Arena, new[] { LiveGuard.AppGateway }));
+            Assert.IsNotNull(LiveGuard.CheckEndpoint(LiveGuard.AppGateway, false, true));
+            Assert.IsNotNull(LiveGuard.CheckEndpoint("https://app.fallrush.fun/v1/worlds", false, false));
+            Assert.IsNotNull(LiveGuard.CheckConnect("devnet", LiveGuard.AppGateway, LiveGuard.AppGateway, false));
+            // config text: the exact base string only
+            Assert.IsNull(LiveGuard.CheckConfigText("{\"mobile\":{\"relay\":\"wss://app.fallrush.fun/relay\",\"gateway\":\"wss://app.fallrush.fun\"}}"));
+            Assert.IsNotNull(LiveGuard.CheckConfigText("{\"mobile\":{\"gateway\":\"wss://app.fallrush.fun/\"}}"));
+            Assert.IsNotNull(LiveGuard.CheckConfigText("{\"mobile\":{\"gateway\":\"wss://app.fallrush.fun.evil\"}}"));
+            // other gateways keep the ordinary rules
+            Assert.IsNull(LiveGuard.CheckGateway("wss://gw.example/v1/watch/live", false, true));
+            Assert.IsNotNull(LiveGuard.CheckGateway("ws://127.0.0.1:8790/", false, true), "loopback in a release");
+            Assert.IsNull(LiveGuard.CheckGateway("ws://127.0.0.1:8790/", true, true));
+        }
+
         [Test]
         public void ConfigTextNamingTheLiveProgramOrDomainIsRefused()
         {

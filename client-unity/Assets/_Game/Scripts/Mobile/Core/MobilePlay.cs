@@ -1,5 +1,4 @@
 using System;
-using System.Reflection;
 using FallRush.Mobile.Net;
 using FallRush.OnChain;
 using TMPro;
@@ -21,19 +20,21 @@ namespace FallRush.Mobile
         private bool _offerWatch, _offerStartOver;
         private float _since;
 
-        /// <summary>Called by the PLAY button on Android. <paramref name="menuOnPlay"/> runs the menu's own handler
-        /// (CREATE / JOIN modes).</summary>
-        internal static void OnPlay(Button button, Action menuOnPlay)
+        /// <summary>Called by the rewired PLAY button on Android. The phone plays on-chain only: any other label (the
+        /// classic CREATE / JOIN modes of the off-chain server) is refused and logged, never handed to the menu.</summary>
+        internal static void OnPlay(Button button)
         {
-            var label = button.GetComponentInChildren<TMP_Text>(true);
-            if (label == null || label.text != "PLAY")
-            {
-                menuOnPlay?.Invoke();
-                return;
-            }
-
-            Begin();
+            var label = button.GetComponentInChildren<TMP_Text>(true)?.text;
+            if (Route(label) == PlayRoute.OnChain)
+                Begin();
+            else
+                Debug.LogWarning($"[mplay] refused: '{label}' is the off-chain game server (the phone plays on-chain only)");
         }
+
+        public enum PlayRoute { OnChain, Refused }
+
+        /// <summary>Pure (EditMode-tested): what the rewired PLAY button does for its current label.</summary>
+        public static PlayRoute Route(string label) => label == "PLAY" ? PlayRoute.OnChain : PlayRoute.Refused;
 
         public static void Begin()
         {
@@ -140,21 +141,23 @@ namespace FallRush.Mobile
             }
 
             var tx = s.Transport;
-            // B1: a gated (AI-agent) arena refuses players: offer Watch instead of an error
+            // B1: a gated (AI-agent) arena refuses players: offer Watch instead of an error; so does a lobby that closed
+            // (or filled) before this phone's join landed: never a card left on CANCEL alone
             var gated = tx is SignedRelayTransport srt && srt.RefusedGated;
-            if (gated != _offerWatch)
+            var watch = OffersWatch(gated, tx?.Error);
+            if (watch != _offerWatch)
             {
-                _offerWatch = gated;
-                _button.text = gated ? "WATCH" : "CANCEL";
+                _offerWatch = watch;
+                _button.text = watch ? "WATCH" : "CANCEL";
             }
 
-            var line = gated ? GatedLine : Describe(s.Status, tx?.Joined != null, tx?.Error, Time.unscaledTime - _since);
+            var line = gated ? GatedLine : watch ? LateLine : Describe(s.Status, tx?.Joined != null, tx?.Error, Time.unscaledTime - _since);
             // red team A5: a saved key that can't be unlocked is never replaced without the player's choice
             var startOver = !gated && (tx?.Error ?? "").Contains("START OVER");
             if (startOver != _offerStartOver)
             {
                 _offerStartOver = startOver;
-                _button.text = startOver ? "START OVER" : gated ? "WATCH" : "CANCEL";
+                _button.text = startOver ? "START OVER" : watch ? "WATCH" : "CANCEL";
             }
             if (line == null)
             {
@@ -166,6 +169,14 @@ namespace FallRush.Mobile
         }
 
         public const string GatedLine = "This arena is running an AI-agent match.\nYou can watch it, but not join.";
+
+        public const string LateLine = "This match already started.\nWatch it now, or play when the next lobby opens.";
+
+        /// <summary>Pure (EditMode-tested): the card offers WATCH (instead of CANCEL alone) for a gated arena, or for a
+        /// join refused because the lobby closed (6025) or the arena is full.</summary>
+        public static bool OffersWatch(bool gated, string transportError) =>
+            gated || transportError != null && (transportError == ChainErrors.For(6025) ||
+                                                transportError.StartsWith("The arena is full", StringComparison.Ordinal));
 
         private void Cancel()
         {
@@ -179,7 +190,7 @@ namespace FallRush.Mobile
             if (s != null)
                 DestroyImmediate(s.gameObject);
             Destroy(gameObject);
-            Debug.Log(watch ? "[mplay] gated arena: watching instead" : "[mplay] cancelled");
+            Debug.Log(watch ? "[mplay] no seat (gated, lobby closed or full): watching instead" : "[mplay] cancelled");
             if (watch)
                 MobileDeepLinks.Watch();
             else if (_offerStartOver)
@@ -209,7 +220,8 @@ namespace FallRush.Mobile
             go.AddComponent<AutoPlayer>();
         }
 
-        /// <summary>Presses PLAY once per menu scene load, when <see cref="AutoPlayReady"/> holds.</summary>
+        /// <summary>Presses PLAY once per menu scene load, when <see cref="AutoPlayReady"/> holds: every scene load re-arms
+        /// it, so a script's next Menu (after a match, or after Cancel) starts the next Quick Play.</summary>
         private sealed class AutoPlayer : MonoBehaviour
         {
             private bool _armed = true;
@@ -229,12 +241,5 @@ namespace FallRush.Mobile
             }
         }
 #endif
-
-        /// <summary>The menu's private OnPlay (CREATE / JOIN keep it).</summary>
-        internal static Action MenuOnPlay(Component menu)
-        {
-            var m = menu.GetType().GetMethod("OnPlay", BindingFlags.Instance | BindingFlags.NonPublic);
-            return m == null ? null : () => m.Invoke(menu, null);
-        }
     }
 }

@@ -123,7 +123,8 @@ for status, path in ((s[0], s[-1]) for s in changed):
             good = re.sub(r"^(using[\w.]+;)*", "", body) == ""
             row(good, "new", path, "compiles to nothing outside Android/editor" if good else "has WebGL-visible code")
         else:
-            good = strip(now) == git("show", f"{mb}:{path}")
+            # both sides projected: the base may already carry Android-only blocks (the mobile track merged into it)
+            good = strip(now) == strip(git("show", f"{mb}:{path}"))
             row(good, "edit", path, "identical to the merge-base without the Android blocks" if good else "differs from the merge-base")
         continue
     if rel.startswith("Assets/") and rel.endswith(".meta") and status == "A":

@@ -61,10 +61,11 @@ namespace FallRush.Mobile
             var b = new GameObject("Button", typeof(RectTransform), typeof(Image), typeof(Button));
             var rt = (RectTransform)b.transform;
             rt.SetParent(root, false);
-            rt.anchorMin = rt.anchorMax = new Vector2(1, 1);
-            rt.pivot = new Vector2(1, 1);
-            rt.anchoredPosition = new Vector2(-40, -40);
-            rt.sizeDelta = new Vector2(420, 90);
+            // A11 M5: bottom-left. Top-right covered the hub's Watch / Settings buttons (a tap on Watch armed sign-out)
+            rt.anchorMin = rt.anchorMax = new Vector2(0, 0);
+            rt.pivot = new Vector2(0, 0);
+            rt.anchoredPosition = new Vector2(40, 40);
+            rt.sizeDelta = new Vector2(420, 80);
             b.GetComponent<Image>().color = new Color(0.16f, 0.08f, 0.3f, 0.85f);
             b.GetComponent<Button>().onClick.AddListener(OnTap);
             var l = new GameObject("Label", typeof(RectTransform), typeof(TextMeshProUGUI));

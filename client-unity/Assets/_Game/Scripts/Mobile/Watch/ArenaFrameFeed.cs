@@ -64,7 +64,7 @@ namespace FallRush.Mobile.Watch
         /// <summary>Opens the stream; <paramref name="watchBase"/> = {gateway}/v1/watch/{world} (no query).</summary>
         public string Connect(string watchBase, int fromBeat)
         {
-            var refused = LiveGuard.CheckEndpoint(watchBase, _development, true);
+            var refused = LiveGuard.CheckGateway(watchBase, _development, true);
             if (refused != null)
             {
                 LastError = refused;

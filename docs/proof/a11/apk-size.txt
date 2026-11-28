@@ -1,0 +1,16 @@
+# A11 B9: release APK size at b463e8d (signed, IL2CPP ARM64)
+stripping Low: 54637876 bytes ( 52M) sha256 0430d98a48cb33e1e5d4699ddf078a909b59339281d7e0134a02c02897f4fbec
+  Low compressed: 19002533 lib/arm64-v8a/libil2cpp.so
+  Low compressed: 9895571 lib/arm64-v8a/libunity.so
+  Low compressed: 2959192 assets/bin/Data/Managed/Metadata/global-metadata.dat
+  Low compressed: 2444852 classes.dex
+  Low compressed: 798971 assets/bin/Data/Resources/unity
+  Low compressed: 507160 assets/bin/Data/globalgamemanagers.assets.split4
+stripping Medium: 52650916 bytes ( 50M) sha256 32fa951f14b8e2a03cdab2ef6df304c200441cf8a7519724607511cfb0bc56f8
+  Medium compressed: 17672354 lib/arm64-v8a/libil2cpp.so
+  Medium compressed: 9629225 lib/arm64-v8a/libunity.so
+  Medium compressed: 2572361 assets/bin/Data/Managed/Metadata/global-metadata.dat
+  Medium compressed: 2444852 classes.dex
+  Medium compressed: 798971 assets/bin/Data/Resources/unity
+  Medium compressed: 507160 assets/bin/Data/globalgamemanagers.assets.split4
+final release APK (Medium, WebGL-only StreamingAssets left out, MenuScreen + SignOut fixes): 51592510 bytes (49M) sha256 2cbaeebfd7fb183dfadbf4d16e4a5faa41ff87122209b613d99148e9a0ee6929

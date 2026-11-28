@@ -1,0 +1,41 @@
+# A11 N1 A/B on the EMULATOR (fra34, Android 14 arm64), local MagicBlock stack, Arena program from arena a30e567 (fall_rush.so 6e7381ab…)
+# dev APK 7939ba5da60fceaed68622b269ef46246a679897f97a3b52ffe2127324b84771 built at ffe532e (clean) · keeper slice mode with the staged human wait (HUMANS=1 WAIT_HUMANS_S=20)
+# validity rule: relay 'connected' AND 'joined', AND input-health lists a human seat
+
+## device check (same APK)
+PASS boot (emulator)
+PASS classic CREATE / JOIN hidden (on-chain only)
+PASS hostile link 1 ignored
+PASS hostile link 2 ignored
+PASS hostile link 3 ignored
+PASS hostile link 4 ignored
+PASS hostile link 5 ignored
+PASS clean watch link routed
+PASS ARM64 parity 10/10 (emulator): [m0parity] PASS 10/10 files in full, 1701 ms
+# result: PASS · log /Users/samya/Downloads/fall-rush-arena-mobile/.mobile-logs/check-dev-20261128-170550.txt
+
+## arm asis (program window 8, phone input fixes off) — VALID
+[mrelay] p1 connected
+[mrelay] p1 joined slot 0 match 8JRfqvh4QAPZUKom6TfnyC1LuQLfDpg71HBF5wAVFgji (2 s)
+[mrelay] p1 closed
+  humans 1/1 after 1 ms
+[mrelay] tick 12112 chain - ticks/s clients 1 pending 0 inputs [unique=3522 resent=4349 identicalResend=6201 ok=109 ahead=7762 busy=13602] ok(start-tick) {"0":1,"1":1,"2":2,"3":1,"4":3,"5":23,"6":32,"
+input-health (chain truth):
+ticks 1..12112 (12111 complete)  input window 8  humans [0]
+slot 0 round 1: inputs applied   7.2%  missing 4177/4499  gaps>=8: 3 longest [175, 603, 2761]  hits 0
+slot 0 round 2: inputs applied   0.0%  missing 1702/1702  gaps>=8: 0 longest -  hits 0  (no inputs at all: out of the round / left)
+slot 0 round 3: inputs applied   0.0%  missing 1800/1800  gaps>=8: 0 longest -  hits 0  (no inputs at all: out of the round / left)
+slot 0 round 4: inputs applied   0.0%  missing 1635/1635  gaps>=8: 0 longest -  hits 0  (no inputs at all: out of the round / left)
+ Unity   : [onchain] phone input: window 13 (not read yet) status ok 109 late 0 window 13963 slot 0 status4 0 session 0 other 13602 · first-send rejects 7880 resend rejects 6083 resend cap drops 0 · clock refusals 0 resyncs 0 (relay-only refusals ignored 0) · tx dup-avoided 0 dup-expired 0 signed 27674 cross 539 · fixes off
+ Unity   : [onchain] inputs applied 0% last 10 s (66/66 missing; session 7%) lead T+5+1 window 13 rejected 13963 (ahead 9450 behind 4513) resent 9039 droppedLate 4924 resyncs 4499 filled 4682 upd/s 5.7
+
+## arms lead13, read + M3 crowd — NOT RUN: free disk fell to 14 GB (< 15 GB stop rule) after the asis arm
+
+sha256 of the cited logs:
+4c0385e274453499d6419c210462b9888274d02d7611a3128d94244236ed74a4  .mobile-logs/m1-signed-local-asis-20261128-171032-relay.log
+72149908c7b45752c7dac184bf9d34f9e980bb5943ef336dce8c8208d42c21e0  .mobile-logs/m1-signed-local-asis-20261128-171032-phone.log
+53b3e782b854b104952fea16cbc5e55a84121c8d0bf09d3b8cb9ff3e8e02229a  .mobile-logs/m1-signed-local-asis-20261128-171032-keeper.log
+da57839117e2e433f3dc460f18ad15e06967bee35e8b836f6b6e63ae43468fd0  .mobile-logs/m1-signed-local-asis-20261128-171032-input-health-6A57RPq1TJVy44zoc2Zpxki9i4AHd5TzCnPCMer8kuBH.00000000.txt
+f43a754bca2e5af8352e377280234ec1b37984dedf5f5a7182860af54ef241dd  .mobile-logs/m1-signed-local-asis-20261128-171032-input-health-6A57RPq1TJVy44zoc2Zpxki9i4AHd5TzCnPCMer8kuBH.01000000.txt
+0b526317d5926e94bf7f4f6615c12055a393c03061abcb3ac734c83b328149f3  .mobile-logs/check-dev-20261128-170550.txt
+5afd7237297050b2dd3e7679c2f498123b1cac783708c5f789368441e726eb29  emu6.out

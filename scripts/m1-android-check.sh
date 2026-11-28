@@ -47,6 +47,11 @@ alive() { "${A[@]}" shell pidof "$PKG" >/dev/null 2>&1; }
 
 # 1. boot: the menu comes up, no managed exception, process alive
 run boot "" "" 20
+# the first launch after an install on a cold emulator can take > 20 s to reach the menu: poll up to 45 s in all
+for _ in $(seq 1 25); do
+  grep -q "\[mlink\] classic rooms hidden" "$LOGS/check-boot.log" && break
+  sleep 1; "${A[@]}" logcat -d -s Unity:V AndroidRuntime:E > "$LOGS/check-boot.log" 2>&1
+done
 if alive && ! grep -q "FATAL EXCEPTION\|NullReferenceException" "$LOGS/check-boot.log"; then pass "boot ($KIND)"; else fail "boot ($KIND): see $LOGS/check-boot.log"; fi
 grep -q "\[mlink\] classic rooms hidden (2 mode cards)" "$LOGS/check-boot.log" && pass "classic CREATE / JOIN hidden (on-chain only)" || fail "classic CREATE / JOIN still shown"
 

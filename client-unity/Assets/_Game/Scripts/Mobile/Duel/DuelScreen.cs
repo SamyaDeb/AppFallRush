@@ -17,9 +17,13 @@ namespace FallRush.Mobile.Duel
     /// </summary>
     public static class DuelScreen
     {
+        /// <summary>FIN-03 fallback (judge wording): the release ships the Duel as a practice replay. The Duel program's
+        /// open / submit / settle round trip through the rollup is not proven yet, so the app never claims a settled Duel.</summary>
+        public const string PracticeLabel = "Practice Duel: ghost replay, no settlement";
+
         public static string Link(string id) => GhostTrack.IsId(id) ? "fallrusharena://duel/" + id : null;
 
-        public static string ShareText(string id) => $"Beat my ghost in Fall Rush Arena: {Link(id)}";
+        public static string ShareText(string id) => $"Beat my ghost in Fall Rush Arena ({PracticeLabel.ToLowerInvariant()}): {Link(id)}";
 
         public static void Portrait()
         {
@@ -64,9 +68,9 @@ namespace FallRush.Mobile.Duel
                 return "not a ghost id";
             var g = GhostTrack.Load(Application.persistentDataPath, id);
             if (g == null)
-                return "This ghost is not on this phone. Sharing ghosts between phones needs the Duel program (coming soon).";
-            var why = FallRush.Mobile.Watch.ArenaBoard2D.OpenReplay(g.AsFrames(), "GHOST " + id.Substring(0, 8));
-            return why ?? $"replaying ghost {id.Substring(0, 8)} ({g.Samples.Length} ticks)";
+                return PracticeLabel + ". This ghost is not on this phone: ghosts cannot travel between phones yet.";
+            var why = FallRush.Mobile.Watch.ArenaBoard2D.OpenReplay(g.AsFrames(), "PRACTICE DUEL · GHOST " + id.Substring(0, 8) + " · NO SETTLEMENT");
+            return why ?? $"{PracticeLabel}: replaying ghost {id.Substring(0, 8)} ({g.Samples.Length} ticks)";
         }
     }
 }
