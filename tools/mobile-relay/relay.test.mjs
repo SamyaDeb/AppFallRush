@@ -8,7 +8,7 @@ import { createRequire } from 'node:module';
 import {
   refuseConfig, statusOf, checkInputTx, checkJoinTx, checkCreateTx, verifyHello, helloMessage, errorText, gateModeOf,
   clientIp, startMobileRelay, bs58, backpressure, ipBucket, DEFAULT_LIMITS, b58decode, LIVE_PROGRAM, IX_SUBMIT_INPUT, IX_JOIN_LOBBY, SUBMIT_INPUT_LEN, JOIN_LOBBY_LEN,
-  GATE_MODE_OFFSET, GATED_WHY, ST_BUSY, ST_REFUSED,
+  GATE_MODE_OFFSET, GATED_WHY, ST_BUSY, ST_REFUSED, makeGasTank,
 } from './relay.mjs';
 const { PublicKey, Keypair, Transaction, TransactionInstruction, ComputeBudgetProgram } = createRequire(new URL('../../packages/chain/package.json', import.meta.url))('@solana/web3.js');
 const S = await import(new URL('../../packages/chain/src/session.ts', import.meta.url).href);
@@ -696,4 +696,32 @@ test('RT6: get ≤ 2/s and ping ≤ 5/s (bursts 4 / 10), one ping before hello, 
     assert.equal((await waitFor(a, isT('err'), 3000)).code, 'idle');
     await waitClosed(a);
   });
+});
+
+test('G4 gas tank: funds a new device wallet once, tops up to the amount, caps per IP / window and the budget, rolls back a failed send', async () => {
+  let t = 0; const sent = [];
+  const g = makeGasTank({ lamports: 6_000_000, below: 4_800_000, budget: 20_000_000, perIp: 2, windowMs: 1000, now: () => t,
+    send: async (to, n) => { if (to === 'boom') throw new Error('rpc down'); sent.push([to, n]); return 'sig-' + to; } });
+  assert.deepEqual(g.decide('w', 'ip', 5_000_000), { fund: false, why: 'has SOL' });
+  assert.equal(g.decide('w', 'ip', -1).fund, false, 'unknown balance: no funding');
+  const a = await g.maybeFund('w1', 'ip1', 0);
+  assert.equal(a.fund, true); assert.equal(a.lamports, 6_000_000); assert.equal(a.sig, 'sig-w1');
+  assert.match((await g.maybeFund('w1', 'ip9', 0)).why, /already funded/);
+  assert.equal((await g.maybeFund('w2', 'ip1', 1_000_000)).lamports, 5_000_000, 'tops up to the amount');
+  assert.match((await g.maybeFund('w3', 'ip1', 0)).why, /from this network/, 'per-IP cap');
+  t = 2000; // the IP window has passed
+  const f = await g.maybeFund('boom', 'ip1', 0);
+  assert.match(f.why, /send failed/);
+  assert.equal(g.status().spent, 11_000_000, 'a failed send is not counted');
+  assert.equal((await g.maybeFund('w4', 'ip2', 0)).lamports, 6_000_000); // 17M spent
+  assert.match((await g.maybeFund('w5', 'ip3', 0)).why, /budget/, 'budget: 17M + 6M > 20M');
+  assert.equal((await g.maybeFund('w5', 'ip3', 3_000_000)).lamports, 3_000_000, 'what still fits the budget');
+  assert.deepEqual(sent.map((x) => x[0]), ['w1', 'w2', 'w4', 'w5']);
+});
+
+test('G4 gas tank CLI: --fund-from with --airdrop-local is refused before any network call', () => {
+  const r = spawnSync(process.execPath, ['--experimental-strip-types', '--no-warnings', 'tools/mobile-relay/relay.mjs', '--config',
+    'client-unity/Assets/_Game/Scripts/Mobile/Config/chain-local-arena.json', '--airdrop-local', '--fund-from', '/nonexistent.json'], { encoding: 'utf8', timeout: 20000 });
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /exclusive/);
 });

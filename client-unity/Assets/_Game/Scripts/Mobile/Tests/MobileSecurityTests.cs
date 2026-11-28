@@ -108,6 +108,17 @@ namespace FallRush.Tests.Mobile
         }
 
         [Test]
+        public void PhoneTargetArgPicksTheLocalStackWithoutTheSharedSession()
+        {
+            // A11 G4: a development build ships devnet + local; devnet is the default, so the local quick play pins local
+            Assert.AreEqual("devnet", MobileProfile.PickTarget("devnet", null, null));
+            Assert.AreEqual("local", MobileProfile.PickTarget("devnet", null, " Local "));
+            Assert.AreEqual("local", MobileProfile.PickTarget("devnet", "local", "devnet"), "-fallrushOnchain wins");
+            Assert.AreEqual("devnet", MobileProfile.PickTarget("devnet", "", "  "));
+            Assert.AreEqual("-fallrushPhoneTarget", MobileProfile.PhoneTargetArg);
+        }
+
+        [Test]
         public void ReleaseBuildsStageNoDevOnlyOrCleartextConfig()
         {
             var local = File.ReadAllText(Path.Combine(MobileDir, "Config/chain-local-arena.json"));

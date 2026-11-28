@@ -80,6 +80,77 @@ namespace FallRush.Mobile
             _label.alignment = TextAlignmentOptions.Center;
             _label.color = Color.white;
             _label.text = "SIGN OUT";
+            BuildWalletButton(root);
+        }
+
+        // ------------------------------------------------------------------ A11 G4: the wallet line (device wallet by default)
+
+        private TMP_Text _walletLabel;
+        private bool _walletBusy;
+
+        private void BuildWalletButton(RectTransform root)
+        {
+            var b = new GameObject("WalletButton", typeof(RectTransform), typeof(Image), typeof(Button));
+            var rt = (RectTransform)b.transform;
+            rt.SetParent(root, false);
+            rt.anchorMin = rt.anchorMax = new Vector2(0, 0);
+            rt.pivot = new Vector2(0, 0);
+            rt.anchoredPosition = new Vector2(40, 132);
+            rt.sizeDelta = new Vector2(620, 64);
+            b.GetComponent<Image>().color = new Color(0.08f, 0.12f, 0.22f, 0.85f);
+            b.GetComponent<Button>().onClick.AddListener(OnWalletTap);
+            var l = new GameObject("Label", typeof(RectTransform), typeof(TextMeshProUGUI));
+            var lrt = (RectTransform)l.transform;
+            lrt.SetParent(rt, false);
+            lrt.anchorMin = Vector2.zero;
+            lrt.anchorMax = Vector2.one;
+            lrt.offsetMin = new Vector2(16, 4);
+            lrt.offsetMax = new Vector2(-16, -4);
+            _walletLabel = l.GetComponent<TextMeshProUGUI>();
+            _walletLabel.fontSize = 20;
+            _walletLabel.richText = false;
+            _walletLabel.alignment = TextAlignmentOptions.MidlineLeft;
+            _walletLabel.color = Color.white;
+            ShowWallet();
+        }
+
+        private void ShowWallet()
+        {
+            if (_walletLabel == null)
+                return;
+            var cfg = MobileProfile.Build();
+            var k = PhoneWallet.For(cfg.target);
+            var dev = k == PhoneWallet.Kind.Device ? PhoneWallet.DeviceKey() : null;
+            _walletLabel.text = PhoneWallet.Describe(k, dev == null ? null : Base58.Encode(dev.PublicKey));
+        }
+
+        private async void OnWalletTap()
+        {
+            if (_walletBusy || _busy)
+                return;
+            _walletBusy = true;
+            try
+            {
+                if (PhoneWallet.WalletAppLinked)
+                {
+                    // back to the device wallet: forget the wallet app (its session, if any, goes with SIGN OUT)
+                    var e = await new MwaWalletSigner().SignOut();
+                    _walletLabel.text = e == null ? "Wallet app unlinked: playing with the device wallet" : "Wallet app unlinked here (" + e + ")";
+                }
+                else
+                {
+                    _walletLabel.text = "Opening your wallet app…";
+                    var e = await new MwaWalletSigner().Connect();
+                    _walletLabel.text = e == null ? "Wallet app linked: it signs your next match" : "No wallet app answered: you keep the device wallet";
+                }
+            }
+            finally
+            {
+                _walletBusy = false;
+            }
+
+            await Task.Delay(2500);
+            ShowWallet();
         }
 
         private void OnTap()
@@ -119,22 +190,11 @@ namespace FallRush.Mobile
 
                 var phone = new PhoneTx(text);
                 var rpc = new PhoneRpc(phone.BaseHttp, "confirmed");
-                IWalletSigner wallet;
-                MwaWalletSigner mwa = null;
-                if (cfg.target == "local" && MobileDebug.IsDevelopment)
-                {
-                    var dev = SessionKeyStore.LoadOrCreate(SessionKeyStore.Role.DevWallet);
-                    if (dev == null) { say(SessionKeyStore.LastError); return; }
-                    wallet = new DevWalletSigner(dev);
-                }
-                else
-                {
-                    mwa = new MwaWalletSigner();
+                if (PhoneWallet.For(cfg.target) == PhoneWallet.Kind.WalletApp)
                     say("Opening your wallet…");
-                    var e = await mwa.Connect();
-                    if (e != null) { say("Wallet: " + e); return; }
-                    wallet = mwa;
-                }
+                var (wallet, we) = await PhoneWallet.Open(cfg.target);
+                if (wallet == null) { say(we); return; }
+                var mwa = wallet as MwaWalletSigner;
 
                 if (!SessionKeyStore.HasSession)
                 {
@@ -197,7 +257,7 @@ namespace FallRush.Mobile
                 }
 
                 Debug.Log("[msignout] session revoked, deposit returned, key retired");
-                say(mwa != null ? await Deauth(mwa) : "Signed out (dev wallet)");
+                say(mwa != null ? await Deauth(mwa) : "Signed out (" + wallet.Name + " kept on this phone)");
             }
             catch (Exception e)
             {

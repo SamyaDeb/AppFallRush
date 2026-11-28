@@ -1,0 +1,44 @@
+# A11 G4 device wallet on the EMULATOR (fra34, Android 14 arm64): fresh install, no wallet app, Quick Match on the local stack
+# dev APK bf7b814bed8f44458d50a1b17ef77fd008836b6ab15bc5478188b2abb467a797 built at 6a48c87 (clean)
+# DEVICE_WALLET=1 ARM=read: phone -fallrushDeviceWallet (the release wallet path on the local stack), relay --fund-from (gas tank) instead of --airdrop-local
+
+## before: app uninstalled; the only wallet app (fakewallet) disabled
+enabled wallet apps: 0 · MWA (solana-wallet:) handlers: 0
+
+## first launch → Quick Match
+11-28 23:24:53.788 10369 10396 I Unity   : [mwallet] device wallet ready E77C…iYhG
+11-28 23:24:54.729 10369 10396 I Unity   : [mobile-tx] wallet device-wallet E77C6rCDPchrTZFmEo4QJTv3VdCD5JVRFakqAkqaiYhG session 7T1uk29NoGAjmajsMqMrd7XvHT4ZFTtYsmgQitRV7FvG
+11-28 23:24:56.326 10369 10396 I Unity   : [mobile-tx] join: gas
+11-28 23:24:56.326 10369 10396 I Unity   : [mobile-tx] join: session creating
+11-28 23:24:56.403 10369 10396 I Unity   : [mobile-tx] signed create_session (395 B)
+11-28 23:24:56.744 10369 10396 I Unity   : [mobile-tx] join: session active
+11-28 23:24:56.744 10369 10396 I Unity   : [mobile-tx] join: waitingLobby
+11-28 23:24:58.759 10369 10396 I Unity   : [mobile-tx] join: lobbyOpen
+11-28 23:24:58.760 10369 10396 I Unity   : [mobile-tx] join: finalists
+11-28 23:24:58.800 10369 10396 I Unity   : [mobile-tx] signed join_lobby (311 B)
+11-28 23:24:58.877 10369 10396 I Unity   : [mobile-tx] join: lobbyJoined
+11-28 23:24:59.135 10369 10396 I Unity   : [onchain] joined 4numtxHxGvnp68SEBYfcyTeJ7a2w9S9dP4EfLNm7qw3z slot 0 (whole match)
+11-28 23:49:14.228 10369 10396 I Unity   : [onchain] RESULT champion 7 order 7,11,6 own slot 0 arena 4numtxHxGvnp68SEBYfcyTeJ7a2w9S9dP4EfLNm7qw3z tick 10527
+[mrelay] gas tank on: 6000000 lamports per new wallet below 4800000, budget 250000000 lamports, payer (local stack key)
+[mrelay] p1 connected
+[mrelay] p1 hello v2 wallet E77C6rCDPchrTZFmEo4QJTv3VdCD5JVRFakqAkqaiYhG session 7T1uk29NoGAjmajsMqMrd7XvHT4ZFTtYsmgQitRV7FvG
+[mrelay] p1 gas {"lamports":6000000}
+[mrelay] p1 lobbyJoined {"slot":0,"sig":"2kVLSoP5ChNFRq78iWhCcvZKUTnHkMAQfWWD7TC8asDrfUMNx69dQBrXHg7KqpWGZJLae2WQkghJ25K16JHAWojy"}
+[mrelay] p1 joined slot 0 match 6JipYJnSLsC7NfhTYRXDnzxZyDrAkuyTEwyyKYL8CbEJ (2 s)
+input-health (chain truth):
+ticks 1..10770 (10770 complete)  input window 13  humans [0]
+slot 0 round 1: inputs applied  80.7%  missing 709/3670  gaps>=8: 27 longest [18, 27, 30]  hits 0
+slot 0 round 2: inputs applied   0.0%  missing 1493/1493  gaps>=8: 0 longest -  hits 0  (no inputs at all: out of the round / left)
+slot 0 round 3: inputs applied   0.0%  missing 1800/1800  gaps>=8: 0 longest -  hits 0  (no inputs at all: out of the round / left)
+slot 0 round 4: inputs applied   0.0%  missing 1335/1335  gaps>=8: 0 longest -  hits 0  (no inputs at all: out of the round / left)
+
+## restart (force-stop, launch again): the same device wallet
+11-28 23:50:03.340 11045 11071 I Unity   : [mwallet] device wallet ready E77C…iYhG
+menu screenshot: g4-device-wallet-menu-emulator.png ("Device wallet (devnet test chips) E77C…iYhG · tap to use a wallet app instead")
+
+sha256:
+d8638862638ae1456e6b1ea622cde226e125856113f7427ee8bb6056a07bbc54  .mobile-logs/m1-signed-local-read-20261128-232443-relay.log
+73e08a2b118841876e605ffdc88f39fb7ff39f1d9322bda766dba5d7200bdff2  .mobile-logs/m1-signed-local-read-20261128-232443-phone.log
+465648d3ab512a06a13494b1628a07912f17f519d4dfeb911b1eee934b67684f  .mobile-logs/m1-signed-local-read-20261128-232443-keeper.log
+43008602e51c0dd89e15a998621ad611c180a39f229ccff89739751073d0e4af  .mobile-logs/m1-signed-local-read-20261128-232443-input-health-6A57RPq1TJVy44zoc2Zpxki9i4AHd5TzCnPCMer8kuBH.01000000.txt
+844260ff216f415abd22afbc5d418b2dee883d391ec5cb376884f5927aab65b0  .mobile-logs/g4-devicewallet-restart.txt

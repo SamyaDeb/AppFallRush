@@ -32,21 +32,28 @@ def git(*a):
     return subprocess.run(["git", *a], capture_output=True, text=True, check=True).stdout
 
 def strip(src):
-    """Drop the Android-guarded blocks (nesting-aware); a guarded block must not have an #else."""
-    keep, depth, skip_at = [], 0, None
+    """Drop the Android-guarded blocks (nesting-aware). A guarded block may have one #else: its branch is what WebGL
+    compiles, so it is kept (A11 G4: MenuScreen's M5 NRE fix). #elif in a guarded block is not allowed."""
+    keep, depth, skip_at, else_at = [], 0, None, None
     for ln in src.split("\n"):
         t = ln.strip()
         if t.startswith("#if"):
             depth += 1
-            if skip_at is None and t in GUARDS:
+            if skip_at is None and else_at is None and t in GUARDS:
                 skip_at = depth
                 continue
-        elif t.startswith("#else") or t.startswith("#elif"):
+        elif t.startswith("#elif"):
+            if skip_at == depth or else_at == depth:
+                raise SystemExit("guarded block with #elif: not allowed")
+        elif t.startswith("#else"):
             if skip_at == depth:
-                raise SystemExit("guarded block with #else/#elif: not allowed")
+                skip_at, else_at = None, depth
+                continue
+            if else_at == depth:
+                raise SystemExit("guarded block with a second #else")
         elif t.startswith("#endif"):
-            if skip_at == depth:
-                skip_at = None
+            if skip_at == depth or else_at == depth:
+                skip_at = else_at = None
                 depth -= 1
                 continue
             depth -= 1

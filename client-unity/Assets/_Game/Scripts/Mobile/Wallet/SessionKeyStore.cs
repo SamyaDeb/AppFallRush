@@ -24,7 +24,7 @@ namespace FallRush.Mobile.Wallet
     /// </summary>
     public static class SessionKeyStore
     {
-        public enum Role { Session, PendingSession, DevWallet }
+        public enum Role { Session, PendingSession, DevWallet, DeviceWallet }
 
         public enum State { Ok, Missing, Failed }
 
@@ -51,6 +51,7 @@ namespace FallRush.Mobile.Wallet
             Role.Session => "session.v2.bin",
             Role.PendingSession => "session.v2.pending.bin",
             Role.DevWallet => "devwallet.v2.bin",
+            Role.DeviceWallet => "devicewallet.v1.bin", // A11 G4: the player's device wallet (devnet test chips)
             _ => throw new ArgumentOutOfRangeException(nameof(r)),
         };
 
@@ -66,6 +67,7 @@ namespace FallRush.Mobile.Wallet
             Role.Session => "fallrush-arena/session/v2",
             Role.PendingSession => "fallrush-arena/session-pending/v2",
             Role.DevWallet => "fallrush-arena/devwallet/v2",
+            Role.DeviceWallet => "fallrush-arena/devicewallet/v1",
             _ => throw new ArgumentOutOfRangeException(nameof(r)),
         };
 

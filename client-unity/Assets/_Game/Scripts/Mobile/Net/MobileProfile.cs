@@ -24,10 +24,7 @@ namespace FallRush.Mobile.Net
         /// <summary>The chain config for this build and launch (the S1 replacement of ChainConfig.FromArgs).</summary>
         public static ChainConfig Build()
         {
-            var c = new ChainConfig { target = DefaultTarget() };
-            var t = MobileDebug.Value("-fallrushOnchain");
-            if (!string.IsNullOrEmpty(t))
-                c.target = t.Trim().ToLowerInvariant();
+            var c = new ChainConfig { target = PickTarget(DefaultTarget(), MobileDebug.Value("-fallrushOnchain"), MobileDebug.Value(PhoneTargetArg)) };
             c.bundleConfig = c.target == "emu" ? "emulator.json" : "local.json"; // unused on the phone (WebGL bundle only)
             c.url = c.target == "emu" ? "ws://127.0.0.1:8797/" : PinnedRelay(c.target) ?? "";
             if (int.TryParse(MobileDebug.Value("-fallrushOnchainLead"), out var l) && l >= 0 && l <= 8)
@@ -50,6 +47,22 @@ namespace FallRush.Mobile.Net
             }
 
             return c;
+        }
+
+        /// <summary>Development players only (MobileDebug): the phone's chain target WITHOUT <c>-fallrushOnchain</c>, which
+        /// also starts the shared auto-play session (OnChainSession). The local quick play needs it since a development
+        /// build ships the devnet config too (devnet is first in <see cref="Targets"/>; A11 G4: the lead13 arm went to
+        /// devnet without it).</summary>
+        public const string PhoneTargetArg = "-fallrushPhoneTarget";
+
+        /// <summary>Pure: <c>-fallrushOnchain</c> wins, then <see cref="PhoneTargetArg"/>, then the build's default.</summary>
+        public static string PickTarget(string defaultTarget, string onchainArg, string phoneTargetArg)
+        {
+            if (!string.IsNullOrWhiteSpace(onchainArg))
+                return onchainArg.Trim().ToLowerInvariant();
+            if (!string.IsNullOrWhiteSpace(phoneTargetArg))
+                return phoneTargetArg.Trim().ToLowerInvariant();
+            return defaultTarget;
         }
 
         /// <summary>The first target whose config this build ships (and may use); "local" in development players when

@@ -54,12 +54,19 @@ namespace FallRush.Mobile.Net
 
         private static readonly Regex Custom = new Regex(@"""Custom""\s*:\s*(\d+)|custom program error: 0x([0-9a-fA-F]+)|\b(6\d{3})\b");
 
+        public const string NoSolText = "Your device wallet has no devnet test SOL yet, and the relay could not add it. Try again later.";
+
+        private static readonly Regex NoSol = new Regex(@"insufficient (lamports|funds)|no record of a prior credit", RegexOptions.IgnoreCase);
+
         /// <summary>A relay / RPC error string → player text: the first program error code found, else a generic line
         /// (never the raw JSON).</summary>
         public static string Explain(string raw)
         {
             if (string.IsNullOrEmpty(raw))
                 return "Something went wrong talking to the arena.";
+            // A11 G4: a new device wallet with no devnet SOL yet (System: insufficient lamports / no prior credit)
+            if (NoSol.IsMatch(raw))
+                return NoSolText;
             var m = Custom.Match(raw);
             if (m.Success)
             {

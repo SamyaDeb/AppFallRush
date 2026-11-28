@@ -1,0 +1,74 @@
+# A11 N1 A/B on the EMULATOR (fra34, Android 14 arm64), local MagicBlock stack, Arena program built from arena 41fa6b1 (fall_rush.so e7b55c39…)
+# dev APK bfdaa4a262e57f9cd9fb9fcf8a708c8b05ee0243da172487ab0e61acb68ac9c6 built at 1ed8593 (clean) · keeper slice mode, staged human wait (HUMANS=1 WAIT_HUMANS_S=20)
+# validity rule: relay 'connected' AND 'joined', AND input-health lists a human seat
+# AUTO = ticks with no applied phone input (the program fills them: input-health 'missing'); late = the phone's droppedLate
+
+## device check (same APK)
+PASS boot (emulator)
+PASS classic CREATE / JOIN hidden (on-chain only)
+PASS hostile link 1 ignored
+PASS hostile link 2 ignored
+PASS hostile link 3 ignored
+PASS hostile link 4 ignored
+PASS hostile link 5 ignored
+PASS clean watch link routed
+PASS ARM64 parity 10/10 (emulator): [m0parity] PASS 10/10 files in full, 1971 ms
+# result: PASS · log /Users/samya/Downloads/fall-rush-arena-mobile/.mobile-logs/check-dev-20261128-215425.txt
+
+## arm lead13 (keeper LEAD=13, phone input fixes off) — VALID
+[mrelay] p1 connected
+[mrelay] p1 joined slot 2 match CdLZMrjD84aiuDb6yriSWr9pAp5JxgDcoBtt45rEv5rh (3 s)
+  humans 1/1 after 1 ms
+[mrelay] tick 12435 chain - ticks/s clients 1 pending 0 inputs [unique=3302 resent=4653 identicalResend=7350 ok=163 ahead=7791 behind=1 busy=12828] ok(start-tick) {"6":1,"7":1,"8":2,"9":6,"10":6,"11":16,"12":43,"13":58,"14":30} 6020(start-tick) {"14":36,"15":48,"16":62,"under":1,"over":7645}
+relay "input refused (254): input rate" lines (logged once per connection): 1
+input-health (chain truth):
+ticks 1..12435 (12435 complete)  input window 13  humans [2]
+slot 2 round 1: inputs applied  10.5%  missing 4029/4500  gaps>=8: 7 longest [75, 135, 3666]  hits 0
+slot 2 round 2: inputs applied   0.0%  missing 1749/1749  gaps>=8: 0 longest -  hits 0  (no inputs at all: out of the round / left)
+slot 2 round 3: inputs applied   0.0%  missing 1800/1800  gaps>=8: 0 longest -  hits 0  (no inputs at all: out of the round / left)
+slot 2 round 4: inputs applied   0.0%  missing 1914/1914  gaps>=8: 0 longest -  hits 0  (no inputs at all: out of the round / left)
+11-28 22:22:44.689  7892  7954 I Unity   : [onchain] phone input: window 13 (not read yet) status ok 163 late 0 window 15141 slot 0 status4 0 session 0 other 12828 · first-send rejects 7878 resend rejects 7263 resend cap drops 0 · clock refusals 0 resyncs 0 (relay-only refusals ignored 0) · tx dup-avoided 0 dup-expired 0 signed 28132 cross 537 · fixes off
+11-28 22:22:44.690  7892  7954 I Unity   : [onchain] inputs applied 100% last 10 s (0/24 missing; session 10%) lead T+5+1 window 13 rejected 15141 (ahead 10207 behind 4934) resent 9889 droppedLate 5252 resyncs 3593 filled 5329 upd/s 9.9
+11-28 22:32:39.155  7892  7954 I Unity   : [onchain] RESULT champion 6 order 6,3,4 own slot 2 arena 4numtxHxGvnp68SEBYfcyTeJ7a2w9S9dP4EfLNm7qw3z tick 12192
+keeper realTime ratio: "ratio":0.24550428788354492 (chain at ~0.25x real time on the shared Mac)
+note: the 87-byte ...00000000.world2.bin is an empty first record (input-health IndexError on it); the match is ...01000000
+
+## arm read (keeper LEAD=13, phone input fixes on: reads input_lead) — VALID
+(the phone's first relay connection closed during create_session; it reconnected as p2, which created the session and joined)
+[mrelay] p1 connected
+[mrelay] p1 closed
+[mrelay] p2 connected
+[mrelay] p2 lobbyJoined {"slot":6,"sig":"yqiN9ZiW8o92tkrw2KGJuKXekXGsriSmVCLRex97NFGDpvKXp58TPTrCDXu9ktLSeotJVPLEsSow7bp1BkHA5SB"}
+[mrelay] p2 closed
+  humans 1/1 after 3 ms
+[mrelay] tick 12995 chain - ticks/s clients 1 pending 0 inputs [unique=1612 resent=472 ok=1281 ahead=803] ok(start-tick) {"1":1,"2":3,"3":3,"4":13,"5":35,"6":26,"7":71,"8":66,"9":94,"10":160,"11":190,"12":177,"13":172,"14":270} 6020(start-tick) {"14":79,"15":350,"16":171,"over":203}
+input-health (chain truth):
+ticks 1..12995 (12995 complete)  input window 13  humans [6]
+slot 6 round 1: inputs applied  78.2%  missing 982/4500  gaps>=8: 26 longest [30, 32, 36]  hits 0
+slot 6 round 2: inputs applied   0.0%  missing 1723/1723  gaps>=8: 0 longest -  hits 0  (no inputs at all: out of the round / left)
+slot 6 round 3: inputs applied   0.0%  missing 1800/1800  gaps>=8: 0 longest -  hits 0  (no inputs at all: out of the round / left)
+slot 6 round 4: inputs applied   0.0%  missing 2499/2499  gaps>=8: 0 longest -  hits 0  (no inputs at all: out of the round / left)
+11-28 23:01:25.769  8974  9011 I Unity   : [onchain] phone input: window 13 (read from the arena) status ok 1281 late 0 window 803 slot 0 status4 0 session 0 other 1 · first-send rejects 490 resend rejects 313 resend cap drops 310 · clock refusals 480 resyncs 224 (relay-only refusals ignored 11) · tx dup-avoided 251 dup-expired 1 signed 2084 cross 603 · fixes on
+11-28 23:01:25.770  8974  9011 I Unity   : [onchain] inputs applied 100% last 10 s (0/41 missing; session 78%) lead T+5+2 window 13 rejected 803 (ahead 790 behind 13) resent 473 droppedLate 330 resyncs 683 filled 0 upd/s 10.0
+11-28 23:12:18.050  8974  9011 I Unity   : [onchain] RESULT champion 1 order 1,11,7 own slot 6 arena 4numtxHxGvnp68SEBYfcyTeJ7a2w9S9dP4EfLNm7qw3z tick 12751
+keeper realTime ratio: "ratio":0.2292431236766123
+the trailing 'syntax error' in the run's console came from editing local-arena.sh while it ran (after the results and the teardown); nothing after the results was skipped
+
+## summary (emulator, round 1 = the only round the phone's Rushling played; rounds 2-4: eliminated)
+| arm | applied (chain) | AUTO (missing ticks) | phone late (droppedLate) | window rejects (ahead/behind) | resent |
+|---|---|---|---|---|---|
+| asis (28 Nov, 20261128b) | 7.2 % | 4177/4499 | 4924 | 13963 (9450/4513) | 9039 |
+| lead13 | 10.5 % | 4029/4500 | 5252 | 15141 (10207/4934) | 9889 |
+| read | 78.2 % | 982/4500 | 330 | 803 (790/13) | 473 |
+Pass bar (>= 95 % over >= 3 RUSH rounds, rejects < 2 %, resends ~0) NOT met on the emulator; chain at 0.23-0.25x real time on the shared Mac
+
+sha256 of the cited logs:
+8868f1e05383147fa7b9a0de1d62dc2bc0c33d0c67765b7754b73c09360004cb  .mobile-logs/m1-signed-local-lead13-20261128-220425-relay.log
+32666ea87d48c00f48520f0574b3b719b26537cf0d54e09f6b27cc524d76c9a7  .mobile-logs/m1-signed-local-lead13-20261128-220425-phone.log
+db8599b779b7ebf186752a1f4e931a55ca3b7b76847826d5bd6d98a7a821f80c  .mobile-logs/m1-signed-local-lead13-20261128-220425-keeper.log
+203e5f2e3b46434d0de11a2595a58c415ad58cbc0cc8e600bcfae54c00c1a3c5  .mobile-logs/m1-signed-local-lead13-20261128-220425-input-health-6A57RPq1TJVy44zoc2Zpxki9i4AHd5TzCnPCMer8kuBH.01000000.txt
+ede6e1ffb7bb25b3512ee5bd716036e75f3cd99fa0ff7708b7a3c60673e7279b  .mobile-logs/m1-signed-local-read-20261128-224021-relay.log
+e1c02f801401fc81d59c9158fcd09fdc48c2bb6bd059abe7bb853c52b96126d8  .mobile-logs/m1-signed-local-read-20261128-224021-phone.log
+9dcf33c0283874a9620c8d03f67e9e5b743a8e2505e2a03b21c186a0d10a12af  .mobile-logs/m1-signed-local-read-20261128-224021-keeper.log
+16920771285707f28970eeaa823f188d3bfb2aac76fd17f036954577a9dfd9e3  .mobile-logs/m1-signed-local-read-20261128-224021-input-health-6A57RPq1TJVy44zoc2Zpxki9i4AHd5TzCnPCMer8kuBH.01000000.txt
+05224e347d853948a14de2510a1394c138339c29e3f8d184a41ec960efde709d  .mobile-logs/check-dev-20261128-215425.txt

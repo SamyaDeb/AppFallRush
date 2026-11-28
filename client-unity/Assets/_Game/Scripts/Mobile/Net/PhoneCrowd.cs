@@ -35,7 +35,9 @@ namespace FallRush.Mobile.Net
 
         public static async Task<(PhoneCrowd crowd, string error)> Open()
         {
-            var target = MobileProfile.DefaultTarget();
+            // the same target as the match session (MobileProfile.Build: dev launch args, then the build default); A11 G4:
+            // DefaultTarget() alone sent a local crowd test to devnet once the dev build shipped the devnet config too
+            var target = MobileProfile.Build().target;
             var text = MobileChainConfig.Load(target, out var err);
             if (text == null)
                 return (null, err ?? "no chain config in this build");
@@ -55,21 +57,11 @@ namespace FallRush.Mobile.Net
             c._session = SessionKeyStore.LoadOrCreate(SessionKeyStore.Role.Session);
             if (c._session == null)
                 return (null, SessionKeyStore.LastError);
-            if (target == "local" && MobileDebug.IsDevelopment)
-            {
-                var dev = SessionKeyStore.LoadOrCreate(SessionKeyStore.Role.DevWallet);
-                if (dev == null)
-                    return (null, SessionKeyStore.LastError);
-                c._wallet = new DevWalletSigner(dev);
-            }
-            else
-            {
-                var mwa = new MwaWalletSigner();
-                var e = await mwa.Connect();
-                if (e != null)
-                    return (null, "wallet: " + e);
-                c._wallet = mwa;
-            }
+            // A11 G4: the device wallet unless a wallet app is linked (the dev wallet on the local stack)
+            var (w, we) = await PhoneWallet.Open(target);
+            if (w == null)
+                return (null, we);
+            c._wallet = w;
 
             c.Tx.SetKeys(c._wallet.PublicKey, c._session);
             return (c, null);

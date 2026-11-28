@@ -117,7 +117,7 @@ namespace FallRush.Client
             else
                 _wallet.text = DevMenu.Enabled ? WalletBridge.ProviderLabel ?? string.Empty : string.Empty;
 #if UNITY_ANDROID
-            _wallet.text = DevMenu.Enabled ? "Wallet: your wallet app (Mobile Wallet Adapter), asked at an on-chain join." : string.Empty; // A11
+            _wallet.text = DevMenu.Enabled ? "Wallet: a device wallet made on this phone (devnet test chips); a wallet app is optional." : string.Empty; // A11 G4
 #endif
         }
 

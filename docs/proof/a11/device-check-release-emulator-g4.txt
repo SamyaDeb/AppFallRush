@@ -1,0 +1,21 @@
+# A11 device check: release on emulator (sdk_gphone64_arm64, Android 14)
+# apk FallRushArena-release.apk sha256 11695d79ac9a25b8852adbed0575f322649d7f5822325dd65238c98259a8dfe1 · repo 72132bd (built clean; "+dirty" = ProjectSettings AndroidKeystoreName written by the editor after the build, reverted)
+PASS boot (emulator)
+PASS classic CREATE / JOIN hidden (on-chain only)
+PASS hostile link 1 ignored
+PASS hostile link 2 ignored
+PASS hostile link 3 ignored
+PASS hostile link 4 ignored
+PASS hostile link 5 ignored
+PASS clean watch link routed
+PASS release ignores '-m0parity'
+PASS release ignores '-m0wallet'
+PASS release ignores '-m5notify'
+PASS release ignores '-fallrushQuickPlay'
+PASS release ignores '-fallrushArenaWatch'
+PASS release ignores '-fallrushCrowdTest'
+PASS release ignores '-fallrushRelayKeys -fallrushOnchain local'
+PASS release ignores '-fallrushOnchainUrl ws://203.0.113.9:8788/'
+PASS release APK not debuggable
+PASS allowBackup off
+# result: PASS · log /Users/samya/Downloads/fall-rush-arena-mobile/.mobile-logs/check-release-20261129-000525.txt

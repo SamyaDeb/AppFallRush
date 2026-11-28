@@ -170,31 +170,16 @@ namespace FallRush.Mobile.Net
                 return;
             }
 
-            if (_cfg.target == "local" && MobileDebug.IsDevelopment)
+            // MD-04 / A11 G4: the device wallet (made on the phone at first launch) unless the player linked a wallet
+            // app (MWA); the dev wallet on the local stack in development builds (PhoneWallet.Pick)
+            var (w, we) = await PhoneWallet.Open(_cfg.target);
+            if (w == null)
             {
-                // MD-04: the local stack's dev wallet (development builds only; a release build uses MWA)
-                var dev = SessionKeyStore.LoadOrCreate(SessionKeyStore.Role.DevWallet);
-                if (dev == null)
-                {
-                    Error = SessionKeyStore.LastError;
-                    return;
-                }
-
-                _wallet = new DevWalletSigner(dev);
-            }
-            else
-            {
-                var mwa = new MwaWalletSigner();
-                var e = await mwa.Connect();
-                if (e != null)
-                {
-                    Error = "wallet: " + e;
-                    return;
-                }
-
-                _wallet = mwa;
+                Error = we;
+                return;
             }
 
+            _wallet = w;
             _phone.SetKeys(_wallet.PublicKey, _session);
             await PromotePendingIfLanded(); // S3: a rotation from an earlier run whose token did land
             Debug.Log($"[mobile-tx] wallet {_wallet.Name} {Short(_wallet.PublicKey)} session {Short(_session.PublicKey)}");

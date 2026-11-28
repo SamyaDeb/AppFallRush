@@ -119,6 +119,7 @@ namespace FallRush.Tests.Mobile
             // FIN-03 fallback (judge wording): no settled Duel is claimed anywhere the player reads
             Assert.AreEqual("Practice Duel: ghost replay, no settlement", DuelScreen.PracticeLabel);
             StringAssert.Contains("no settlement", DuelScreen.ShareText("c58a9011b3d87228e06b5ad7fe14950f"));
+            StringAssert.StartsWith("Beat my ghost — a replay of a recorded run", DuelScreen.ShareText("c58a9011b3d87228e06b5ad7fe14950f"));
             StringAssert.StartsWith(DuelScreen.PracticeLabel, DuelScreen.Open("00000000000000000000000000000000"));
         }
     }

@@ -42,7 +42,7 @@ import { loadBundle, viewToWorldAcc, accFrame, confirmFrame, DEFAULT_BUNDLE, OP 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, '../..');
 const require = createRequire(join(ROOT, 'packages/chain/package.json'));
-const { Connection, PublicKey } = require('@solana/web3.js');
+const { Connection, PublicKey, Keypair, SystemProgram, Transaction } = require('@solana/web3.js');
 const P2 = await import(join(ROOT, 'packages/chain/src/p2.ts'));
 const S = await import(join(ROOT, 'packages/chain/src/session.ts'));
 
@@ -63,6 +63,42 @@ export const GATED_WHY = 'This arena is running an AI-agent match. You can watch
 const COMPUTE_BUDGET = 'ComputeBudget111111111111111111111111111111';
 const MAP_NAMES = ['Lobby', 'Sandbox', 'BlockPartyDash', 'GooTower', 'StarScramble', 'CrumbleShelf'];
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * A11 G4: the devnet gas tank. A phone's device wallet (made on the phone, no wallet app) starts with 0 SOL, and
+ * create_session_v2 needs the wallet to pay the session token's rent and the session key's top-up. With
+ * --fund-from <payer.json> the relay sends a small, capped amount to a wallet below `below` lamports before it asks
+ * for the create_session. Off by default. The payer is the operator's devnet key, not a player key (the relay still
+ * holds no player key, MD-04). Caps: once per wallet, `perIp` wallets per IP per `windowMs`, `budget` lamports in all
+ * per relay process. Devnet SOL only: the config guard already refuses the live program.
+ */
+export function makeGasTank({ lamports = 5_000_000, below = 4_000_000, budget = 250_000_000, perIp = 3, windowMs = 86_400_000, now = Date.now, send }) {
+  let spent = 0;
+  const funded = new Set(), byIp = new Map();
+  const recent = (ip) => (byIp.get(ip) ?? []).filter((t) => now() - t < windowMs);
+  const decide = (wallet, ip, balance) => {
+    if (!(balance >= 0)) return { fund: false, why: 'balance unknown' };
+    if (balance >= below) return { fund: false, why: 'has SOL' };
+    if (funded.has(wallet)) return { fund: false, why: 'already funded once' };
+    if (recent(ip).length >= perIp) return { fund: false, why: 'too many new wallets from this network today' };
+    const amount = lamports - balance;
+    if (spent + amount > budget) return { fund: false, why: 'the relay\'s devnet gas budget is used up' };
+    return { fund: true, lamports: amount };
+  };
+  return {
+    decide,
+    async maybeFund(wallet, ip, balance) {
+      const d = decide(wallet, ip, balance);
+      if (!d.fund) return d;
+      funded.add(wallet); byIp.set(ip, [...recent(ip), now()]); spent += d.lamports;
+      try { return { ...d, sig: await send(wallet, d.lamports) }; } catch (e) {
+        funded.delete(wallet); const l = recent(ip); l.pop(); byIp.set(ip, l); spent -= d.lamports;
+        return { fund: false, why: 'send failed: ' + String(e?.message ?? e).slice(0, 120) };
+      }
+    },
+    status: () => ({ spent, budget, wallets: funded.size }),
+  };
+}
 
 export const DEFAULT_LIMITS = {
   maxConns: 200, maxConnsPerIp: 4, helloTimeoutMs: 10000, maxTextBytes: 4096, maxBinaryBytes: 1300,
@@ -380,7 +416,7 @@ class Refuse extends Error { constructor(code, why) { super(why); this.code = co
 /** er / base: injectable Connection-like objects (getLatestBlockhash, getAccountInfo, getSignatureStatuses,
  *  sendRawTransaction, getBalance, requestAirdrop); default: web3.js Connections from cfg.rollup. `now` (ms) is used
  *  for session-token validity only. */
-export async function startMobileRelay({ cfg, chain, er = null, base = null, port = 8788, host = '127.0.0.1', log = console.log, airdropLocal = false, limits = {}, trustProxy = false, now = Date.now }) {
+export async function startMobileRelay({ cfg, chain, er = null, base = null, port = 8788, host = '127.0.0.1', log = console.log, airdropLocal = false, gas = null, limits = {}, trustProxy = false, now = Date.now }) {
   const r = cfg.rollup, c = r.p2;
   const L = { ...DEFAULT_LIMITS, ...(cfg.relayLimits ?? {}), ...limits };
   er ??= new Connection(r.erHttp, { commitment: r.commitment ?? 'processed', wsEndpoint: r.erWs ?? undefined });
@@ -512,6 +548,14 @@ export async function startMobileRelay({ cfg, chain, er = null, base = null, por
       await withPermit(k, async () => {
         const bal = await base.getBalance(wallet).catch(() => 0);
         if (bal < 5e7) { const s = await base.requestAirdrop(wallet, 2e9); await confirm(base, s, 30000); ev(k, 'airdrop', { lamports: 2e9 }); }
+      });
+    }
+    if (gas) {
+      await withPermit(k, async () => {
+        const bal = await base.getBalance(wallet).catch(() => -1);
+        const g = await gas.maybeFund(k.wallet, k.ip, bal);
+        if (g.sig) { await confirm(base, g.sig, 30000); ev(k, 'gas', { lamports: g.lamports }); }
+        else if (g.why !== 'has SOL') ev(k, 'gas', { skipped: g.why });
       });
     }
     const landed = async (state, sig) => {
@@ -800,7 +844,7 @@ export async function startMobileRelay({ cfg, chain, er = null, base = null, por
   let ids = 0;
   // /status: counters only (no keys, no IPs)
   const statusJson = () => ({
-    v: WIRE_VERSION, clients: conns.size, pending: pending.size, joinsActive, worldDropped, erBh: !!erBh, keys: 'none (MD-04: the phone signs)',
+    v: WIRE_VERSION, clients: conns.size, pending: pending.size, joinsActive, worldDropped, erBh: !!erBh, keys: 'none (MD-04: the phone signs)', gas: gas ? gas.status() : null,
     inputs: statsView(G),
     conns: [...conns].map((k) => ({ id: k.id, hello: k.hello, joined: k.joined, spectator: k.spectator, slot: k.slot ?? null, pending: k.pending, worldDropped: k.worldDropped ?? 0, inputs: statsView(k.stats) })),
   });
@@ -887,13 +931,28 @@ async function main() {
   const a = process.argv.slice(2);
   const opt = (f, d) => { const i = a.indexOf(f); return i >= 0 ? a[i + 1] : d; };
   const cfgPath = opt('--config');
-  if (!cfgPath) { console.error('relay.mjs --config <json> [--port 8788] [--host 127.0.0.1] [--airdrop-local] [--trust-proxy] [--max-conns N] [--max-conns-per-ip N]'); process.exit(2); }
+  if (!cfgPath) { console.error('relay.mjs --config <json> [--port 8788] [--host 127.0.0.1] [--airdrop-local | --fund-from <payer.json> [--fund-lamports N] [--fund-budget-sol S]] [--trust-proxy] [--max-conns N] [--max-conns-per-ip N]'); process.exit(2); }
   const raw = readFileSync(cfgPath, 'utf8');
   const why = refuseConfig(raw);
   if (why) { console.error(`[mrelay] refused: ${why}`); process.exit(3); }
   const cfg = JSON.parse(raw);
   const airdropLocal = a.includes('--airdrop-local');
   if (airdropLocal && !/^http:\/\/(localhost|127\.0\.0\.1)/.test(cfg.rollup.baseHttp)) { console.error('[mrelay] --airdrop-local needs a local base RPC'); process.exit(2); }
+  let gas = null;
+  if (opt('--fund-from')) {
+    if (airdropLocal) { console.error('[mrelay] --fund-from and --airdrop-local are exclusive'); process.exit(2); }
+    const payer = Keypair.fromSecretKey(Uint8Array.from(JSON.parse(readFileSync(opt('--fund-from'), 'utf8')))); // never logged
+    const baseConn = new Connection(cfg.rollup.baseHttp, { commitment: 'confirmed' });
+    const lamports = Number(opt("--fund-lamports", 6_000_000));
+    const budget = Math.round(Number(opt('--fund-budget-sol', 0.25)) * 1e9);
+    if (!(lamports > 0 && lamports <= 20_000_000) || !(budget > 0)) { console.error('[mrelay] --fund-lamports must be 1..20000000, --fund-budget-sol > 0'); process.exit(2); }
+    gas = makeGasTank({ lamports, below: Math.floor(lamports * 0.8), budget, send: async (to, n) => {
+      const tx = new Transaction().add(SystemProgram.transfer({ fromPubkey: payer.publicKey, toPubkey: new PublicKey(to), lamports: n }));
+      tx.feePayer = payer.publicKey; tx.recentBlockhash = (await baseConn.getLatestBlockhash('confirmed')).blockhash; tx.sign(payer);
+      return baseConn.sendRawTransaction(tx.serialize());
+    } });
+    console.log(`[mrelay] gas tank on: ${lamports} lamports per new wallet below ${Math.floor(lamports * 0.8)}, budget ${budget} lamports, payer ${payer.publicKey.toBase58()}`);
+  }
   const limits = {};
   if (opt('--max-conns')) limits.maxConns = Number(opt('--max-conns'));
   if (opt('--max-conns-per-ip')) limits.maxConnsPerIp = Number(opt('--max-conns-per-ip'));
@@ -903,7 +962,7 @@ async function main() {
   const chain = loadBundle(opt('--bundle', DEFAULT_BUNDLE));
   const init = JSON.parse(await chain.init(JSON.stringify(cfg)));
   if (!init.ok) { console.error(`[mrelay] bundle init failed: ${init.error}`); process.exit(1); }
-  const relay = await startMobileRelay({ cfg, chain, port: Number(opt('--port', 8788)), host: opt('--host', '127.0.0.1'), airdropLocal, limits, trustProxy: a.includes('--trust-proxy') });
+  const relay = await startMobileRelay({ cfg, chain, port: Number(opt('--port', 8788)), host: opt('--host', '127.0.0.1'), airdropLocal, gas, limits, trustProxy: a.includes('--trust-proxy') });
   console.log(`[mrelay] ${cfg.name}: listening ws://${opt('--host', '127.0.0.1')}:${relay.port}/ (wire v${WIRE_VERSION}, no player keys; program ${cfg.addresses.program})`);
   const stop = () => { relay.close(); chain.stop(); process.exit(0); };
   process.on('SIGINT', stop);

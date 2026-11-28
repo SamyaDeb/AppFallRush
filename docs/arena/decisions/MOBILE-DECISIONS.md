@@ -434,3 +434,29 @@ The red team's other findings are fixed as well:
 - Measured by `scripts/m5-android-size.sh`: Low and Medium release APKs built on one commit
   (`docs/proof/a11/apk-size.txt`).
 - ASTC and symbols: no change. Symbols are not in the APK; texture formats are left as is.
+
+### MD-24: device wallet by default; wallet apps optional; the relay's devnet gas tank pays the first session (A11 G4)
+- **Why:** on Akash's phone the app said it had no wallet. The play path always opened Mobile Wallet Adapter, so a
+  player without Phantom / Solflare could not play.
+- **Decision:**
+  - At first launch the phone makes an Ed25519 **device wallet**. It is stored like the session key (AES-GCM, wrapped by
+    the Android Keystore, AAD `fallrush-arena/devicewallet/v1`, never logged, backups off) and never leaves the phone.
+  - It is the authority and fee payer of the Quick Match session. MWA is used only after the player taps "use a wallet
+    app instead", which links one. Unlinking or signing out goes back to the device wallet.
+  - The pick lives in one place, `PhoneWallet.Pick` (tested); the transport, the bet sheet and sign out all call it.
+  - Copy: "Device wallet (devnet test chips)". It is not a custody product and holds no real money.
+- **SOL:** a new device wallet has 0 SOL, and create_session_v2 needs about 0.004 SOL (token rent + the 0.002 top-up).
+  `relay.mjs --fund-from <payer.json>` (off by default) sends up to 0.006 SOL to a wallet below 0.0048 SOL before it
+  asks for the session:
+  - at most once per wallet;
+  - at most 3 new wallets per IP per day;
+  - at most 0.25 SOL per relay process (`--fund-budget-sol`).
+  There are no airdrops on devnet.
+- **Red team's best objection:** the relay now holds a key, and a script can make wallets to drain the payer.
+  **Answer:**
+  - It is the operator's devnet payer, not a player key. MD-04 still holds: the relay holds no player key and signs
+    nothing a player would sign.
+  - The drain is bounded by the caps above and the per-process budget. Devnet SOL has no value.
+  - Without `--fund-from` the phone's session fails with "insufficient funds" (plain words), never silently.
+- **Needs the lead / Akash:** run the VPS relay with `--fund-from` (a public deploy, and a devnet payer with budget).
+  Until then a device wallet can't open a devnet session on app.fallrush.fun.

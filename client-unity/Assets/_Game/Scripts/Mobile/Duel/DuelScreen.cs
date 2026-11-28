@@ -23,7 +23,9 @@ namespace FallRush.Mobile.Duel
 
         public static string Link(string id) => GhostTrack.IsId(id) ? "fallrusharena://duel/" + id : null;
 
-        public static string ShareText(string id) => $"Beat my ghost in Fall Rush Arena ({PracticeLabel.ToLowerInvariant()}): {Link(id)}";
+        public const string ShareLead = "Beat my ghost — a replay of a recorded run";
+
+        public static string ShareText(string id) => $"{ShareLead} in Fall Rush Arena ({PracticeLabel.ToLowerInvariant()}): {Link(id)}";
 
         public static void Portrait()
         {

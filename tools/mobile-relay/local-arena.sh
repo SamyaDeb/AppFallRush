@@ -14,6 +14,7 @@
 #      default window 8, the "as is" arm of the N1 A/B) · PARTS (default 3) · INTERVAL_MS (default 50)
 #      ARM (Step 2 A/B, MD-19; sets LEAD unless given): asis = LEAD unset + the phone's input fixes off (-fallrushInputAsIs) ·
 #      lead13 = LEAD=13 + fixes off · read = LEAD=13 + fixes on (the phone reads input_lead) · read8 = LEAD unset + fixes on.
+#      DEVICE_WALLET=1 (A11 G4): the phone's device wallet + the relay gas tank (--fund-from), no dev wallet, no airdrop to the phone.
 #      Every match records chain truth (tools/mobile-relay/world2-recorder.mjs) and runs tools/fullchain/input-health.py on it.
 set -uo pipefail
 ROOT="${MOBILE_ROOT:-$(cd "$(dirname "$0")/../.." && pwd)}"
@@ -69,7 +70,8 @@ open(p, "w").write(s.replace(anchor, ins))
 PY
 }
 
-QUICKPLAY_ARGS="-fallrushQuickPlay -fallrushHud -fallrushName A11"
+# -fallrushPhoneTarget local: a development build ships the devnet config too and devnet is its default (A11 G4)
+QUICKPLAY_ARGS="-fallrushQuickPlay -fallrushPhoneTarget local -fallrushHud -fallrushName A11"
 
 # selftest: the patch applied to a pristine copy of $REF's run.ts (no stack, no device)
 selftest() {
@@ -83,6 +85,8 @@ selftest() {
   rm -rf "$t"; echo "[local-arena] selftest PASS: start_sim waits for HUMANS (<= WAIT_HUMANS_S) in slice mode"
   case " $QUICKPLAY_ARGS " in *" -fallrushOnchain "*) die "selftest: quick play also starts the shared auto-play session";; esac
   echo "[local-arena] selftest PASS: quick play starts one session (MobilePlay), not the shared -fallrushOnchain one too"
+  case " $QUICKPLAY_ARGS " in *" -fallrushPhoneTarget local "*) ;; *) die "selftest: quick play does not pin the phone to the local stack";; esac
+  echo "[local-arena] selftest PASS: quick play pins the phone to the local stack (-fallrushPhoneTarget local)"
 }
 
 stage() {
@@ -168,8 +172,9 @@ match() {
   local try_
   for try_ in 1 2 3; do
     ECON=$ECONV ARENA=0 PARTS=${PARTS:-3} node_modules/.bin/tsx tools/keeper/setup.ts > "$LOGS/setup.log" 2>&1 && break
-    # 3012 (config) and 6021 BadMap at seal_map (the last chunk not yet visible): the same race; the upload resumes
-    grep -qE "AccountNotInitialized|BadMap" "$LOGS/setup.log" && [ "$try_" -lt 3 ] || { tail -20 "$LOGS/setup.log"; die "setup failed"; }
+    # 3012 (config), 3007 (init_input before the new arena account is visible: still System-owned) and 6021 BadMap at
+    # seal_map (the last chunk not yet visible): the same race; the upload resumes
+    grep -qE "AccountNotInitialized|AccountOwnedByWrongProgram|BadMap" "$LOGS/setup.log" && [ "$try_" -lt 3 ] || { tail -20 "$LOGS/setup.log"; die "setup failed"; }
     echo "[local-arena] setup: a fresh write not yet visible at confirmed (try $try_), retrying"; sleep 3
   done
   echo "[local-arena] setup ok: $(tail -1 "$LOGS/setup.log" | cut -c1-200)"
@@ -181,10 +186,14 @@ match() {
   ( cd "$ROOT" && exec node tools/mobile-relay/world2-recorder.mjs --ws ws://localhost:7800 --program "$ARENA_ID" \
       --http http://localhost:7799 --out "$LOGS/$RUN-world2" ) > "$LOGS/$RUN-world2.log" 2>&1 &
   PIDS="$PIDS $!"
+  # A11 G4 (DEVICE_WALLET=1): the phone plays with its device wallet (-fallrushDeviceWallet) and the relay's gas tank
+  # funds it from the local stack's payer (--fund-from, the release path), instead of the dev wallet + --airdrop-local
+  local GAS_ARGS="--airdrop-local"
+  [ "${DEVICE_WALLET:-0}" = 1 ] && GAS_ARGS="--fund-from $HOME/.config/solana/id.json"
   if [ "${SIGNED:-0}" = 1 ]; then
     # M1 (MD-04): the key-less relay; the phone signs everything (its dev wallet is airdropped on the local stack)
     ( cd "$ROOT" && exec node --experimental-strip-types --no-warnings tools/mobile-relay/relay.mjs \
-        --config "$STAGE/relay-local-arena.json" --airdrop-local ) > "$LOGS/$RUN-relay.log" 2>&1 &
+        --config "$STAGE/relay-local-arena.json" $GAS_ARGS ) > "$LOGS/$RUN-relay.log" 2>&1 &
   else
     # M0: the P3 relay holds dev keys on the local stack
     ( cd "$ROOT" && exec node tools/p3/chain-relay.mjs --net local --config "$STAGE/relay-local-arena.json" \
@@ -208,7 +217,8 @@ match() {
   # phone's own default target in a development build is local, pinned by its shipped config
   [ "${QUICKPLAY:-0}" = 1 ] && UARGS="$QUICKPLAY_ARGS"
   UARGS="$UARGS $ASIS_ARG"
-  [ "${CROWD:-0}" = 1 ] && UARGS="$UARGS -fallrushCrowdTest" # M3: the phone bets and buys a drop (MobileCrowdTest)
+  [ "${CROWD:-0}" = 1 ] && UARGS="$UARGS -fallrushCrowdTest"
+  [ "${DEVICE_WALLET:-0}" = 1 ] && UARGS="$UARGS -fallrushDeviceWallet" # M3: the phone bets and buys a drop (MobileCrowdTest)
   echo "[local-arena] arm ${ARM:-none}: keeper LEAD=${LEAD:-unset} phone ${ASIS_ARG:-input fixes on}"
   "${A[@]}" get-serialno | grep -q '^emulator-' && UARGS="-force-gles $UARGS"   # MD-11
   "${A[@]}" shell "am start -n com.fallrusharena.app/com.fallrusharena.mobile.FallRushActivity -e unity '$UARGS'" >/dev/null

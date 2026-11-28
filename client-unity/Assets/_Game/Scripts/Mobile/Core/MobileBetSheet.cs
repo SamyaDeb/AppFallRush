@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.Threading.Tasks;
 using FallRush.Mobile.Chain;
 using FallRush.Mobile.Net;
@@ -71,6 +72,68 @@ namespace FallRush.Mobile
                 _sheet.gameObject.SetActive(false);
             if (_armed >= 0 && Time.unscaledTime - _armedAt > 4f)
                 _armed = -1;
+            if (_pill.activeSelf && Time.unscaledTime >= _avoidAt)
+            {
+                _avoidAt = Time.unscaledTime + .5f;
+                AvoidHubBar();
+            }
+        }
+
+        // ------------------------------------------------------------------ pill placement (A11 G4: the BET pill sat over the hub's Watch button while PLAY waited for a lobby)
+
+        public const float PillX = -250f, PillTop = -28f, PillW = 150f, PillH = 72f, PillGap = 12f;
+        private static readonly HashSet<string> HubBarLabels = new HashSet<string> { "Profile", "Season", "Watch", "Settings", "SIGN OUT" };
+        private float _avoidAt;
+        private readonly List<Rect> _avoid = new List<Rect>();
+
+        /// <summary>Screen-pixel rect of the pill (anchor + pivot top-right of a full-screen overlay canvas) with its top at
+        /// <paramref name="top"/> canvas units; <paramref name="scale"/> = the canvas scale factor.</summary>
+        public static Rect PillRect(float screenW, float screenH, float scale, float top) =>
+            new Rect(screenW + (PillX - PillW) * scale, screenH + (top - PillH) * scale, PillW * scale, PillH * scale);
+
+        /// <summary>The pill's top (canvas units): its usual spot, moved down below every visible button it would cover.</summary>
+        public static float PillTopAvoiding(float screenW, float screenH, float scale, IReadOnlyList<Rect> avoid)
+        {
+            var top = PillTop;
+            for (var pass = 0; pass < 8; pass++)
+            {
+                var r = PillRect(screenW, screenH, scale, top);
+                var moved = false;
+                foreach (var a in avoid)
+                {
+                    if (!r.Overlaps(a))
+                        continue;
+                    var below = (a.yMin - screenH) / scale - PillGap;
+                    if (below < top)
+                    {
+                        top = below;
+                        moved = true;
+                    }
+                }
+                if (!moved)
+                    break;
+            }
+            return top;
+        }
+
+        private void AvoidHubBar()
+        {
+            _avoid.Clear();
+            foreach (var t in FindObjectsByType<TMP_Text>(FindObjectsSortMode.None))
+            {
+                if (!t.isActiveAndEnabled || !HubBarLabels.Contains(t.text) || t.transform.IsChildOf(transform))
+                    continue;
+                var b = t.GetComponentInParent<Button>();
+                if (b == null || !b.isActiveAndEnabled)
+                    continue;
+                var c = new Vector3[4];
+                ((RectTransform)b.transform).GetWorldCorners(c); // overlay canvases: world = screen pixels
+                _avoid.Add(Rect.MinMaxRect(c[0].x, c[0].y, c[2].x, c[2].y));
+            }
+            var rt = (RectTransform)_pill.transform;
+            var top = PillTopAvoiding(Screen.width, Screen.height, transform.lossyScale.x, _avoid);
+            if (!Mathf.Approximately(rt.anchoredPosition.y, top))
+                rt.anchoredPosition = new Vector2(PillX, top);
         }
 
         private void Open()
@@ -303,7 +366,7 @@ namespace FallRush.Mobile
         private void Build(RectTransform root)
         {
             _pill = Btn(root, "BET", new Color(1f, .8f, .2f), Open).gameObject;
-            Place((RectTransform)_pill.transform, new Vector2(1, 1), new Vector2(-250, -28), new Vector2(150, 72));
+            Place((RectTransform)_pill.transform, new Vector2(1, 1), new Vector2(PillX, PillTop), new Vector2(PillW, PillH));
             _pill.SetActive(false);
 
             _sheet = Panel(root, new Color(.07f, .08f, .13f, .97f));
