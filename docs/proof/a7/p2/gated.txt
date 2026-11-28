@@ -1,0 +1,54 @@
+# gated suite (arena build) 2026-11-28T00:29:23Z @ d02e9df (clean)
+test a_gated_tick_beyond_the_gate_is_a_no_op_and_beats_end_by_the_program ... ok
+test aborted_gated_match_never_ticks ... ok
+test account_sizes_and_core_version ... ok
+test batched_commit_reveal_advance ... ok
+test commit_reveal_advance_rules ... ok
+test cp07_champion_locked_while_reveals_or_rush ... ok
+test cp07_drop_refused_when_it_cannot_land ... ok
+test cp07_gates_after_the_last_rush_beat ... ok
+test cp07_lock_does_not_close_the_sealed_escrow ... ok
+test gate_final_only_with_chaos_drop ... ok
+test gate_mixed_6_agents_6_bots ... ok
+test gate_random_12_agent_league ... ok
+test gated_start_pauses_the_world_at_beat_0 ... ok
+test heavy_slice_scan ... ignored, diagnostic, not a pass: needs W3_SCAN=<seeds> (run with --ignored)
+test invalid_intent_auto_and_human_slot ... ok
+test realtime_mode_in_the_arena_build_still_ticks ... ok
+test reveal_without_commit ... ok
+test rosters_twelve_mixed_and_four ... ok
+test seat_rules ... ok
+test session_seat_revoked_plays_auto ... ok
+test stall_replay ... ignored, diagnostic, not a pass: needs W3_STALL=<file> (run with --ignored)
+test v12_abort_in_one_transaction ... ok
+test v12_crank_needs_the_arenas_own_event_log ... ok
+test v12_crank_refuses_a_wrong_drop_queue ... ok
+test v12_deadline_runs_from_the_gate ... ok
+test v12_drops_need_the_drop_queue_and_a_writable_match ... ok
+test v12_gate_world_independent_of_crank_budgets ... ok
+test v12_humans_never_in_a_gated_match ... ok
+test v12_no_old_intent_record_in_a_new_match ... ok
+test v12_no_realtime_switch_with_agents_seated ... ok
+test v12_nothing_after_abort_match ... ok
+test v12_stale_ring_on_a_seat_that_never_joined ... ok
+test w3c_aborted_gated_match_refunds ... ok
+test w3c_agent_crown_to_the_vault_and_claim ... ok
+test w3c_claim_introspection_rules ... ok
+test w3c_gated_finalize_needs_the_receipt ... ok
+test w3c_gated_start_needs_the_econ_accounts ... ok
+test w3c_magic_action_item_13 ... ok
+test w3c_no_stranded_crown ... ok
+test w3c_prefunded_crown_pda_does_not_block ... ok
+test result: ok. 38 passed; 0 failed; 2 ignored; 0 measured; 1 filtered out; finished in 424.93s
+=== w2_pins_all_agent_league W3_PIN=1
+test w2_pins_all_agent_league ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 40 filtered out; finished in 25.12s
+=== w2_pins_all_agent_league W3_PIN=2
+test w2_pins_all_agent_league ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 40 filtered out; finished in 17.25s
+=== w2_pins_all_agent_league W3_PIN=3
+test w2_pins_all_agent_league ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 40 filtered out; finished in 27.41s
+=== w2_pins_all_agent_league W3_PIN=4
+test w2_pins_all_agent_league ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 40 filtered out; finished in 24.61s

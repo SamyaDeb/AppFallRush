@@ -1,0 +1,11 @@
+# light suites @ e64f025 2026-11-28T01:23:30Z
+core     ok    94 passed, 0 failed, 2 ignored; vectors 10/10 OK
+gateway  ok    73 passed, 0 failed, 0 ignored
+bridge   ok    72 tests, 72 pass, 0 fail, 0 skipped + typecheck
+house    ok    Tests  54 passed (54) + typecheck
+web      ok    22 tests, 22 pass, 0 fail, 0 skipped
+frames   ok    9 tests, 9 pass, 0 fail, 0 skipped
+cs       ok    Arena core tests: 73 passed, 0 failed, 0 skipped
+skill    ok    33 tests, 33 pass, 0 fail, 0 skipped
+relay    ok    23 tests, 23 pass, 0 fail, 0 skipped
+light-suites: OK @ e64f025
