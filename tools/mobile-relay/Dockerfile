@@ -1,6 +1,7 @@
 # tools/mobile-relay: the phone's key-less relay (MD-04, wire protocol v2) as a container.
 # STATUS: NOT BUILT, NOT RUN, NOT DEPLOYED. The base images are downloads; deploying it is a public action that waits for
-# Akash's OK and for the Arena devnet deployment (the relay refuses configs naming the live program or fallrush.fun).
+# Akash's OK and for the Arena devnet deployment (the relay refuses configs naming the live program or any
+# fallrush.fun host but exactly app.fallrush.fun, FIN-07; it is served at wss://app.fallrush.fun/relay).
 #
 # Network shape (review S5): the relay binds 127.0.0.1 only and is never reachable directly. TLS (wss://) is
 # terminated by the Caddy sidecar in compose.yaml, which shares this container's network namespace and proxies to

@@ -157,6 +157,8 @@ export function devnetProblems(e: Record<string, string | undefined>): string[] 
     let host = "";
     try { host = new URL(u).hostname; } catch { p.push(`${k} is not a URL`); continue; }
     if (/^(localhost|127\.|0\.0\.0\.0|\[::1\]|::1)/.test(host)) p.push(`${k} points at a local stack`);
+    // FIN-07: app.fallrush.fun is our gateway / spectator / relay host, never a Solana or rollup RPC, so the RPCs keep
+    // refusing every fallrush.fun host (the gateway's check_hosts refuses it as ARENA_ER_RPC_URL too)
     if (/mainnet|fallrush\.fun/i.test(u)) p.push(`${k} must not be mainnet / fallrush.fun`);
   }
   if (e.ARENA_PROGRAM_ID === LIVE_PROGRAM_ID) p.push("ARENA_PROGRAM_ID is the live program");

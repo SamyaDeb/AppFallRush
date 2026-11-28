@@ -42,6 +42,17 @@ test('MD-09: the relay refuses configs naming the live program or fallrush.fun',
   assert.match(refuseConfig('{"rollup":{"erHttp":"https://er.fallrush.fun"}}'), /fallrush\.fun/);
   assert.match(refuseConfig('{"rollup":{"erHttp":"https://ER.FALLRUSH.FUN"}}'), /fallrush\.fun/);
   assert.equal(refuseConfig(CFG_RAW), null);
+});
+
+test('FIN-07: exactly https / wss://app.fallrush.fun passes refuseConfig; every other fallrush.fun host is refused', () => {
+  for (const ok of ['wss://app.fallrush.fun/relay', 'https://app.fallrush.fun', 'https://APP.FallRush.Fun/v1', 'wss://app.fallrush.fun']) {
+    assert.equal(refuseConfig(`{"relay":"${ok}"}`), null, ok);
+  }
+  for (const bad of ['https://fallrush.fun', 'https://www.fallrush.fun', 'wss://x.app.fallrush.fun/relay', 'https://er.fallrush.fun',
+    'http://app.fallrush.fun', 'ws://app.fallrush.fun/relay', 'wss://app.fallrush.fun:8443/relay', 'https://app.fallrush.fun.evil.example',
+    'https://u@app.fallrush.fun', 'app.fallrush.fun', 'wss://app.fallrush.fun/relay https://gs1.fallrush.fun']) {
+    assert.match(refuseConfig(`{"relay":"${bad}"}`) ?? '', /fallrush\.fun/, bad);
+  }
   assert.equal(LIVE_PROGRAM, '4yehffTS5zxw9vqHpmiAgxoqqUDBVgrCTyH5eyL4Dsk4');
 });
 

@@ -10,7 +10,8 @@ namespace FallRush.Mobile.Net
     /// MD-04: the phone's own chain config, the source of everything it signs (program id, accounts, session validity
     /// and top-up). Android: StreamingAssets/mobile-chain/ (staged from Mobile/Config by MobileBuild, so the WebGL build
     /// never carries it), read once at boot by a coroutine (no blocking read on the main thread); editor: read from
-    /// Mobile/Config directly. A config naming the live program or fallrush.fun is refused (LiveGuard).
+    /// Mobile/Config directly. A config naming the live program or fallrush.fun is refused (LiveGuard), but the
+    /// release relay <c>wss://app.fallrush.fun/relay</c> (FIN-07, exactly).
     /// </summary>
     public sealed class MobileChainConfig : MonoBehaviour
     {

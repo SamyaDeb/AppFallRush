@@ -25,6 +25,7 @@ test("devnet switch: a complete devnet env passes; each unsafe setting is named"
     [{ ER_RPC_URL: "http://127.0.0.1:7799" }, /local stack/],
     [{ BASE_RPC_URL: "https://api.mainnet-beta.solana.com" }, /mainnet/],
     [{ CRANK_ER_RPC_URL: "https://rpc.fallrush.fun" }, /fallrush\.fun/],
+    [{ ER_RPC_URL: "https://app.fallrush.fun" }, /fallrush\.fun/], // FIN-07: our host serves no RPC
     [{ ARENA_PROGRAM_ID: LIVE_PROGRAM_ID }, /live program/],
     [{ ER_VALIDATOR: "mAGicPQYBMvcYveUZA5F5UNNwyHvfYh5xkLS2Fr1mev" }, /local stack's validator/],
     [{ VRF_QUEUE: "Sc9MJUngNbQXSXGP3F67KvKwVnhaYn6kcioxXNVowYT" }, /local test queue/],

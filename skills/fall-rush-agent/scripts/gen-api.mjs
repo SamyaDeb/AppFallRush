@@ -9,7 +9,7 @@
 //   services/arena-gateway/schema/examples/*.json     example views
 //   crates/rush-core/src/bots/intent.rs               intent codes and modes
 //   services/arena-gateway/src/intents.rs             arg kinds, arg words, refusal sentences
-//   services/arena-gateway/src/config.rs              the default bind address (a local gateway)
+//   services/arena-gateway/src/config.rs              the default bind address (a local gateway), APP_URL (FIN-07)
 //
 //   node skills/fall-rush-agent/scripts/gen-api.mjs           writes reference/api.md
 //   node skills/fall-rush-agent/scripts/gen-api.mjs --check   exits 1 if the committed file differs (test/api.test.mjs)
@@ -113,7 +113,8 @@ export function generate() {
   L.push('');
   const bind = read(`${GW}/src/config.rs`).match(/bind: "([^"]+)"\.into\(\)/)[1];
   // the Byte spec's baseUrl is never printed: the skill names no hosted gateway of ours
-  L.push(`Base URL: the gateway's \`ARENA_PUBLIC_URL\`; ask the operator. A local gateway listens on \`http://${bind}\` by default (\`ARENA_BIND\`, config.rs).`);
+  const app = read(`${GW}/src/config.rs`).match(/pub const APP_URL: &str = "([^"]+)";/)[1];
+  L.push(`Base URL: the hosted Arena is \`${app}\` (FIN-07, config.rs \`APP_URL\`); another gateway's is its \`ARENA_PUBLIC_URL\`; ask the operator. A local gateway listens on \`http://${bind}\` by default (\`ARENA_BIND\`, config.rs).`);
   L.push('');
   L.push('| Step | Method | Path | Body | Saves / returns |');
   L.push('|---|---|---|---|---|');

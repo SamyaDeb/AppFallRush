@@ -74,17 +74,23 @@ pub struct ByteCfg {
 
 impl Default for ByteCfg {
     fn default() -> Self {
-        ByteCfg { caster: "entry".into(), spectate: "watch".into(), watch_url: format!("{PLACEHOLDER_HOST}/arena/{{{{rid}}}}"), chaos_default: true, sealed: "gateway".into(), max_calls: 400, hold_beats: 1 }
+        ByteCfg { caster: "entry".into(), spectate: "watch".into(), watch_url: format!("{APP_URL}/arena/{{{{rid}}}}"), chaos_default: true, sealed: "gateway".into(), max_calls: 400, hold_beats: 1 }
     }
 }
 
-/// H0: the default public host in examples and defaults. `.invalid` never resolves (RFC 2606), so a deploy that forgets
-/// to name our host (M-7) fails loudly instead of pointing agents or spectators somewhere real. Never `fallrush.fun`:
-/// that domain is the separate live Fall Rush game.
+/// H0: a non-routable host (`.invalid` never resolves, RFC 2606). A bridge gateway refuses it as its public URL or
+/// watchUrl; local stacks and tests use it. The defaults name our host, `APP_URL` (FIN-07).
 pub const PLACEHOLDER_HOST: &str = "https://arena.example.invalid";
 
-/// The live game's domain: no gateway URL may name it or a subdomain of it (hard rule 1).
+/// The live game's domain: no gateway URL may name it or a subdomain of it (hard rule 1), with one exception (FIN-07).
 pub const LIVE_DOMAIN: &str = "fallrush.fun";
+
+/// FIN-07 (Akash): the Arena's own host, on its own VPS. The one fallrush.fun host we may name, exactly this host, over
+/// https / wss only, with no user info, and only as `ARENA_PUBLIC_URL` / `ARENA_BYTE_WATCH_URL` (the bridge and the
+/// rollup RPC are never on it). The apex, `www.` and every other subdomain stay refused.
+pub const APP_HOST: &str = "app.fallrush.fun";
+/// FIN-07: the Arena's public URL (gateway `/v1/*`, spectator `/arena/{rid}`, `/2d/`, relay `/relay`).
+pub const APP_URL: &str = "https://app.fallrush.fun";
 
 /// H0b: the host of a URL we accept, or why not. Strict on purpose (no `url` crate offline): the scheme must be
 /// http / https / ws / wss; no `\`, whitespace, control or non-ASCII character anywhere (parsers disagree on those:
@@ -112,6 +118,16 @@ fn names_live(host: &str) -> bool {
     host == LIVE_DOMAIN || host.ends_with(&format!(".{LIVE_DOMAIN}"))
 }
 
+/// FIN-07: `url` is the Arena's exact host over https / wss (no user info, default or `:443` port). `host_of` must
+/// already have accepted it.
+pub fn is_app_url(url: &str) -> bool {
+    let lower = url.to_ascii_lowercase();
+    let Some(rest) = ["https://", "wss://"].iter().find_map(|p| lower.strip_prefix(p)) else { return false };
+    let auth = rest.split(['/', '?', '#']).next().unwrap_or("");
+    let host = auth.strip_suffix(":443").unwrap_or(auth);
+    host.trim_end_matches('.') == APP_HOST && !host.ends_with("..")
+}
+
 fn is_placeholder(host: &str) -> bool {
     host == "invalid" || host.ends_with(".invalid")
 }
@@ -121,7 +137,7 @@ fn is_loopback(host: &str) -> bool {
 }
 
 /// H0: the host rules, checked after the environment is read. Every configured URL must parse (`host_of`) and none may
-/// name fallrush.fun (any chain). On `ARENA_CHAIN=bridge` (devnet / prod) the public URL and the Byte `watchUrl` must
+/// name fallrush.fun (any chain), except `https://app.fallrush.fun` as the public / watch URL (FIN-07, `is_app_url`). On `ARENA_CHAIN=bridge` (devnet / prod) the public URL and the Byte `watchUrl` must
 /// be our real hosts, not the placeholder (set `ARENA_PUBLIC_URL`, `ARENA_BYTE_WATCH_URL`). Only an explicit local
 /// chain stack (`ARENA_LOCAL_STACK=1`, set by the R5 driver and the W5 realchain batch) on a loopback public URL may
 /// keep the placeholder watchUrl: nothing there is published.
@@ -131,8 +147,9 @@ pub fn check_hosts(c: &Config) -> Result<(), String> {
     for (k, v) in urls {
         let Some(v) = v else { continue };
         let h = host_of(v).map_err(|why| format!("{k} {why}"))?;
-        if names_live(&h) {
-            return Err(format!("{k} must not name {LIVE_DOMAIN} (the live Fall Rush game)"));
+        let app_ok = matches!(k, "ARENA_PUBLIC_URL" | "ARENA_BYTE_WATCH_URL") && is_app_url(v);
+        if names_live(&h) && !app_ok {
+            return Err(format!("{k} must not name {LIVE_DOMAIN} (the live Fall Rush game; only {APP_URL} is ours, FIN-07)"));
         }
         hosts.push(h);
     }

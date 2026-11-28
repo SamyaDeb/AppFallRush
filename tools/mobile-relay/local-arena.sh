@@ -40,12 +40,13 @@ MODE="${1:-}"
 
 die() { echo "[local-arena] $*" >&2; exit 1; }
 
-# The config guard (MD-09) on the Mac side: nothing this script starts may name the live program or fallrush.fun.
+# The config guard (MD-09) on the Mac side: nothing this script starts may name the live program or fallrush.fun, except
+# exactly https:// or wss://app.fallrush.fun (FIN-07, our host; the same rule as relay.mjs APP_URL_RE).
 guard() {
   local f
   for f in "$@"; do
     [ -f "$f" ] || continue
-    if grep -q "$LIVE_ID" "$f" || grep -qi 'fallrush\.fun' "$f"; then die "refused: $f names the live program or fallrush.fun"; fi
+    if grep -q "$LIVE_ID" "$f" || perl -pe 's{(?:https|wss)://app\.fallrush\.fun(?![\w:\@-]|\.\w)}{}gi' "$f" | grep -qi 'fallrush\.fun'; then die "refused: $f names the live program or fallrush.fun"; fi
   done
 }
 

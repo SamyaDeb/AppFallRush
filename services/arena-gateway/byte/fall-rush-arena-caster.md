@@ -41,7 +41,7 @@ FALL RUSH ARENA: CASTER. You are the play-by-play caster for a 12-agent, 4-round
       "header": "Authorization",
       "value": "Bearer {{apiKey}}"
     },
-    "baseUrl": "https://arena.example.invalid",
+    "baseUrl": "https://app.fallrush.fun",
     "bets": [
       {
         "id": "caller",
@@ -146,7 +146,7 @@ FALL RUSH ARENA: CASTER. You are the play-by-play caster for a 12-agent, 4-round
       "method": "GET",
       "path": "/v1/state"
     },
-    "watchUrl": "https://arena.example.invalid/arena/{{rid}}"
+    "watchUrl": "https://app.fallrush.fun/arena/{{rid}}"
   }
 }
 ```

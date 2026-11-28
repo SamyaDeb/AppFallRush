@@ -1,62 +1,85 @@
-# infra/arena/Caddyfile: the only public listener (80/443, automatic TLS). DRAFT. Hostnames are placeholders the owner
-# picks (M-7; never fallrush.fun): ARENA_DOMAIN (gateway API + spectator SSE/WebSocket), SPECTATOR_DOMAIN (the static
-# spectator site Byte embeds: 3D at /, 2D fallback at /2d/), RELAY_DOMAIN (phone wss://). GATEWAY_ORIGIN = the origin
-# the spectator may connect to (e.g. wss://<ARENA_DOMAIN>). The bridge (8791) is never proxied.
-{$ARENA_DOMAIN} {
-	encode gzip
-	# the gateway's public API: /v1/*, /replay, /healthz; WebSocket upgrades for /v1/watch/ pass through
-	@internal path /internal/* /metrics
-	respond @internal 404
-	reverse_proxy 127.0.0.1:8790 {
-		flush_interval -1
-	}
-	log {
-		output file /var/log/caddy/arena-access.log {
-			roll_size 50MiB
-			roll_keep 10
-		}
-	}
-}
-
-{$RELAY_DOMAIN} {
-	reverse_proxy 127.0.0.1:8788
-	log {
-		output file /var/log/caddy/relay-access.log {
-			roll_size 50MiB
-			roll_keep 10
-		}
-	}
-}
-
-# The spectator (doc 08 §8; same rules as tools/arena-frames/deploy/_headers and nginx-arena.conf): the site assembled by
-# tools/arena-frames/deploy/assemble-site.mjs. The CSP is an HTTP header (Byte ignores a <meta> CSP): only Byte may frame
-# it; the page may connect only to itself and the gateway.
-{$SPECTATOR_DOMAIN} {
-	root * /srv/arena-spectator
+# infra/arena/Caddyfile: the only public listener (80/443, automatic TLS). DRAFT, not installed.
+# FIN-07 (Akash): the Arena is hosted at exactly app.fallrush.fun on its own VPS. No other fallrush.fun host is served
+# here (the apex, www and the live game's servers are a separate deployment and stay untouched).
+# One origin:
+#   /                 landing + APK download (static: infra/arena/site/build-site.mjs → /srv/arena-app)
+#   /arena/<rid>      3D WebGL spectator (Byte embeds it: CSP frame-ancestors as a header), /2d/ the 2D fallback
+#   /v1/*             gateway API + /v1/watch/ WebSocket (127.0.0.1:8790); /replay/*, /healthz too; /internal, /metrics never
+#   /relay            the phone relay over wss:// (127.0.0.1:8788). The bridge (8791) is never proxied.
+# Checked by infra/arena/site/build-site.test.mjs.
+app.fallrush.fun {
 	encode gzip
 	header {
-		Content-Security-Policy "frame-ancestors https://app.bytearena.fun https://bytearena.fun; connect-src 'self' blob: data: {$GATEWAY_ORIGIN}"
-		Access-Control-Allow-Origin "*"
+		Strict-Transport-Security "max-age=31536000"
 		X-Content-Type-Options "nosniff"
 		Referrer-Policy "strict-origin-when-cross-origin"
 		-Server
 	}
+
+	# the spectator (doc 08 §8, same rules as tools/arena-frames/deploy/_headers): only Byte may frame it; the page may
+	# connect only to itself (the gateway is on this origin)
+	@spectator path /arena /arena/* /2d /2d/* /Build/* /arena-bridge.js /arena-config.js /chain/* /maps/*
+	header @spectator {
+		Content-Security-Policy "frame-ancestors https://app.bytearena.fun https://bytearena.fun; connect-src 'self' blob: data: wss://app.fallrush.fun"
+		Access-Control-Allow-Origin "*"
+	}
+	# everything else (landing, download, skill docs) is never framed and loads only its own files
+	@site not path /arena /arena/* /2d /2d/* /Build/* /arena-bridge.js /arena-config.js /chain/* /maps/* /v1/* /replay/* /healthz /relay
+	header @site Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+
 	# hashed file names (ArenaBuild nameFilesAsHashes; the 2D build's assets): cache for a year
 	@immutable path /Build/* /2d/assets/*
 	header @immutable Cache-Control "public, max-age=31536000, immutable"
-	@entry path / /index.html /2d/ /2d/index.html
+	@entry path / /index.html /arena/* /2d/ /2d/index.html /arena-config.js /download/*
 	header @entry Cache-Control "no-cache"
+
+	# the APK: its media type and a download name (its sha256 is on the landing and at /download/fall-rush-arena.apk.sha256)
+	@apk path /download/fall-rush-arena.apk
+	header @apk {
+		Content-Type "application/vnd.android.package-archive"
+		Content-Disposition "attachment; filename=\"fall-rush-arena.apk\""
+	}
+	@sha path /download/*.sha256
+	header @sha Content-Type "text/plain; charset=utf-8"
+	@md path /skill/*.md /skill/reference/*.md
+	header @md Content-Type "text/markdown; charset=utf-8"
+
+	root * /srv/arena-app
+	redir /arena /arena/ 308
+	redir /2d /2d/ 308
+
+	# the gateway's internal routes and metrics are loopback only
+	@internal path /internal /internal/* /metrics /metrics/*
+	handle @internal {
+		respond 404
+	}
+	# the gateway's public API: /v1/* (start / act / state / spec.md / worlds / watch WebSocket), /replay/<id>, /healthz
+	@gateway path /v1/* /replay/* /healthz
+	handle @gateway {
+		reverse_proxy 127.0.0.1:8790 {
+			flush_interval -1
+		}
+	}
+	# the phone relay (wire v2, WebSocket; it reads X-Forwarded-For only from this loopback proxy, --trust-proxy)
+	handle /relay {
+		reverse_proxy 127.0.0.1:8788
+	}
+	# /arena/<rid>: the 3D page reads the match id from the last path segment (or ?world=)
+	handle /arena/* {
+		try_files {path} /arena/index.html
+		file_server
+	}
 	# the 2D fallback (the 3D page switches to /2d/?…&why=<reason> on a GPU / context loss)
 	handle /2d/* {
 		try_files {path} {path}/ /2d/index.html
 		file_server
 	}
 	handle {
-		try_files {path} {path}/ /index.html
 		file_server
 	}
+
 	log {
-		output file /var/log/caddy/spectator-access.log {
+		output file /var/log/caddy/arena-app-access.log {
 			roll_size 50MiB
 			roll_keep 10
 		}

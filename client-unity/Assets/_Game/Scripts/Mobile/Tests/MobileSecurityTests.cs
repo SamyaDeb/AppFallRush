@@ -120,6 +120,7 @@ namespace FallRush.Tests.Mobile
             Assert.IsNotNull(FallRush.Mobile.Editor.MobileBuild.CheckStagedConfig(ok.Replace("wss://", "ws://"), true, out _));
             Assert.IsNotNull(FallRush.Mobile.Editor.MobileBuild.CheckStagedConfig(ok.Replace("https://er.", "http://er."), true, out _));
             Assert.IsNotNull(FallRush.Mobile.Editor.MobileBuild.CheckStagedConfig(ok.Replace("r.example", "relay.fallrush.fun"), true, out _));
+            Assert.IsNull(FallRush.Mobile.Editor.MobileBuild.CheckStagedConfig(ok.Replace("wss://r.example/", "wss://app.fallrush.fun/relay"), true, out _), "FIN-07 release relay");
             Assert.IsNotNull(FallRush.Mobile.Editor.MobileBuild.CheckStagedConfig("{\"rollup\":{}}", true, out _), "no mobile section");
         }
 

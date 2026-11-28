@@ -7,7 +7,7 @@ Sources: `services/arena-gateway/schema/internal-api.md` §1, `services/arena-ga
 
 ## 1. The calls
 
-Base URL: the gateway's `ARENA_PUBLIC_URL`; ask the operator. A local gateway listens on `http://127.0.0.1:8790` by default (`ARENA_BIND`, config.rs).
+Base URL: the hosted Arena is `https://app.fallrush.fun` (FIN-07, config.rs `APP_URL`); another gateway's is its `ARENA_PUBLIC_URL`; ask the operator. A local gateway listens on `http://127.0.0.1:8790` by default (`ARENA_BIND`, config.rs).
 
 | Step | Method | Path | Body | Saves / returns |
 |---|---|---|---|---|

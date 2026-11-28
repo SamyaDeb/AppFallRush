@@ -6,7 +6,9 @@ namespace FallRush.Mobile
     /// <summary>
     /// MD-09 (hard rule 1): the phone app must never reach the live Fall Rush deployment (MagicBlock Blitz game).
     /// <list type="bullet">
-    /// <item>Any endpoint on <c>fallrush.fun</c> or a subdomain is refused, always.</item>
+    /// <item>Any endpoint on <c>fallrush.fun</c> or a subdomain is refused, always, but one: FIN-07 (Akash) hosts the
+    /// Arena's relay at exactly <see cref="AppRelay"/> (<c>wss://app.fallrush.fun/relay</c>: that scheme, host, port 443
+    /// and path, no query or user info). Every other fallrush.fun host or URL stays refused.</item>
     /// <item>The live program ID is refused unless every endpoint is loopback: the local stack deploys the same
     /// program ID on localhost (reached from the phone over <c>adb reverse</c>), which is not the live deployment.</item>
     /// </list>
@@ -17,6 +19,12 @@ namespace FallRush.Mobile
     {
         public const string LiveProgramId = "4yehffTS5zxw9vqHpmiAgxoqqUDBVgrCTyH5eyL4Dsk4";
         public const string LiveDomain = "fallrush.fun";
+
+        /// <summary>FIN-07: the release relay, the one fallrush.fun endpoint the phone may use (the Arena's own VPS).</summary>
+        public const string AppRelay = "wss://app.fallrush.fun/relay";
+
+        /// <summary>FIN-07: <paramref name="url"/> is exactly <see cref="AppRelay"/> (<see cref="SameEndpoint"/>).</summary>
+        public static bool IsAppRelay(string url) => SameEndpoint(url, AppRelay);
 
         /// <summary>Null when allowed, else the reason (safe to show: names no key or secret).</summary>
         public static string Check(string programId, IEnumerable<string> endpoints)
@@ -33,7 +41,7 @@ namespace FallRush.Mobile
                     var host = HostOf(e);
                     if (host == null)
                         return $"refused: unparseable endpoint '{e}'";
-                    if (IsLiveDomain(host))
+                    if (IsLiveDomain(host) && !IsAppRelay(e))
                         return $"refused: {host} is the live Fall Rush deployment";
                     if (!IsLoopback(host))
                         allLoopback = false;
@@ -96,7 +104,7 @@ namespace FallRush.Mobile
                 return "refused: loopback endpoints are for development builds only";
             if (!loop && scheme != secure)
                 return $"refused: {u.Host} needs {secure}:// (TLS)";
-            if (IsLiveDomain(u.Host))
+            if (IsLiveDomain(u.Host) && !(websocket && IsAppRelay(url)))
                 return $"refused: {u.Host} is the live Fall Rush deployment";
             return null;
         }
@@ -114,14 +122,15 @@ namespace FallRush.Mobile
         }
 
         /// <summary>MD-04: a chain config the phone would sign against. Refused when it names the live program at all (the
-        /// phone's configs are the Arena program's) or any fallrush.fun endpoint.</summary>
+        /// phone's configs are the Arena program's) or any fallrush.fun endpoint but the JSON string
+        /// <c>"wss://app.fallrush.fun/relay"</c> (FIN-07, exactly).</summary>
         public static string CheckConfigText(string json)
         {
             if (string.IsNullOrEmpty(json))
                 return "refused: empty chain config";
             if (json.IndexOf(LiveProgramId, StringComparison.Ordinal) >= 0)
                 return "refused: the chain config names the live Fall Rush program";
-            if (json.IndexOf(LiveDomain, StringComparison.OrdinalIgnoreCase) >= 0)
+            if (json.Replace("\"" + AppRelay + "\"", "\"\"").IndexOf(LiveDomain, StringComparison.OrdinalIgnoreCase) >= 0)
                 return "refused: the chain config names a fallrush.fun endpoint";
             return null;
         }

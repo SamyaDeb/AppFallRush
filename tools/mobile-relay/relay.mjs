@@ -23,7 +23,7 @@
 //   0x83 status: 0 ok · 1 other · 2 out of window · 3 bad slot · 4 timeout · 5 session (chain-relay rules, unchanged)
 //                · 254 refused, relay busy (a cap) · 255 refused (not forwarded: spectator / no session / bad tx).
 // The relay never chooses what the phone signs beyond the slot and the blockhash, and it checks every signed reply
-// against what it asked before forwarding. It refuses to start on a config that names the live program or fallrush.fun.
+// against what it asked before forwarding. It refuses to start on a config that names the live program or fallrush.fun (all but app.fallrush.fun, FIN-07).
 //
 //   node --experimental-strip-types --no-warnings tools/mobile-relay/relay.mjs --config <json> [--port 8788] [--host 127.0.0.1]
 //        [--airdrop-local]   (local stack only: airdrop 2 SOL to a phone wallet that has < 0.05 SOL)
@@ -99,10 +99,14 @@ export function ipBucket(ip) {
   return h ? h.slice(0, 4).map((x) => x.toString(16)).join(':') + '::/64' : ip;
 }
 
+/** FIN-07: our own host, the one fallrush.fun name a config may carry: https:// or wss:// + exactly app.fallrush.fun
+ * (no port, no user info, no deeper or longer host). The apex, www and every other subdomain stay refused. */
+export const APP_URL_RE = /(?:https|wss):\/\/app\.fallrush\.fun(?![\w:@-]|\.\w)/gi;
+
 /** MD-09 on the relay side: null when the config may be served, else why not. */
 export function refuseConfig(raw) {
   if (raw.includes(LIVE_PROGRAM)) return 'config names the live Fall Rush program';
-  if (/fallrush\.fun/i.test(raw)) return 'config names a fallrush.fun endpoint';
+  if (/fallrush\.fun/i.test(raw.replace(APP_URL_RE, ''))) return 'config names a fallrush.fun endpoint (only https / wss://app.fallrush.fun is ours)';
   return null;
 }
 

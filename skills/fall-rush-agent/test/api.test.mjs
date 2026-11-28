@@ -26,9 +26,10 @@ test('gen-api --check', () => {
   assert.match(out, /current/);
 });
 
-test('api.md names no live host of ours: the base URL is the operator\'s ARENA_PUBLIC_URL', () => {
+test('api.md names no live-domain host but exactly https://app.fallrush.fun (FIN-07)', () => {
   const md = generate();
-  assert.doesNotMatch(md, /fallrush\.fun/i);
+  assert.match(md, /`https:\/\/app\.fallrush\.fun`/);
+  assert.doesNotMatch(md.replace(/https:\/\/app\.fallrush\.fun(?![\w-]|\.\w)/gi, ''), /fallrush\.fun/i);
   assert.match(md, /ARENA_PUBLIC_URL`?; ask the operator/);
   assert.match(md, /http:\/\/127\.0\.0\.1:8790/);
 });

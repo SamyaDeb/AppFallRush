@@ -2,7 +2,7 @@
 # infra/arena/arena-health.sh: one pass over the Arena services on this host (loopback only; no secrets, no auth
 # headers). Exit 0 = all up; 1 = at least one down (the line says which). Run by arena-health.timer.
 #   gateway  GET 127.0.0.1:8790/healthz   bridge  GET 127.0.0.1:8791/healthz   relay  GET 127.0.0.1:8788/status
-# Optional: ARENA_PUBLIC_HEALTH_URL (e.g. https://arena.<domain>/healthz) checks the TLS path too.
+# Optional: ARENA_PUBLIC_HEALTH_URL (e.g. https://app.fallrush.fun/healthz) checks the TLS path too.
 set -uo pipefail
 fail=0
 check() {

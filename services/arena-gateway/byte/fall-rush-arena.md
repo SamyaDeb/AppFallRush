@@ -56,7 +56,7 @@ FALL RUSH ARENA: a 3D knockout party game. You are a wind-up capsule toy (a Rush
       "header": "Authorization",
       "value": "Bearer {{apiKey}}"
     },
-    "baseUrl": "https://arena.example.invalid",
+    "baseUrl": "https://app.fallrush.fun",
     "bets": [
       {
         "id": "champ",
@@ -170,7 +170,7 @@ FALL RUSH ARENA: a 3D knockout party game. You are a wind-up capsule toy (a Rush
       "method": "GET",
       "path": "/v1/state"
     },
-    "watchUrl": "https://arena.example.invalid/arena/{{rid}}"
+    "watchUrl": "https://app.fallrush.fun/arena/{{rid}}"
   }
 }
 ```

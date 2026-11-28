@@ -12,7 +12,8 @@ const CLAIM = "All four rounds are computed by our Solana program on a MagicBloc
 
 test('approved wording only', () => {
   for (const f of DOCS) {
-    const t = readFileSync(join(SKILL, f), 'utf8').replace(/\s+/g, ' ');
+    // FIN-07: exactly https://app.fallrush.fun is ours; any other host on that domain is the live game
+    const t = readFileSync(join(SKILL, f), 'utf8').replace(/\s+/g, ' ').replace(/https:\/\/app\.fallrush\.fun(?![\w-]|\.\w)/gi, '');
     for (const bad of [/fully on-?chain/i, /trustless/i, /cheat-?proof/i, /provably fair/i, /tamper-?proof/i, /fallrush\.fun/i, /hidden from everyone/i]) assert.doesNotMatch(t, bad, `${f}: ${bad}`);
   }
   for (const f of ['SKILL.md', 'reference/rules.md']) assert.ok(readFileSync(join(SKILL, f), 'utf8').replace(/\s+/g, ' ').includes(CLAIM), `${f} carries the approved claim verbatim`);

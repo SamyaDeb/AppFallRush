@@ -78,6 +78,38 @@ namespace FallRush.Tests.Mobile
         public void EndpointsNeedTls(string url, bool dev, bool ws, bool allowed) =>
             Assert.AreEqual(allowed, LiveGuard.CheckEndpoint(url, dev, ws) == null, LiveGuard.CheckEndpoint(url, dev, ws));
 
+        // FIN-07: exactly wss://app.fallrush.fun/relay is ours (the release relay); every other fallrush.fun URL is refused
+        [TestCase("wss://app.fallrush.fun/relay", true)]
+        [TestCase("wss://APP.FallRush.Fun/relay", true)]
+        [TestCase("wss://app.fallrush.fun/relay/", true)]                    // trailing slash ignored (SameEndpoint)
+        [TestCase("ws://app.fallrush.fun/relay", false)]
+        [TestCase("https://app.fallrush.fun/relay", false)]
+        [TestCase("wss://app.fallrush.fun/", false)]
+        [TestCase("wss://app.fallrush.fun/relay?x=1", false)]
+        [TestCase("wss://app.fallrush.fun:8443/relay", false)]
+        [TestCase("wss://u@app.fallrush.fun/relay", false)]
+        [TestCase("wss://x.app.fallrush.fun/relay", false)]
+        [TestCase("wss://www.fallrush.fun/relay", false)]
+        [TestCase("wss://fallrush.fun/relay", false)]
+        public void OnlyTheAppRelayIsAllowedOnFallrushFun(string url, bool allowed)
+        {
+            Assert.AreEqual(allowed, LiveGuard.IsAppRelay(url), url);
+            Assert.AreEqual(allowed, LiveGuard.Check(Arena, new[] { url }) == null, url);
+            Assert.AreEqual(allowed, LiveGuard.CheckConnect("devnet", url, url, false) == null, url);
+            // config text: only the exact string (lower case, no trailing slash) passes
+            Assert.AreEqual(url == LiveGuard.AppRelay, LiveGuard.CheckConfigText("{\"mobile\":{\"relay\":\"" + url + "\"}}") == null, url);
+        }
+
+        [Test]
+        public void AppRelayDoesNotOpenTheRestOfFallrushFun()
+        {
+            Assert.IsNotNull(LiveGuard.Check(Live, new[] { LiveGuard.AppRelay }), "the live program still needs loopback");
+            Assert.IsNotNull(LiveGuard.CheckEndpoint("https://app.fallrush.fun/relay", false, false), "never an RPC");
+            Assert.IsNotNull(LiveGuard.CheckConnect("devnet", LiveGuard.AppRelay, "wss://relay.example/", false), "still the pin");
+            Assert.IsNotNull(LiveGuard.CheckConfigText("{\"mobile\":{\"relay\":\"wss://app.fallrush.fun/relay\"},\"rollup\":{\"erHttp\":\"https://er.fallrush.fun\"}}"));
+            Assert.IsNotNull(LiveGuard.CheckConfigText("{\"mobile\":{\"relay\":\"wss://app.fallrush.fun/relay.evil\"}}"));
+        }
+
         [Test]
         public void ConfigTextNamingTheLiveProgramOrDomainIsRefused()
         {
