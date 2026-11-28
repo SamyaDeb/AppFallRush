@@ -402,7 +402,7 @@ Mode-specific facts. At most the current mode's object is present.
  ],
  "events": [
   "bumped_by: house-bolt",
-  "lid_open: 40"
+  "near_miss: byte-7a1"
  ],
  "radio": [
   {
