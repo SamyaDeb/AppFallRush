@@ -178,6 +178,18 @@ arena_errors! {
     BadClaim,
     #[msg("Crown already claimed")]
     AlreadyClaimed,
+    #[msg("Duel arg")]
+    DuelBadArg,
+    #[msg("Duel state")]
+    DuelState,
+    #[msg("Duel map")]
+    DuelBadMap,
+    #[msg("Duel checkpoint")]
+    DuelBadCheckpoint,
+    #[msg("Duel log")]
+    DuelBadLog,
+    #[msg("Duel run")]
+    DuelBadRun,
 }
 
 #[cfg(feature = "idl-build")]

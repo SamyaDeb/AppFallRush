@@ -48,6 +48,21 @@ fn write_file(d: &std::path::Path, name: &str, kind: u8, n: u32, map: &[u8], cs:
     println!("{name:8} {n:6} cases  digest {digest:016x}  {} bytes  sha256 {}", f.len(), crate::sha256_hex(&f));
 }
 
+/// Ghost Duel vectors (FIN-04): the `pf::DUEL` Final end rule on Lid Flip, map embedded.
+pub const DUEL_FILES: [(&str, &str); 1] = [("duel_final_v1", "maps/CrumbleShelf.mapblob")];
+
+/// `rush-sim vectors gen --duel`: writes only `duel_final_v1.bin` (every other file stays untouched).
+pub fn gen_duel(args: &[String]) -> i32 {
+    let d = dir(args);
+    std::fs::create_dir_all(&d).unwrap();
+    for (name, rel) in DUEL_FILES {
+        let map = std::fs::read(crate::repo_root().join(rel)).unwrap_or_else(|e| panic!("{rel}: {e}"));
+        let cs = cases(KIND_DUEL, COUNT_DUEL, &map);
+        write_file(&d, name, KIND_DUEL, COUNT_DUEL, &map, &cs);
+    }
+    0
+}
+
 /// `rush-sim vectors gen --intents`: writes only the `intents_*_v1.bin` files (the P1–P4 files stay untouched).
 pub fn gen_intents(args: &[String]) -> i32 {
     let d = dir(args);
@@ -94,6 +109,10 @@ fn cases(kind: u8, n: u32, map: &[u8]) -> Vec<Vec<u8>> {
                 let mut w = rush_core::world::World::new(&view, 30);
                 rush_core::bots::intent::intents_case(&mut w, map, SEED, i, &mut buf)
             }
+            KIND_DUEL => {
+                let mut w = rush_core::world::World::new(&view, 30);
+                rush_core::world::duel_case(&mut w, map, SEED, i, &mut buf)
+            }
             _ => {
                 let mut w = rush_core::world::World::new(&view, 20);
                 rush_core::world::vector_case(&mut w, map, SEED, i, &mut buf)
@@ -107,6 +126,9 @@ fn cases(kind: u8, n: u32, map: &[u8]) -> Vec<Vec<u8>> {
 pub fn gen(args: &[String]) -> i32 {
     if args.iter().any(|a| a == "--intents") {
         return gen_intents(args);
+    }
+    if args.iter().any(|a| a == "--duel") {
+        return gen_duel(args);
     }
     let d = dir(args);
     std::fs::create_dir_all(&d).unwrap();
@@ -171,6 +193,11 @@ pub fn check(args: &[String]) -> i32 {
     let mut names: Vec<&str> = if only_intents { Vec::new() } else { KINDS.iter().map(|k| k.0).collect() };
     for (name, _) in INTENT_FILES {
         if only_intents || d.join(format!("{name}.bin")).exists() {
+            names.push(name);
+        }
+    }
+    for (name, _) in DUEL_FILES {
+        if !only_intents && d.join(format!("{name}.bin")).exists() {
             names.push(name);
         }
     }

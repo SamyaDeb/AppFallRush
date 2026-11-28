@@ -22,7 +22,7 @@ custom-panic = []
 # DEFAULT_EPHEMERAL_QUEUE (devnet/mainnet ER). Build with: anchor build -- --features localnet
 localnet = []
 # Arena W3 (docs/arena/interfaces/program-gated.md): its own program id + gated mode. Off = the live program.
-arena = []
+arena = ["rush-core/duel"]
 
 [dependencies]
 anchor-lang = { version = "=1.0.2" }

@@ -1,0 +1,64 @@
+# rush-sim duel-probe @ 384b109 (clean), dumps docs/proof/a3/p2/dumps/*.bin.gz (gunzipped), budget 1000, pf::DUEL set
+duel-probe: pf::DUEL set on the human slot (FIN-04 rule)
+final-drop.bin: mask 0xfff, pre-Final gate 0 tick 0 (dir phase 5, round phase 0), Final seats [2, 5, 9] (3 agent), champion slot 9 (recorded: won, never out , Final end 1240 timer false), BOT seats 3 -> 0
+  human no-input : in play at RUSH 3, RUSH 151..3751 (120 s timer), end 1066 (30.5 s), human OUT tick 1066, dummies in play at end 0, slices 1066 ticks 1066 -> PASS [the Final ended at the human's fall]
+    ghost result tick 1240 (36.3 s into RUSH); dummy out ticks ["963", "951"] ("in" = still in play when the Final ended)
+  human wander   : in play at RUSH 3, RUSH 151..3751 (120 s timer), end 499 (11.6 s), human OUT tick 499, dummies in play at end 2, slices 499 ticks 499 -> PASS [the Final ended at the human's fall]
+    ghost result tick 1240 (36.3 s into RUSH); dummy out ticks ["in", "in"] ("in" = still in play when the Final ended)
+final-nodrop.bin: mask 0xfff, pre-Final gate 0 tick 0 (dir phase 5, round phase 0), Final seats [2, 5, 9] (3 agent), champion slot 9 (recorded: won, never out , Final end 1240 timer false), BOT seats 3 -> 0
+  human no-input : in play at RUSH 3, RUSH 151..3751 (120 s timer), end 1066 (30.5 s), human OUT tick 1066, dummies in play at end 0, slices 1066 ticks 1066 -> PASS [the Final ended at the human's fall]
+    ghost result tick 1240 (36.3 s into RUSH); dummy out ticks ["963", "951"] ("in" = still in play when the Final ended)
+  human wander   : in play at RUSH 3, RUSH 151..3751 (120 s timer), end 499 (11.6 s), human OUT tick 499, dummies in play at end 2, slices 499 ticks 499 -> PASS [the Final ended at the human's fall]
+    ghost result tick 1240 (36.3 s into RUSH); dummy out ticks ["in", "in"] ("in" = still in play when the Final ended)
+mixed6.bin: mask 0x03f, pre-Final gate 107 tick 10102 (dir phase 5, round phase 0), Final seats [0, 2, 5] (3 agent), champion slot 2 (recorded: won, never out , Final end 13853 timer true), BOT seats 12 -> 0
+  human no-input : in play at RUSH 3, RUSH 10253..13853 (120 s timer), end 11088 (27.8 s), human OUT tick 11088, dummies in play at end 2, slices 986 ticks 986 -> PASS [the Final ended at the human's fall]
+    ghost result tick 13853 (120.0 s into RUSH); dummy out ticks ["in", "in"] ("in" = still in play when the Final ended)
+  human wander   : in play at RUSH 3, RUSH 10253..13853 (120 s timer), end 10380 (4.2 s), human OUT tick 10380, dummies in play at end 2, slices 278 ticks 278 -> PASS [the Final ended at the human's fall]
+    ghost result tick 13853 (120.0 s into RUSH); dummy out ticks ["in", "in"] ("in" = still in play when the Final ended)
+random12-s1.bin: mask 0xfff, pre-Final gate 134 tick 6870 (dir phase 5, round phase 0), Final seats [2, 7, 9] (3 agent), champion slot 7 (recorded: won, never out , Final end 9796 timer false), BOT seats 12 -> 0
+  human no-input : in play at RUSH 3, RUSH 7021..10621 (120 s timer), end 7896 (29.2 s), human OUT tick 7896, dummies in play at end 2, slices 1026 ticks 1026 -> PASS [the Final ended at the human's fall]
+    ghost result tick 9796 (92.5 s into RUSH); dummy out ticks ["in", "in"] ("in" = still in play when the Final ended)
+  human wander   : in play at RUSH 3, RUSH 7021..10621 (120 s timer), end 7089 (2.3 s), human OUT tick 7089, dummies in play at end 2, slices 219 ticks 219 -> PASS [the Final ended at the human's fall]
+    ghost result tick 9796 (92.5 s into RUSH); dummy out ticks ["in", "in"] ("in" = still in play when the Final ended)
+random12-s2.bin: mask 0xfff, pre-Final gate 135 tick 7213 (dir phase 5, round phase 0), Final seats [6, 10, 11] (3 agent), champion slot 10 (recorded: won, never out , Final end 10182 timer false), BOT seats 12 -> 0
+  human no-input : in play at RUSH 3, RUSH 7364..10964 (120 s timer), end 8084 (24.0 s), human OUT tick 8084, dummies in play at end 0, slices 871 ticks 871 -> PASS [the Final ended at the human's fall]
+    ghost result tick 10182 (93.9 s into RUSH); dummy out ticks ["8084", "8018"] ("in" = still in play when the Final ended)
+  human wander   : in play at RUSH 3, RUSH 7364..10964 (120 s timer), end 7707 (11.4 s), human OUT tick 7707, dummies in play at end 2, slices 494 ticks 494 -> PASS [the Final ended at the human's fall]
+    ghost result tick 10182 (93.9 s into RUSH); dummy out ticks ["in", "in"] ("in" = still in play when the Final ended)
+random12-s3.bin: mask 0xfff, pre-Final gate 131 tick 7425 (dir phase 5, round phase 0), Final seats [3, 4, 9] (3 agent), champion slot 9 (recorded: won, never out , Final end 9631 timer false), BOT seats 12 -> 0
+  human no-input : in play at RUSH 3, RUSH 7576..11176 (120 s timer), end 8293 (23.9 s), human OUT tick 8293, dummies in play at end 1, slices 868 ticks 868 -> PASS [the Final ended at the human's fall]
+    ghost result tick 9631 (68.5 s into RUSH); dummy out ticks ["in", "8167"] ("in" = still in play when the Final ended)
+  human wander   : in play at RUSH 3, RUSH 7576..11176 (120 s timer), end 7894 (10.6 s), human OUT tick 7894, dummies in play at end 2, slices 469 ticks 469 -> PASS [the Final ended at the human's fall]
+    ghost result tick 9631 (68.5 s into RUSH); dummy out ticks ["in", "in"] ("in" = still in play when the Final ended)
+random12-s4.bin: mask 0xfff, pre-Final gate 143 tick 7800 (dir phase 5, round phase 0), Final seats [1, 6, 8] (3 agent), champion slot 1 (recorded: won, never out , Final end 9430 timer false), BOT seats 12 -> 0
+  human no-input : in play at RUSH 3, RUSH 7951..11551 (120 s timer), end 8734 (26.1 s), human OUT tick 8734, dummies in play at end 1, slices 934 ticks 934 -> PASS [the Final ended at the human's fall]
+    ghost result tick 9430 (49.3 s into RUSH); dummy out ticks ["in", "8602"] ("in" = still in play when the Final ended)
+  human wander   : in play at RUSH 3, RUSH 7951..11551 (120 s timer), end 8572 (20.7 s), human OUT tick 8572, dummies in play at end 2, slices 772 ticks 772 -> PASS [the Final ended at the human's fall]
+    ghost result tick 9430 (49.3 s into RUSH); dummy out ticks ["in", "in"] ("in" = still in play when the Final ended)
+random12-s5.bin: mask 0xfff, pre-Final gate 146 tick 7597 (dir phase 5, round phase 0), Final seats [2, 7, 10] (3 agent), champion slot 10 (recorded: won, never out , Final end 9224 timer false), BOT seats 12 -> 0
+  human no-input : in play at RUSH 3, RUSH 7748..11348 (120 s timer), end 8465 (23.9 s), human OUT tick 8465, dummies in play at end 2, slices 868 ticks 868 -> PASS [the Final ended at the human's fall]
+    ghost result tick 9224 (49.2 s into RUSH); dummy out ticks ["in", "in"] ("in" = still in play when the Final ended)
+  human wander   : in play at RUSH 3, RUSH 7748..11348 (120 s timer), end 7948 (6.7 s), human OUT tick 7948, dummies in play at end 2, slices 351 ticks 351 -> PASS [the Final ended at the human's fall]
+    ghost result tick 9224 (49.2 s into RUSH); dummy out ticks ["in", "in"] ("in" = still in play when the Final ended)
+random12-s6.bin: mask 0xfff, pre-Final gate 127 tick 7135 (dir phase 5, round phase 0), Final seats [2, 3, 6] (3 agent), champion slot 6 (recorded: won, never out , Final end 8603 timer false), BOT seats 12 -> 0
+  human no-input : in play at RUSH 3, RUSH 7286..10886 (120 s timer), end 7940 (21.8 s), human OUT tick 7940, dummies in play at end 1, slices 805 ticks 805 -> PASS [the Final ended at the human's fall]
+    ghost result tick 8603 (43.9 s into RUSH); dummy out ticks ["in", "7877"] ("in" = still in play when the Final ended)
+  human wander   : in play at RUSH 3, RUSH 7286..10886 (120 s timer), end 8068 (26.1 s), human OUT tick 8068, dummies in play at end 1, slices 933 ticks 933 -> PASS [the Final ended at the human's fall]
+    ghost result tick 8603 (43.9 s into RUSH); dummy out ticks ["in", "7877"] ("in" = still in play when the Final ended)
+w2-mixed-seed1.bin: mask 0x03f, pre-Final gate 103 tick 7148 (dir phase 5, round phase 0), Final seats [0, 1, 3] (3 agent), champion slot 1 (recorded: won, never out , Final end 9048 timer false), BOT seats 12 -> 0
+  human no-input : in play at RUSH 3, RUSH 7299..10899 (120 s timer), end 8346 (34.9 s), human OUT tick 8346, dummies in play at end 1, slices 1198 ticks 1198 -> PASS [the Final ended at the human's fall]
+    ghost result tick 9048 (58.3 s into RUSH); dummy out ticks ["in", "8243"] ("in" = still in play when the Final ended)
+  human wander   : in play at RUSH 3, RUSH 7299..10899 (120 s timer), end 7940 (21.4 s), human OUT tick 7940, dummies in play at end 2, slices 792 ticks 792 -> PASS [the Final ended at the human's fall]
+    ghost result tick 9048 (58.3 s into RUSH); dummy out ticks ["in", "in"] ("in" = still in play when the Final ended)
+w2-seed2.bin: no Final gate (skipped)
+w2-seed3.bin: mask 0xfff, pre-Final gate 132 tick 7274 (dir phase 5, round phase 0), Final seats [7, 8, 9] (3 agent), champion slot 9 (recorded: won, never out , Final end 9660 timer false), BOT seats 12 -> 0
+  human no-input : in play at RUSH 3, RUSH 7425..11025 (120 s timer), end 8142 (23.9 s), human OUT tick 8142, dummies in play at end 1, slices 868 ticks 868 -> PASS [the Final ended at the human's fall]
+    ghost result tick 9660 (74.5 s into RUSH); dummy out ticks ["8016", "in"] ("in" = still in play when the Final ended)
+  human wander   : in play at RUSH 3, RUSH 7425..11025 (120 s timer), end 7493 (2.3 s), human OUT tick 7493, dummies in play at end 2, slices 219 ticks 219 -> PASS [the Final ended at the human's fall]
+    ghost result tick 9660 (74.5 s into RUSH); dummy out ticks ["in", "in"] ("in" = still in play when the Final ended)
+w2-seed4.bin: mask 0xfff, pre-Final gate 139 tick 7184 (dir phase 5, round phase 0), Final seats [4, 5, 6] (3 agent), champion slot 6 (recorded: won, never out , Final end 8320 timer false), BOT seats 12 -> 0
+  human no-input : in play at RUSH 3, RUSH 7335..10935 (120 s timer), end 8287 (31.7 s), human OUT tick 8287, dummies in play at end 0, slices 1103 ticks 1103 -> PASS [the Final ended at the human's fall]
+    ghost result tick 8320 (32.8 s into RUSH); dummy out ticks ["8250", "8276"] ("in" = still in play when the Final ended)
+  human wander   : in play at RUSH 3, RUSH 7335..10935 (120 s timer), end 8315 (32.7 s), human OUT tick 8315, dummies in play at end 0, slices 1131 ticks 1131 -> PASS [the Final ended at the human's fall]
+    ghost result tick 8320 (32.8 s into RUSH); dummy out ticks ["8250", "8276"] ("in" = still in play when the Final ended)
+duel-probe: PASS

@@ -29,7 +29,7 @@ pub mod errors;
 pub mod events;
 pub mod magic;
 pub mod p6;
-pub mod sim; #[cfg(feature = "arena")] pub mod gate; #[cfg(feature = "arena")] pub mod vault;
+pub mod sim; #[cfg(feature = "arena")] pub mod gate; #[cfg(feature = "arena")] pub mod vault; #[cfg(feature = "arena")] pub mod duel;
 pub mod state;
 
 #[cfg(target_os = "solana")]
@@ -480,7 +480,7 @@ pub mod fall_rush {
     /// kind 0 arena · 1 world · 2 event log · 3 input `slot` · 4 market `slot` · 5 drop queue · 6 chips (P4) · 7 sealed
     /// escrow · 8 sealed book (P6).
     pub fn delegate_sim(ctx: Context<DelegateSim>, kind: u8, id: u8, slot: u8) -> Result<()> {
-        let validator = ctx.remaining_accounts.first().map(|a| a.key());
+        let validator = ctx.remaining_accounts.first().map(|a| a.key()); #[cfg(feature = "arena")] if kind >= 9 { return duel::delegate(&ctx, kind, validator); } // Phase E: 9 DuelEscrow, 10 Duel World buffer (any payer)
         // P4: kind 6 = a player's `["chips", wallet]` (any payer: guests delegate their own); the sim / economy
         // accounts only by the game authority
         if kind == 6 {
@@ -839,7 +839,7 @@ pub mod fall_rush {
             seq
         });
         Ok(())
-    } #[doc = "Arena build (W3). Authority, arena not running: gated mode on / off and the decision window (0 = 10 s)."] #[cfg(feature = "arena")] pub fn set_gate(ctx: Context<GateAuth>, gate_mode: u8, window_ms: u32) -> Result<()> { gate::set_gate(ctx, gate_mode, window_ms) } #[doc = "Arena build (W3). Authority, lobby: seats an agent at `slot` with the seat key `seat` (interface §4)."] #[cfg(feature = "arena")] pub fn join_agent(ctx: Context<JoinAgent>, slot: u8, wallet: Pubkey, callsign: [u8; 32]) -> Result<()> { gate::join_agent(ctx, slot, wallet, callsign) } #[doc = "Arena build (W3). The seat key commits its intent for the open beat (interface §3, §4)."] #[cfg(feature = "arena")] pub fn commit_intent(ctx: Context<CommitIntent>, slot: u8, beat: u32, commit: [u8; 32]) -> Result<()> { gate::commit_intent(ctx, slot, beat, commit) } #[doc = "Arena build (W3). Any payer reveals a committed intent once reveals are open."] #[cfg(feature = "arena")] pub fn reveal_intent(ctx: Context<RevealIntent>, slot: u8, beat: u32, code: u8, arg: i8, salt: [u8; 16]) -> Result<()> { gate::reveal_intent(ctx, slot, beat, code, arg, salt) } #[doc = "Arena build (W3). Permissionless: applies the open beat's intents and lets the World run to the next boundary. remaining_accounts: map_0 … map_3, map_lobby, input_0 … input_11, drop_queue (v1.2: required, the PDA [\"drops\", arena])."] #[cfg(feature = "arena")] pub fn advance_beat<'info>(ctx: Context<'info, AdvanceBeat<'info>>, beat: u32) -> Result<()> { gate::advance_beat(ctx, beat) } #[doc = "Arena W3c. On Solana: the champion agent's claim key (Ed25519 precompile instruction right before) moves the ArenaVault Crown to the claimant (vault.rs)."] #[cfg(feature = "arena")] pub fn claim_crown(ctx: Context<ClaimCrown>, callsign: [u8; 32]) -> Result<()> { vault::claim_crown(ctx, callsign) } // Arena W3 gated mode (gate.rs): one line, so no live-build line moves (strict identity, A3 §2)
+    } #[doc = "Arena build (W3). Authority, arena not running: gated mode on / off and the decision window (0 = 10 s)."] #[cfg(feature = "arena")] pub fn set_gate(ctx: Context<GateAuth>, gate_mode: u8, window_ms: u32) -> Result<()> { gate::set_gate(ctx, gate_mode, window_ms) } #[doc = "Arena build (W3). Authority, lobby: seats an agent at `slot` with the seat key `seat` (interface §4)."] #[cfg(feature = "arena")] pub fn join_agent(ctx: Context<JoinAgent>, slot: u8, wallet: Pubkey, callsign: [u8; 32]) -> Result<()> { gate::join_agent(ctx, slot, wallet, callsign) } #[doc = "Arena build (W3). The seat key commits its intent for the open beat (interface §3, §4)."] #[cfg(feature = "arena")] pub fn commit_intent(ctx: Context<CommitIntent>, slot: u8, beat: u32, commit: [u8; 32]) -> Result<()> { gate::commit_intent(ctx, slot, beat, commit) } #[doc = "Arena build (W3). Any payer reveals a committed intent once reveals are open."] #[cfg(feature = "arena")] pub fn reveal_intent(ctx: Context<RevealIntent>, slot: u8, beat: u32, code: u8, arg: i8, salt: [u8; 16]) -> Result<()> { gate::reveal_intent(ctx, slot, beat, code, arg, salt) } #[doc = "Arena build (W3). Permissionless: applies the open beat's intents and lets the World run to the next boundary. remaining_accounts: map_0 … map_3, map_lobby, input_0 … input_11, drop_queue (v1.2: required, the PDA [\"drops\", arena])."] #[cfg(feature = "arena")] pub fn advance_beat<'info>(ctx: Context<'info, AdvanceBeat<'info>>, beat: u32) -> Result<()> { gate::advance_beat(ctx, beat) } #[doc = "Arena W3c. On Solana: the champion agent's claim key (Ed25519 precompile instruction right before) moves the ArenaVault Crown to the claimant (vault.rs)."] #[cfg(feature = "arena")] pub fn claim_crown(ctx: Context<ClaimCrown>, callsign: [u8; 32]) -> Result<()> { vault::claim_crown(ctx, callsign) } #[doc = "Phase E (duel.rs). Every Ghost Duel step: GhostSet, open, log / World uploads, submit, challenge, verify, settle (duel::op)."] #[cfg(feature = "arena")] pub fn duel_op<'info>(ctx: Context<'info, DuelOp<'info>>, op: u8, a: u32, data: Vec<u8>) -> Result<()> { duel::duel_op(ctx, op, a, data) } // Arena W3 gated mode (gate.rs): one line, so no live-build line moves (strict identity, A3 §2)
 }
 
 #[derive(Accounts)]
@@ -1257,4 +1257,16 @@ pub struct ClaimCrown<'info> {
     pub system_program: Program<'info, System>,
     /// CHECK: the instructions sysvar (address checked in vault.rs)
     pub instructions: UncheckedAccount<'info>,
+}
+
+/// Phase E (duel.rs): `duel_op` (per-op remaining accounts: duel::op). `duel` is the DuelEscrow PDA (the GhostSet
+/// PDA for op GHOST), created by the program (raw) on OPEN / GHOST.
+#[cfg(feature = "arena")]
+#[derive(Accounts)]
+pub struct DuelOp<'info> {
+    #[account(mut)]
+    pub signer: Signer<'info>,
+    /// CHECK: the DuelEscrow or GhostSet PDA (seeds, owner and discriminator checked in duel.rs)
+    #[account(mut)]
+    pub duel: UncheckedAccount<'info>,
 }

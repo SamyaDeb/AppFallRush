@@ -57,7 +57,7 @@ pub mod step_result {
 pub mod pf {
     pub const ACTIVE: u8 = 1;
     pub const BOT: u8 = 2;
-    pub const DETACHED: u8 = 4;
+    pub const DETACHED: u8 = 4; #[doc = "Ghost Duel human seat (FIN-04): set only by the Duel program on the human slot of a Duel World; never by a match, a vector or `add_player`, so every existing World has it 0. With feature `duel`, the Final then ends when this slot is out or at the timer."] pub const DUEL: u8 = 8;
 }
 
 /// One slot.
@@ -1354,6 +1354,94 @@ pub fn vector_case(w: &mut World, map_bytes: &[u8], seed: u64, i: u32, out: &mut
     wr.u8(rate as u8);
     wr.i64(w.hash() as i64);
     wr.n
+}
+
+#[cfg(feature = "duel")]
+/// Ticks a Ghost Duel vector case may run (RUSH plus the 120 s Final timer at 30 Hz, with margin).
+pub const DUEL_VEC_TICKS: u32 = 4000;
+
+/// Ghost Duel vector case `i` (`duel_final_v1.bin`, FIN-04) on a Lid Flip map at 30 Hz: 3–5 non-BOT seats, one of
+/// them the `pf::DUEL` human, a Final round from tick 0 (no intro), stepped with [`step_slice`] at [`SLICE_WORK`]
+/// (the chain's path) until the round ends. The dummies wander for 0–299 ticks and then get no input (they fall when
+/// their lid opens); the human stands (`None`) or wanders for the whole round. Writes the end, the human's result,
+/// every slot's round flags and the World hash.
+#[cfg(feature = "duel")]
+pub fn duel_case_with<'m>(w: &mut World, sc: &mut Scene<'m>, map: &MapView<'m>, seed: u64, i: u32, out: &mut [u8]) -> usize {
+    let mut r = crate::vectors::Rng(seed ^ 0xD0E1_0000 ^ (i as u64).wrapping_mul(0x94D0_49BB_1331_11EB));
+    r.next();
+    w.reset(map, 30);
+    w.hazard_seed = r.next();
+    w.variant = (r.range(0, 1) as u8) % map.variants().max(1);
+    let n = r.range(3, 5) as usize;
+    let human = r.range(0, n as i64 - 1) as usize;
+    let mut s = 0;
+    while s < n {
+        w.add_player(map, s, false);
+        s += 1;
+    }
+    w.players[human].flags |= pf::DUEL;
+    let mut ev = StepEvents::default();
+    crate::rules::begin_round(w, map, 0, 1, (1u16 << n) - 1, 0, 0, &mut ev);
+    let wander_human = r.range(0, 1) == 1;
+    let dummy_ticks = r.range(0, 299) as u32;
+    let params = MovementParams::default();
+    let mut cmd = [InputCmd::NEUTRAL; MAX_PLAYERS];
+    let mut t = 0u32;
+    while t < DUEL_VEC_TICKS && !crate::rules::is_over(w) {
+        if t % 30 == 0 {
+            let mut k = 0;
+            while k < n {
+                cmd[k] = InputCmd { move_x: r.range(-127, 127) as i8, move_y: r.range(-127, 127) as i8, buttons: (r.range(0, 3) == 0) as u8, cam_yaw: 0 };
+                k += 1;
+            }
+        }
+        let mut inputs = [None; MAX_PLAYERS];
+        let mut k = 0;
+        while k < n {
+            let on = if k == human { wander_human } else { t < dummy_ticks };
+            if on {
+                inputs[k] = Some(cmd[k]);
+            }
+            k += 1;
+        }
+        ev.n = 0;
+        let mut from = 0u8;
+        let mut calls = 0;
+        loop {
+            from = step_slice(w, &inputs, map, &params, &mut NoHasher, &mut ev, sc, from, SLICE_WORK);
+            calls += 1;
+            if from == 0 || calls > MAX_PLAYERS + 2 {
+                break;
+            }
+        }
+        t += 1;
+    }
+    let mut wr = crate::vectors::W { b: out, n: 0 };
+    wr.u8(n as u8);
+    wr.u8(human as u8);
+    wr.u8(wander_human as u8);
+    wr.i32(t as i32);
+    wr.u8(w.round.phase);
+    wr.u8(w.round.timer_expired as u8);
+    wr.i32(w.round.result.end_tick as i32);
+    wr.i32(w.players[human].r.out_tick as i32);
+    let mut s = 0;
+    while s < MAX_PLAYERS {
+        wr.u8(w.players[s].r.flags);
+        s += 1;
+    }
+    wr.i64(w.hash() as i64);
+    wr.n
+}
+
+#[cfg(feature = "duel")]
+pub fn duel_case(w: &mut World, map_bytes: &[u8], seed: u64, i: u32, out: &mut [u8]) -> usize {
+    let map = match MapView::new(map_bytes) {
+        Ok(m) => m,
+        Err(_) => return 0,
+    };
+    let mut sc = Scene::new(map);
+    duel_case_with(w, &mut sc, &map, seed, i, out)
 }
 
 #[cfg(test)]

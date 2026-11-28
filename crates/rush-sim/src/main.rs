@@ -8,10 +8,12 @@
 //! rush-sim trace replay <trace.json> --map <blob> [--rate R]
 //! rush-sim qa <blob> --runs N --rate R [--json]
 //! rush-sim qa --intents [--runs N] [--map <name>] [--json <out>]
+//! rush-sim duel-probe [--maps <dir>] [--budget W] <W3PV1 dump.bin>…   (Phase E gate 0)
 //! ```
 
 mod c1;
 mod counters;
+mod duel_probe;
 mod hazcmp;
 mod mapjson;
 mod movement;
@@ -57,6 +59,7 @@ fn main() {
         ["soak", ..] => qa::soak(&args),
         ["replay", ..] => replay::cmd(&args),
         ["final-qa", ..] => qa::final_qa(&args),
+        ["duel-probe", ..] => duel_probe::cmd(&args),
         ["final-qa-drops", ..] => qa::final_qa_drops(&args),
         ["split-check", ..] => qa::split_check(&args),
         ["vectors", "gen", ..] => vectors_cmd::gen(&args),

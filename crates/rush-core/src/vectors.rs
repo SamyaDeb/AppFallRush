@@ -19,7 +19,7 @@ pub const KIND_WORLD: u8 = 5;
 /// P4 Chaos Drops on a Lid Flip map (`drops_v1.bin`).
 pub const KIND_DROPS: u8 = 6;
 /// Arena intents: a League round with an intent schedule on the embedded map (`intents_<mode>_v1.bin`).
-pub const KIND_INTENTS: u8 = 7;
+pub const KIND_INTENTS: u8 = 7; #[doc = "Ghost Duel Final cases (`duel_final_v1.bin`, FIN-04)."] pub const KIND_DUEL: u8 = 8;
 
 /// Most bytes one case writes.
 pub const MAX_CASE: usize = 192;
@@ -205,7 +205,7 @@ pub fn hazard_case(seed: u64, i: u32, out: &mut [u8]) -> usize {
 
 /// Runs `n` cases of `kind` (from `seed`), folding every case's bytes. `map` is required for collide / motor / world.
 pub fn run(kind: u8, seed: u64, n: u32, map: Option<&[u8]>) -> u64 {
-    if kind == KIND_WORLD || kind == KIND_DROPS || kind == KIND_INTENTS {
+    if kind == KIND_WORLD || kind == KIND_DROPS || kind == KIND_INTENTS || kind == KIND_DUEL {
         // native / WASM: the scratch World lives on this (large) stack
         let mut w = match map.and_then(|m| MapView::new(m).ok()) {
             Some(v) => crate::world::World::new(&v, 20),
@@ -243,7 +243,7 @@ pub fn run_from(kind: u8, seed: u64, start: u32, n: u32, map: Option<&[u8]>, sta
             KIND_INTENTS => match (map, world.as_deref_mut()) {
                 (Some(m), Some(w)) => crate::bots::intent::intents_case(w, m, seed, i, &mut buf),
                 _ => 0,
-            },
+            }, #[cfg(feature = "duel")] KIND_DUEL => match (map, world.as_deref_mut()) { (Some(m), Some(w)) => crate::world::duel_case(w, m, seed, i, &mut buf), _ => 0 },
             _ => 0,
         };
         h.bytes(&buf[..len]);
@@ -281,3 +281,5 @@ pub const COUNT_WORLD: u32 = 64;
 pub const COUNT_DROPS: u32 = 48;
 /// Cases per map in each `intents_<mode>_v1.bin`.
 pub const COUNT_INTENTS: u32 = 8;
+/// Ghost Duel cases in `duel_final_v1.bin`.
+pub const COUNT_DUEL: u32 = 24;

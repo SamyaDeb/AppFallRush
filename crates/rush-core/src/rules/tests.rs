@@ -1037,3 +1037,31 @@ fn world_size_with_rules_and_director() {
     std::println!("World canonical size (rules + director): {n} bytes");
     assert!(n <= world::WORLD_MAX_BYTES);
 }
+
+/// FIN-04: a `pf::DUEL` Final on Lid Flip runs on after every dummy is out and ends when the human is out (or at
+/// the timer), never at `count_in_play <= 1` while the human plays; the duel vector cases show it.
+#[test]
+#[cfg(feature = "duel")]
+fn duel_flag_final_ends_with_the_human() {
+    let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../maps/CrumbleShelf.mapblob");
+    let b = std::fs::read(&p).unwrap();
+    let v = MapView::new(&b).unwrap();
+    let mut w = World::new(&v, 30);
+    let mut buf = [0u8; crate::vectors::MAX_CASE];
+    let mut ran_on = 0;
+    for i in 0..crate::vectors::COUNT_DUEL {
+        world::duel_case(&mut w, &b, crate::vectors::SEED, i, &mut buf);
+        let h = timed::duel_slot(&w).expect("the human slot");
+        assert!(is_over(&w), "case {i}: the round ended");
+        let hr = w.players[h].r;
+        // the round ends exactly when the human is out (or at the timer)
+        assert!(w.round.timer_expired || (hr.has(sf::OUT) && w.round.result.end_tick == hr.out_tick), "case {i}: end {} human out {}", w.round.result.end_tick, hr.out_tick);
+        let dummies: Vec<usize> = (0..MAX_PLAYERS).filter(|&s| s != h && w.players[s].r.has(sf::IN)).collect();
+        if dummies.iter().all(|&s| w.players[s].r.has(sf::OUT)) {
+            let last = dummies.iter().map(|&s| w.players[s].r.out_tick).max().unwrap();
+            assert!(last < w.round.result.end_tick, "case {i}");
+            ran_on += 1;
+        }
+    }
+    assert!(ran_on >= 3, "cases where every dummy fell first and the human played on: {ran_on}");
+}

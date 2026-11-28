@@ -51,7 +51,7 @@ pub fn end_tick(w: &mut World, map: &MapView, sc: Option<&crate::collide::Scene>
     let should_end = match w.round.mode {
         mode::SURVIVAL => w.round.finished_count >= w.round.qualify_count || count_in_play(w) == 0,
         mode::SKILL => false,
-        _ => count_in_play(w) <= 1,
+        #[cfg(feature = "duel")] _ if duel_slot(w).is_some() => duel_slot(w).is_some_and(|h| !in_play(w, h)), _ => count_in_play(w) <= 1, // FIN-04: a Duel Final (feature `duel`) counts only the human
     };
     if should_end {
         end(w, map, tick, ev);
@@ -659,4 +659,17 @@ fn final_rank(w: &World, map: &MapView, tick: u32) -> RoundResult {
 /// Ends the round now with the ranking as it stands (`TimedRoundRules.RankNow` + End; tests, QA, director aborts).
 pub fn end_tick_force_end(w: &mut World, map: &MapView, tick: u32, ev: &mut StepEvents) {
     end(w, map, tick, ev);
+}
+
+/// The Ghost Duel human slot: the first slot with `pf::DUEL` (FIN-04), `None` in every match World.
+#[cfg(feature = "duel")]
+pub fn duel_slot(w: &World) -> Option<usize> {
+    let mut i = 0;
+    while i < MAX_PLAYERS {
+        if w.players[i].flags & crate::world::pf::DUEL != 0 {
+            return Some(i);
+        }
+        i += 1;
+    }
+    None
 }

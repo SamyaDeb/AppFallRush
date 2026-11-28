@@ -17,5 +17,5 @@ path = "src/lib.rs"
 harness = []
 
 [dependencies]
-rush-core = { path = "../rush-core" }
+rush-core = { path = "../rush-core", features = ["duel"] }
 sha2 = { version = "=0.10.9", default-features = false }

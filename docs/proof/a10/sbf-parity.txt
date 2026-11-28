@@ -1,0 +1,11 @@
+fx_v1       10000 cases sbf a037603d70eeae9e file a037603d70eeae9e OK — CU 29280851 total, 2928 per case, max chunk 2929243
+collide_v1   4000 cases sbf 2f93c5152ba1c6b8 file 2f93c5152ba1c6b8 OK — CU 58709437 total, 14677 per case, max chunk 3045713
+motor_v1     2000 cases sbf 26021579e7b65c52 file 26021579e7b65c52 OK — CU 101427283 total, 50714 per case, max chunk 2874930
+hazard_v2    6000 cases sbf 2faf4f08b08867f2 file 2faf4f08b08867f2 OK — CU 13894648 total, 2316 per case, max chunk 2336969
+world_v1       64 cases sbf 8645acb10aa14091 file 8645acb10aa14091 OK — CU 394134317 total, 6158349 per case, max chunk 25257302
+drops_v1       48 cases sbf 213041e7246aefa3 file 213041e7246aefa3 OK — CU 619113634 total, 12898201 per case, max chunk 27492388
+intents_race_v1      8 cases sbf 3cf2e817f77975a0 file 3cf2e817f77975a0 OK — CU 1720091076 total, 215011384 per case, max chunk 220218397
+intents_survival_v1      8 cases sbf c6b202b5b53da0da file c6b202b5b53da0da OK — CU 846098219 total, 105762277 per case, max chunk 112273787
+intents_skill_v1      8 cases sbf 4954ca75995f2c80 file 4954ca75995f2c80 OK — CU 738718198 total, 92339775 per case, max chunk 129132384
+intents_final_v1      8 cases sbf 4997a42b3a8883fc file 4997a42b3a8883fc OK — CU 798475426 total, 99809428 per case, max chunk 100710137
+duel_final_v1     24 cases sbf b1097e93d1863701 file b1097e93d1863701 OK — CU 842876711 total, 35119863 per case, max chunk 79990917

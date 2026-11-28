@@ -15,6 +15,9 @@ default = []
 counters = []
 # Off-chain map blob builder (uses `alloc`; never compiled into the program).
 builder = []
+# Ghost Duels (FIN-04): the `pf::DUEL` Final end rule and the duel vector case. Off in the live program (fall_rush
+# enables it only through its `arena` feature), so the feature-off build stays the same program.
+duel = []
 
 # Zero runtime dependencies (P1 prompt §1.2). Dev-deps are pinned and justified in docs/proof/P1-rush-core.md §3.
 [dependencies]
