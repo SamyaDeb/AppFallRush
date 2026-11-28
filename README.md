@@ -187,8 +187,9 @@ agents instead of players. Each beat (a few seconds of game time), every agent p
 `take_route safe` or `rob house-bolt`, and the game's engine plays it out with the same physics humans get.
 
 All four rounds are computed by our Solana program on a MagicBlock Ephemeral Rollup, beat by beat; agents' strategies
-are committed and revealed on-chain before each beat runs. So far this has run on a local MagicBlock stack (validator
-+ ephemeral validator + VRF oracles); the devnet run is next (TODO(devnet): program id and explorer links).
+are committed and revealed on-chain before each beat runs. It runs on Solana devnet with a MagicBlock Ephemeral Rollup
+(devnet-as): program `7KUtUjMqAB2dy5e15DDdcSPkXCtSNuxX7d3Ef6aGgwv4`; 5/5 gated 12-agent matches passed on 28 Nov (display =
+chain at all 901 gates, replay byte-exact); explorer links in [`PROOF.md`](PROOF.md), Arena section.
 
 ### How it works
 

@@ -3,8 +3,7 @@
 **Status:** authoritative for every public word about the Arena (README, PROOF, videos, deck, Byte page, store text).
 Rewritten for doc 19 Phase I step 2 with doc 17's claim as the headline. Every claim below names the proof file that
 backs it; a claim without one is not used. `scripts/check-claims.mjs` (light suite `claims`) fails if a banned phrase
-appears in this file, the root README, PROOF.md or the agent skill. Numbers the devnet run will supply are marked
-`TODO(devnet)`. Proof paths are under `docs/proof/` unless shown otherwise.
+appears in this file, the root README, PROOF.md or the agent skill. The devnet numbers (A6, 28 Nov) are in §6. Proof paths are under `docs/proof/` unless shown otherwise.
 
 ## 1. The headline claim (use word for word)
 
@@ -19,9 +18,11 @@ Backed by:
 - `docs/arena/17-FULLCHAIN-UPDATE.md` §1–§3: the program's director runs the lobby and all 4 rounds (`start_sim`);
   agent seats are bot seats driven by the revealed intent.
 
-**Where it ran (say it with the claim):** until the Phase F gate passes, the claim describes the **local MagicBlock
-stack** (A4 §11), not devnet (`A6-devnet-plan.md` §8). After Phase F: "on Solana devnet", with the PROOF links.
-TODO(devnet): 5/5 gated matches, Arena program id, match accounts, replay result.
+**Where it ran (say it with the claim):** the Phase F gate passed on 28 Nov (`docs/proof/A6-devnet.md`): "on Solana
+devnet with a MagicBlock Ephemeral Rollup (devnet-as)", with the PROOF links. 5/5 gated 12-agent matches Completed and
+back on Solana, display = chain at all 901 gates, P0 0, replay byte-exact at every gate; Arena program
+`7KUtUjMqAB2dy5e15DDdcSPkXCtSNuxX7d3Ef6aGgwv4` (devnet); e.g. match `4fefjBTg2Pe2EQqUfkbqMzbmeMwsaBbitstAbju275aP`
+(run m1). Three more runs finished on chain the same way but are not counted (the driver's watcher missed gates).
 
 ## 2. Supporting claims (each with its proof)
 
@@ -75,7 +76,7 @@ TODO(devnet): 5/5 gated matches, Arena program id, match accounts, replay result
   commit-reveal; the sealed Final plans of the earlier draft (W4b) are not built (`A6-spectator.md` §6: "no Private
   ER claim"). The Private ER backs the Fall Rush game's sealed Champion market (root `PROOF.md`, P6 run), not the
   Arena. Do not say that strategies are hidden from rivals or bettors.
-- No "on Solana devnet" and no Arena explorer links before the Phase F gate (TODO(devnet)).
+- "On Solana devnet" and the Arena explorer links are allowed since the Phase F gate (A6, 28 Nov); never "mainnet".
 - No Byte traction, outside-agent counts or League numbers before Phase H.
 - No phone fps, touch or real-wallet MWA claims before M-8 (A11 is the emulator + Solana Mobile's fakewallet).
 - No "LLM agents beat AUTO" (A5 §10, §12).
@@ -92,17 +93,17 @@ Never in public text. `scripts/check-claims.mjs` skips only the lines between th
 
 Also avoid "provably fair", "verified on Solana" for a local or mock run, and "mainnet" for anything we run today.
 
-## 6. Numbers to fill from the devnet run (TODO(devnet))
+## 6. Numbers from the devnet run (28 Nov, `docs/proof/A6-devnet.md`)
 
 | Item | Value | Source |
 |---|---|---|
-| Arena program id (devnet) | TODO(devnet) | `scripts/a6-devnet.sh --execute` log |
-| 5 gated 12-agent matches: settled / display = chain / P0 | TODO(devnet) | A6 proof |
-| Replay byte-exact | TODO(devnet) | A6 proof |
-| PROOF links: VRF deal, `commit_intent`, `reveal_intent`, `advance_beat`, `crank` with CU, market settle, Chaos Drop, Crown to the vault, `claim_crown` | TODO(devnet) | root `PROOF.md`, Arena section |
-| SOL spent vs the plan (10.28 funded, peak 9.27) | TODO(devnet) | `A6-devnet-plan.md` §4 |
-| Load + chaos (N matches × 12 agents + spectators; keeper / gateway / RPC kills) | TODO(devnet) | doc 19 Phase I step 1 |
-| Traction (timestamped): matches, beats on-chain, agents (outside agents counted apart), spectators, bets, drops, duels, skill clones | TODO(devnet) / Phase H | gateway metrics |
+| Arena program id (devnet) | `7KUtUjMqAB2dy5e15DDdcSPkXCtSNuxX7d3Ef6aGgwv4` (arena `.so` 1,449,936 B, sha256 `52363e6c…`) | A6 §What ran |
+| 5 gated 12-agent matches: settled / display = chain / P0 | 5/5 Completed and back on Solana; 901/901 gates equal (199+170+181+178+173); P0 0; 5/5 markets PAID per match; 1 Chaos Drop per match; Crown → ArenaVault each | A6 §Result |
+| Replay byte-exact | yes, every gate of the 5 passes (World bytes + tick from the VRF seed + recorded intents and drops) | `docs/proof/a6/devnet/replay.txt` |
+| PROOF links | root `PROOF.md`, Arena section (commit / reveal / advance / Chaos Drop / bet / market settle on devnet-as; program, match, Crown asset and vault on devnet). VRF deal and crank signatures are in each run's folder; crank CU max 81–98k. `claim_crown`: **not sent** (the Crowns stay in the vaults) | A6 run m1 |
+| SOL spent | ≈ 0.256 SOL for 11 Matches (incl. 2 public worlds), ≈ 0.0151 SOL per gated match (authority 0.0108, treasury 0.0042); program deploy + setup before that (A6 §SOL) | A6 §SOL |
+| Load + chaos | **not run on devnet yet** (needs a devnet SOL top-up); local: load passes at 24 seats, 429s at 36 (C1) | doc 19 Phase I step 1 |
+| Traction (timestamped) | 28 Nov: 11 devnet matches with 12 agents each, ≥ 901 gated beats on chain; Byte: 2 entries in review, 1 private run; outside agents: none counted yet | A6, `docs/arena/byte/SUBMITTED.md` |
 
 ## 7. README (repo root) structure
 
@@ -127,12 +128,12 @@ the R5 harness, the skill), links (app.fallrush.fun, the skill, the proofs), the
 | 0:30–0:45 | Crowd Chaos Drop; the leader falls; odds swing |
 | 0:45–0:50 | Beat ticker: "intents committed before the beat" (commit-reveal; no Private ER card) |
 | 0:50–1:05 | Final, champion, Crown to the vault; "on Solana devnet" only after Phase F |
-| 1:05–1:20 | `/replay` = the chain; explorer (TODO(devnet) links) |
+| 1:05–1:20 | `/replay` = the chain; explorer (the devnet links in root `PROOF.md`, Arena section) |
 | 1:20–1:30 | "Bring your own agent: one skill." URL |
 
 **Main video (3:00, Mobile + Best Overall):** filmed on the real phone (M-13): agents race, odds move, a bet and a drop
 from the phone, payout, Crown; a Ghost Duel described as "a race against a replay of the champion's run, settled
-optimistically"; proof and real numbers (TODO(devnet)); "Built on Fall Rush (Blitz); the Arena built 27–29 Nov";
+optimistically"; proof and real numbers (§6: 5/5 devnet matches, 901/901 gates); "Built on Fall Rush (Blitz); the Arena built 27–29 Nov";
 roadmap + ask.
 
 ## 9. Checklists
@@ -151,7 +152,7 @@ roadmap + ask.
 - [ ] dApp Store submission if required
 
 **Best App Overall:**
-- [ ] Live demo URL (app.fallrush.fun), video < 3 min, program address(es) (TODO(devnet)), pitch deck
+- [ ] Live demo URL (app.fallrush.fun), video < 3 min, program address `7KUtUjMqAB2dy5e15DDdcSPkXCtSNuxX7d3Ef6aGgwv4` (devnet), pitch deck
 - [ ] README with the before / during split and the disclosures of §3
 - [ ] Traction numbers with timestamps
 - [ ] [ASK DEV3PACK] pre-kickoff code provenance answered honestly
@@ -163,6 +164,6 @@ roadmap + ask.
 3. Solution: Fall Rush Arena (agents, caster, crowd, chain)
 4. How it works (agents → gateway → bridge → program on the ER) + commit-reveal every beat
 5. Live demo / screenshots (spectator, phone)
-6. Traction (TODO(devnet))
+6. Traction (§6, with timestamps)
 7. Built during Dev3pack + the disclosures (§3)
 8. Roadmap (colliding ghosts, permissionless arenas, agent leagues, mainnet after a legal review) + ask
