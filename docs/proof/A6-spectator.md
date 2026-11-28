@@ -163,6 +163,48 @@ signatures and would say "on Solana"; if that's shown publicly, pass a `?chain=l
 - Screenshots: `docs/proof/a6s/live-2026-11-28/` (`2d-devnet-live`, `2d-devnet-after-freeze`, `2d-devnet-ended`,
   `3d-devnet-ended` = halted Unity, `3d-cold-load-stalled`). T2 / T4 (Byte, broadcast) still pending Akash.
 
+### 7b. D3: 3D fixed and verified on a LIVE devnet match, 28 Nov (branch `fin/d3-3d`, Playwright Chromium on this Mac)
+- **The exception** (§7a "Uncaught undefined"): reproduced locally with the deployed W6 build against a recorded devnet
+  stream (an ended match; a join during round 1 did not crash), then traced with a development build and CDP "pause on
+  all exceptions": `ArenaSpectate.Tick → DriveHazards → ArenaLidGridView.Draw → Graphics.RenderMeshInstanced<Matrix4x4>
+  → RenderInstancedDataLayout → Marshal.OffsetOf(Matrix4x4, "prevObjectToWorld" / "renderingLayerMask")` throws an
+  ArgumentException that Unity **catches**. The project's `webGLExceptionSupport` is None, so in the player that caught
+  throw halts the instance: every join during or after the **Final** (the only lid grid) died 3–8 s after start. Not a
+  v1.1 / parser problem: the C# core plays both devnet streams with zero thrown exceptions.
+- **Fix** (Views + new files only; Core untouched): the lids are instanced with a `LidInstance` struct (objectToWorld,
+  prevObjectToWorld, renderingLayerMask), so no layout lookup throws; the spectator build (`ArenaSpectateBuild`, new, in
+  Arena/Editor) runs `ArenaBuild` with exception support ExplicitlyThrownExceptionsOnly (restored after; ProjectSettings
+  unchanged), so a future C# throw is caught by `Tick` instead of halting. Release build: 18.52 MB Brotli (was 20.87).
+- **Tests:** `ArenaInstancingTests` (EditMode: **fails** with Matrix4x4, passes with LidInstance); `DevnetStreamTests`
+  (C# core runner, 76/76: two real devnet v1.1 streams in `tools/arena-frames/rec-v11/`, zero first-chance exceptions);
+  `arena-guard.test.mjs` (6/6); `tools/arena-frames/d3-3d-check.playwright.js` (local site + recorded ended Final): old
+  build → alert "Uncaught undefined", page dead; new build → **0 IL2CPP throws** in 40 s, injected crash → `/2d/` in 146 ms.
+- **Crash fallback:** an uncaught Unity error (createUnityInstance `errorHandler`, no alert box) → `/2d/?…&why=crash`
+  (same world, gateway, cluster); records waiting with no Unity drain for 15 s while visible → `why=stalled`; no load
+  progress for 60 s → `why=load-stalled`. Hidden and frozen tabs never trigger it. The 2D page shows a 10 s note at the top
+  ("2D view · the 3D view stopped, same match"). Hosted check: injected crash → 2D in **438 ms**, note shown, no alert.
+- **Brotli:** `/Build/*.{wasm,js,data}.(br|unityweb)` now served with `Content-Encoding: br` and `application/wasm` /
+  `application/javascript` / `application/octet-stream` (curl through Cloudflare: all three; `--site` installed the new
+  "arena unity" nginx block after `nginx -t`). Cold load on this Mac's link (≈ 48 KB/s today): 19.2 MB in **399 s**,
+  decoded natively (wasm 7.7 → 31.8 MB, data 11.5 → 29.5 MB); warm / CDN-cached: **11 s**.
+- **Found while verifying:** Cloudflare gives `*.js` a 4 h browser TTL, so a browser with the previous `arena-bridge.js`
+  hit `ArenaGuard is not a constructor` and stayed on "loading…". Fixed and redeployed: the page loads
+  `arena-bridge.js?v=<hashed loader name>` and degrades to a crash-only guard if ArenaGuard is missing.
+- **Live run:** `w-d2b3142642a72e20` (league, 12 seats, **Solana devnet**), joined at beat 138 (the Final), watched to the
+  end (beat 192, `Captain Chaos is the champion · Match settled on Solana devnet · 2XqD…`): **12.6 min, 0 errors, 0
+  fallbacks, never halted** (the §7a crash point is the Final). The ended §7a match `w-2f21…` also runs (45 s, no alert).
+
+| Test (3D, hosted) | Result |
+|---|---|
+| T1 | Unity loop **30.6 fps** (C# drains / s over 10 s; target 30), worst frame 36 ms; page rAF 60 fps; 1280×720 top-level page |
+| T3 | frozen (CDP `frozen`) **2 min** at beat 143 → 1 s after unfreeze the view shows Beat 150 / strip Beat 151 while the server was resolving 151 = live; the guard did not fire |
+| T5 | first `WEBGL_lose_context` → reload, Unity back in **2.65 s**; second → `/2d/?why=context-lost` with the note in **4.1 s** (ended match: no live match at the time) |
+
+Open: on the Final the director's wide shot frames from high above (lids small, clouds dominate; screenshots
+`3d-d3-devnet-final`, `3d-d3-after-freeze`): a framing issue, not a crash. T2 / T4 (Byte, broadcast) still pending Akash.
+Screenshots: `docs/proof/a6s/live-2026-11-28/3d-d3-*` (`devnet-live`, `devnet-final`, `after-freeze`, `devnet-end`,
+`t5-2d`, `crash-to-2d`, `ended-match-ok`).
+
 ## 8. Live matches (29 Nov 02:00 kill-switch check, 2D part)
 - **Live, mock chain, end to end (28 Nov 01:15):** a new `final_only` world on the local gateway (seed 4), watched by the
   2D page inside the cross-origin iframe from beat 1 to the end: the ticker stayed `✓ on the mock chain (test)`, the end

@@ -45,7 +45,26 @@ namespace FallRush.Arena.Views
         private readonly Mesh _mesh;
         private readonly Material[] _mats = new Material[(int)B.Count];
         private readonly List<Matrix4x4>[] _batches = new List<Matrix4x4>[(int)B.Count];
-        private Matrix4x4[] _scratch = new Matrix4x4[128];
+        private LidInstance[] _scratch = new LidInstance[128];
+
+        /// <summary>
+        /// D3 (the 3D spectator's live crash, A6-spectator §7b): one instance for <see cref="Graphics.RenderMeshInstanced"/>.
+        /// Unity builds the instance layout with <c>Marshal.OffsetOf(T, "objectToWorld" | "prevObjectToWorld" |
+        /// "renderingLayerMask")</c> and catches the ArgumentException of a missing field. With a plain
+        /// <see cref="Matrix4x4"/> two of those lookups throw; the project's WebGL exception support is None, so in the
+        /// player that CAUGHT exception halted the whole instance the first time the Final's lids were drawn
+        /// ("Uncaught undefined"). This struct has every field the layout asks for, so nothing throws.
+        /// </summary>
+        [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+        public struct LidInstance
+        {
+            public Matrix4x4 objectToWorld;
+            public Matrix4x4 prevObjectToWorld;
+            public uint renderingLayerMask;
+        }
+
+        /// <summary>The element type handed to RenderMeshInstanced (tests check Unity's layout lookups resolve on it).</summary>
+        public static readonly Type InstanceType = typeof(LidInstance);
         private LidState[] _states = Array.Empty<LidState>();
         private long[] _frenzyInto = Array.Empty<long>();
         private int[] _lidScratch = Array.Empty<int>();
@@ -328,8 +347,14 @@ namespace FallRush.Arena.Views
                 if (list.Count == 0)
                     continue;
                 if (_scratch.Length < list.Count)
-                    _scratch = new Matrix4x4[list.Count];
-                list.CopyTo(_scratch);
+                    _scratch = new LidInstance[list.Count];
+                for (var i = 0; i < list.Count; i++)
+                {
+                    var m = list[i];
+                    // lids are posed per frame (flip / retire motion is small): previous = current, no motion vectors
+                    _scratch[i] = new LidInstance { objectToWorld = m, prevObjectToWorld = m, renderingLayerMask = 1u };
+                }
+
                 // G4.8: soft look: the lids cast onto the lower shelf and receive the sun shadows.
                 var rp = new RenderParams(_mats[b]) { shadowCastingMode = soft ? ShadowCastingMode.On : ShadowCastingMode.Off, receiveShadows = soft };
                 Graphics.RenderMeshInstanced(rp, _mesh, 0, _scratch, list.Count);

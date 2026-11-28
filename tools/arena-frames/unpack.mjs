@@ -5,7 +5,9 @@ import { readdirSync, readFileSync, writeFileSync, existsSync, statSync } from '
 import { gunzipSync } from 'node:zlib';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-const rec = join(dirname(fileURLToPath(import.meta.url)), 'rec');
+// rec/: frames v1.0 recordings (ContractTests checks every line of them); rec-v11/: live devnet streams with frames v1.1
+// messages (radio, market_book, crown, …) that the v1.0 contract does not list (D3: DevnetStreamTests, the 3D checks)
+for (const rec of ['rec', 'rec-v11'].map((d) => join(dirname(fileURLToPath(import.meta.url)), d)).filter((d) => existsSync(d)))
 for (const f of readdirSync(rec).filter((f) => f.endsWith('.jsonl.gz'))) {
   const gz = join(rec, f), out = join(rec, f.slice(0, -3));
   if (existsSync(out) && statSync(out).mtimeMs >= statSync(gz).mtimeMs) continue;

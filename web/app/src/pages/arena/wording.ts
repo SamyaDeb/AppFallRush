@@ -72,6 +72,12 @@ export const UI = {
   odds: 'odds',
   oddsCap: 'odds · test chips',
   oddsNote: 'crowd odds · devnet test chips, no real money',
+  /** D3: shown for a few seconds when the 3D page handed over (?why=): it says which view this is, nothing more. */
+  fallback: (why: string) => (why === 'context-lost' || why === 'no-webgl'
+    ? '2D view · this browser could not keep the 3D view running'
+    : why === 'load-failed' || why === 'load-stalled'
+      ? '2D view · the 3D view did not load'
+      : '2D view · the 3D view stopped, same match'),
 } as const;
 
 export const BANNED = ['fully on-chain', 'cheat-proof', 'trustless', 'hidden from everyone', 'proof of human', 'private er', 'sealed plans revealed'];

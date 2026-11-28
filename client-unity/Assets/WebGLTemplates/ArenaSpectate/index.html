@@ -15,7 +15,8 @@
   <canvas id="unity-canvas" tabindex="-1"></canvas>
   <div id="status">loading…</div>
   <script src="/arena-config.js" onerror="void 0"></script>
-  <script src="/arena-bridge.js"></script>
+  <!-- ?v= = this build's hashed loader name: a new build never runs against a cached older bridge -->
+  <script src="/arena-bridge.js?v={{{ LOADER_FILENAME }}}"></script>
   <script>
     // The hosted entry (/): Byte shows the 3D match (Akash, 27 Nov). /2d/ is the fallback (no WebGL, the context lost
     // twice, a failed load). Never gated on document.hidden; no click or audio needed to start (doc 08 §1).
@@ -33,6 +34,7 @@
       // the 2D page gets the resolved world / gateway / cluster explicitly (its own defaults are the page host)
       var to2d = function (why) {
         var p = new URLSearchParams(q); p.set('view', '2d'); p.set('why', why); p.set('world', world); p.set('ws', ws); if (chain) p.set('chain', chain);
+        try { if (window.ArenaUnity) window.ArenaUnity.Quit(); } catch (e) { /* already halted */ }
         location.replace('/2d/?' + p.toString());
       };
       var canvas = document.getElementById('unity-canvas');
@@ -41,6 +43,15 @@
       if (!probe.getContext('webgl2') && !probe.getContext('webgl')) return to2d('no-webgl');
       // the socket opens before Unity has loaded, so nothing is missed during the download
       window.ArenaBridge.connect(window.ArenaConfig.watchUrl, -1);
+      // D3: any uncaught Unity error, a load that stops progressing, or a halted loop → the 2D page (same world) with a
+      // short note (?why=crash | load-stalled | stalled). ?guard=0 turns it off (debugging the 3D build).
+      // a browser / CDN copy of an older arena-bridge.js has no ArenaGuard: crash fallback only, never a dead page
+      var guard = window.ArenaGuard ? new window.ArenaGuard({ to2d: to2d, bridge: window.ArenaBridge })
+        : { checkMs: 1000, started: false, onUnityError: function () { to2d('crash'); return true; }, onProgress: function () {}, onStarted: function () {}, check: function () {} };
+      window.ArenaGuardInstance = guard;
+      if (q.get('guard') !== '0') {
+        setInterval(function () { guard.check(); }, guard.checkMs);
+      }
       // T5: the first context loss reloads once, the second falls back to 2D (doc 08 §7). The count lives in
       // sessionStorage (in memory when that throws, e.g. a sandboxed iframe) and resets after 10 healthy minutes, so two
       // losses hours apart don't drop a long stream to 2D.
@@ -65,8 +76,10 @@
           productVersion: {{{ JSON.stringify(PRODUCT_VERSION) }}},
           matchWebGLToCanvasSize: true,
           devicePixelRatio: 1,
-        }, function (p) { document.getElementById('status').textContent = 'loading ' + Math.round(p * 100) + '%'; })
-          .then(function (u) { window.ArenaUnity = u; document.getElementById('status').remove(); })
+          // an uncaught error after start (Unity halts the instance): 2D instead of an alert() box over a dead canvas
+          errorHandler: q.get('guard') !== '0' ? guard.onUnityError : undefined,
+        }, function (p) { guard.onProgress(p); document.getElementById('status').textContent = 'loading ' + Math.round(p * 100) + '%'; })
+          .then(function (u) { window.ArenaUnity = u; guard.onStarted(); var st = document.getElementById('status'); if (st) st.remove(); })
           .catch(function () { to2d('load-failed'); });
       };
       s.onerror = function () { to2d('load-failed'); };

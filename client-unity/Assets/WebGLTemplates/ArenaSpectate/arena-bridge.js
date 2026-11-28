@@ -123,6 +123,7 @@
       w += size; n++;
       this.ring[this.head++] = null;
     }
+    this.lastDrainAt = now(); // Unity's loop is alive (ArenaGuard)
     if (this.head === this.ring.length) { this.ring = []; this.head = 0; }
     else if (this.head > 4096) { this.ring = this.ring.slice(this.head); this.head = 0; }
     return w;
@@ -130,7 +131,56 @@
 
   Bridge.prototype.pending = function () { return this.ring.length - this.head; };
 
+  /**
+   * D3: the 3D page's crash fallback. Unity halts the whole instance on an uncaught error (A6-spectator §7a: "Uncaught
+   * undefined" 3–8 s into a live devnet stream, the page then froze on an empty scene). The template wires:
+   *   createUnityInstance({ errorHandler: guard.onUnityError }) → 'crash' (returns true: no alert() box over the stream)
+   *   the loader's progress callback → guard.onProgress, its promise → guard.onStarted, and guard.check() every second.
+   * check(): before start, no load progress for `loadStallMs` → 'load-stalled'; after start, records wait in the ring
+   * while the page is visible and Unity has not drained for `stallMs` → 'stalled' (a halt that never reached the
+   * error handler). A hidden tab (Unity's loop stops by design) or a frozen page (timers stop: a gap between checks)
+   * restarts the clock instead. `fail` runs `to2d(why)` once.
+   */
+  function Guard(opts) {
+    this.to2d = opts.to2d;
+    this.bridge = opts.bridge;
+    this.now = opts.now || function () { return Date.now(); };
+    this.visible = opts.visible || function () { return !root.document || root.document.visibilityState !== 'hidden'; };
+    this.stallMs = opts.stallMs || 15000;
+    this.loadStallMs = opts.loadStallMs || 60000;
+    this.checkMs = opts.checkMs || 1000;
+    this.started = false;
+    this.done = false;
+    this.why = '';
+    this.mark = this.now();     // last sign of life (load progress before start, a drain after)
+    this.lastCheck = this.mark;
+    this.progress = -1;
+    var self = this;
+    this.onUnityError = function (message) { self.fail('crash', message); return true; };
+  }
+  Guard.prototype.fail = function (why, detail) {
+    if (this.done) return;
+    this.done = true;
+    this.why = why;
+    if (root.console && detail) root.console.warn('[arena] 3D stopped (' + why + '): ' + String(detail).slice(0, 300));
+    this.to2d(why);
+  };
+  Guard.prototype.onProgress = function (p) { if (p > this.progress) { this.progress = p; this.mark = this.now(); } };
+  Guard.prototype.onStarted = function () { this.started = true; this.mark = this.now(); };
+  Guard.prototype.check = function () {
+    if (this.done) return;
+    var t = this.now(), gap = t - this.lastCheck;
+    this.lastCheck = t;
+    // a frozen / suspended page: nothing ran, Unity included; it gets a fresh window to catch up
+    if (gap > 3 * this.checkMs || !this.visible()) { this.mark = t; return; }
+    if (!this.started) { if (t - this.mark > this.loadStallMs) this.fail('load-stalled'); return; }
+    var d = this.bridge && this.bridge.lastDrainAt || 0;
+    if (d > this.mark) this.mark = d;
+    if (this.bridge && this.bridge.pending() > 0 && t - this.mark > this.stallMs) this.fail('stalled');
+  };
+
   root.ArenaBridgeClass = Bridge;
-  if (typeof module !== 'undefined' && module.exports) module.exports = { Bridge: Bridge, classify: classify };
+  root.ArenaGuard = Guard;
+  if (typeof module !== 'undefined' && module.exports) module.exports = { Bridge: Bridge, classify: classify, Guard: Guard };
   else root.ArenaBridge = new Bridge();
 })(typeof globalThis !== 'undefined' ? globalThis : this);

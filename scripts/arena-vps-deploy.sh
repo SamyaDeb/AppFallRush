@@ -54,7 +54,7 @@ remote() {
     sed -n "/^# >>> $1\$/,/^# <<< $1\$/p" "$WORK/remote.sh"; echo "REMOTE"
   else
     # the script travels as an argument, not on stdin, so docker / curl inside it can never swallow the rest of it
-    "${SSH[@]}" "PHASE=$1 TAG=$TAG PURGE=$PURGE CARGO_JOBS=${ARENA_CARGO_JOBS:-1} LANDING_B64=${LANDING_B64:-} bash -c $(printf '%q' "$(cat "$WORK/remote.sh")")" < /dev/null
+    "${SSH[@]}" "PHASE=$1 TAG=$TAG PURGE=$PURGE CARGO_JOBS=${ARENA_CARGO_JOBS:-1} LANDING_B64=${LANDING_B64:-} UNITY_B64=${UNITY_B64:-} bash -c $(printf '%q' "$(cat "$WORK/remote.sh")")" < /dev/null
   fi
 }
 
@@ -209,10 +209,25 @@ if [ "$PHASE" = site ]; then
     elsif ($f =~ s/^(    location \/ \{\n)/$b\n$1/m) {}
     else { die "no location / in the site file\n" }
     print $f;' < "$AV" > "$NEW"
-  if cmp -s "$NEW" "$AV"; then say "nginx: landing block already current"
+  # the "arena unity" block (/Build/: Brotli files with Content-Encoding: br): replaced between its markers, else it
+  # replaces the older unmarked `location ^~ /Build/ { ... }` (with its comment line)
+  if [ -n "${UNITY_B64:-}" ]; then
+    UBLOCK=$(mktemp); printf '%s' "$UNITY_B64" | base64 -d > "$UBLOCK"
+    grep -q '^    # >>> arena unity' "$UBLOCK" || { say "unity block missing"; exit 3; }
+    NEW2=$(mktemp)
+    BLOCK="$UBLOCK" perl -e '
+      open(B, $ENV{BLOCK}) or die; local $/; my $b = <B>; close B; $b =~ s/\n*\z/\n/;
+      my $f = <STDIN>;
+      if ($f =~ s/^    # >>> arena unity.*?^    # <<< arena unity\n/$b/ms) {}
+      elsif ($f =~ s/^(?:    # Unity build[^\n]*\n)?    location \^~ \/Build\/ \{\n.*?^    \}\n/$b/ms) {}
+      else { die "no /Build/ location in the site file\n" }
+      print $f;' < "$NEW" > "$NEW2"
+    cat "$NEW2" > "$NEW"
+  fi
+  if cmp -s "$NEW" "$AV"; then say "nginx: landing + unity blocks already current"
   else
     cat "$NEW" > "$AV"
-    if nginx -t 2>&1; then systemctl reload nginx; say "nginx: landing block installed, reloaded"
+    if nginx -t 2>&1; then systemctl reload nginx; say "nginx: landing + unity blocks installed, reloaded"
     else cp -p "$BAK" "$AV"; say "nginx -t FAILED: restored $AV, not reloaded"; exit 4; fi
   fi
   say "site:    $(curl -sI -m 10 -H 'Host: app.fallrush.fun' http://127.0.0.1/ | head -1)"
@@ -262,6 +277,7 @@ case "$MODE" in
         | "${SSH[@]}" "rm -rf /var/www/arena-app.new && mkdir -m 755 /var/www/arena-app.new && cd /var/www/arena-app.new && $UNTAR && chmod -R u=rwX,go=rX . && rm -rf /var/www/arena-app.old && mv /var/www/arena-app /var/www/arena-app.old && mv /var/www/arena-app.new /var/www/arena-app && rm -rf /var/www/arena-app.old"
     fi
     LANDING_B64=$(sed -n '/^    # >>> arena landing/,/^    # <<< arena landing/p' "$ROOT/infra/arena/vps/nginx-arena-app.conf" | base64 | tr -d '\n')
+    UNITY_B64=$(sed -n '/^    # >>> arena unity/,/^    # <<< arena unity/p' "$ROOT/infra/arena/vps/nginx-arena-app.conf" | base64 | tr -d '\n')
     remote site
     ;;
   rollback) remote rollback ;;

@@ -1,4 +1,4 @@
-import { setCluster } from './wording.ts';
+import { setCluster, UI } from './wording.ts';
 // Entry of the Arena spectator page (its own Vite build, its own domain). Picks 3D vs 2D (viewmode.ts), opens the
 // frame stream, runs the playback clock. Starts with no click and no audio; never pauses on visibility (Byte
 // captures this tab: rendering keeps going on a timer when requestAnimationFrame is throttled).
@@ -44,6 +44,7 @@ async function boot() {
 function start2d(root: HTMLElement) {
   const { url } = streamUrl(location, (window as unknown as { ArenaDefaults?: { gateway?: string } }).ArenaDefaults?.gateway);
   const view = new Arena2D(root);
+  fallbackNote(root, new URLSearchParams(location.search).get('why'));
   const pb = new Playback();
   if (!url) { view.status = 'closed'; view.draw(pb, performance.now()); return; }
   const src = new FrameSource({ url, onMessage: (m) => pb.ingest(m, performance.now()), onStatus: (s) => { view.status = s; } });
@@ -55,6 +56,18 @@ function start2d(root: HTMLElement) {
   requestAnimationFrame(raf);
   setInterval(() => { if (performance.now() - lastFrame > 200) step(); }, 100);
   (window as unknown as { __arena?: unknown }).__arena = { pb, src }; // diagnostics (read-only use in tests)
+}
+
+/** D3: the 3D page switched here (?why=crash | stalled | load-failed | …): a short note, top centre (never the
+ *  bottom-right box Byte covers), gone after 10 s. */
+function fallbackNote(root: HTMLElement, why: string | null) {
+  if (!why || !/^[a-z-]{2,24}$/.test(why)) return;
+  const n = document.createElement('div');
+  n.className = 'fallback-note';
+  n.dataset.why = why;
+  n.textContent = UI.fallback(why);
+  root.appendChild(n);
+  setTimeout(() => n.remove(), 10000);
 }
 
 boot();

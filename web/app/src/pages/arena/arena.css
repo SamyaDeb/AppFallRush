@@ -75,3 +75,6 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: var(--sky); 
 .strip .fine .chainlbl:empty { display: none; }
 .endcard .tx.crown { color: var(--grape); font-family: var(--display); font-size: 15px; }
 .pop.k-bump b, .pop.k-near_miss b { color: var(--grape); }
+
+/* D3: the 3D → 2D hand-off note (main.ts fallbackNote), top centre under the strip */
+.fallback-note { position: fixed; top: calc(var(--strip) + 10px); left: 50%; transform: translateX(-50%); z-index: 5; background: var(--ink); color: var(--paper); font-size: 13px; padding: 5px 12px; border-radius: 99px; opacity: .92; pointer-events: none; white-space: nowrap; max-width: calc(100vw - 32px); overflow: hidden; text-overflow: ellipsis; }
