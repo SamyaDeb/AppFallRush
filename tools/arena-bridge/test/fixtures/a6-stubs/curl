@@ -1,0 +1,14 @@
+#!/bin/bash
+# a6-plan.test.ts stub: answers by the JSON-RPC method in the -d body. STUB_GENESIS overrides the genesis hash;
+# STUB_SLOT_BAD=1 makes getSlot an error body; getSlot otherwise advances 100 slots per call.
+body=""; prev=""
+for a in "$@"; do [ "$prev" = -d ] && body=$a; prev=$a; done
+echo "curl $body" >> "$STUB_MARKER"
+case "$body" in
+  *getGenesisHash*) echo "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":\"${STUB_GENESIS:-EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG}\"}" ;;
+  *getAccountInfo*) echo '{"jsonrpc":"2.0","id":1,"result":{"context":{"slot":1},"value":null}}' ;;
+  *getSlot*)
+    if [ -n "${STUB_SLOT_BAD:-}" ]; then echo '{"jsonrpc":"2.0","id":1,"error":{"code":429,"message":"rate"}}'
+    else c=$(cat "$STUB_DIR/slot" 2>/dev/null || echo 1000); echo $((c + 100)) > "$STUB_DIR/slot"; echo "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":$c}"; fi ;;
+  *) exit 7 ;;
+esac

@@ -1,0 +1,44 @@
+# infra/arena: the Arena gateway (services/arena-gateway, Rust). DRAFT, NOT INSTALLED (Phase F step 3; needs M-7).
+# Binds loopback only; Caddy (../Caddyfile) is the public TLS front. Secrets come from the env file, never the unit.
+[Unit]
+Description=Fall Rush Arena gateway
+After=network-online.target arena-bridge.service
+Wants=network-online.target arena-bridge.service
+
+[Service]
+Type=simple
+User=arena
+Group=arena
+WorkingDirectory=/opt/arena/current/services/arena-gateway
+# names only in the repo: infra/arena/env/gateway.env.example; real values in /etc/arena/gateway.env (0600 arena)
+EnvironmentFile=/etc/arena/gateway.env
+Environment=ARENA_BIND=127.0.0.1:8790
+Environment=ARENA_MAPS_DIR=/opt/arena/current/maps
+Environment=ARENA_STATE_DIR=/var/lib/arena/gateway
+Environment=ARENA_CHAIN=bridge
+Environment=ARENA_BRIDGE_URL=http://127.0.0.1:8791
+ExecStart=/opt/arena/current/services/arena-gateway/target/release/arena-gateway
+# Never restart mid-match on purpose (it closes spectator sockets; worlds resume from the state dir)
+Restart=on-failure
+RestartSec=5
+StateDirectory=arena/gateway
+LogsDirectory=arena
+StandardOutput=append:/var/log/arena/gateway.log
+StandardError=append:/var/log/arena/gateway.log
+# hardening
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=
+ReadWritePaths=/var/lib/arena/gateway /var/log/arena
+ReadOnlyPaths=/etc/arena
+MemoryMax=1G
+
+[Install]
+WantedBy=multi-user.target

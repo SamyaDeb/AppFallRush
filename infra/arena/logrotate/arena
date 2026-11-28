@@ -1,0 +1,14 @@
+# infra/arena: /etc/logrotate.d/arena. The services append to /var/log/arena/*.log; copytruncate keeps the open file
+# handles valid without a restart (never restart the gateway mid-match). 14 days kept: the proof copies what it needs.
+/var/log/arena/*.log {
+    daily
+    rotate 14
+    maxsize 100M
+    compress
+    delaycompress
+    missingok
+    notifempty
+    copytruncate
+    su arena arena
+    create 0640 arena arena
+}

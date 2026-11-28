@@ -11,6 +11,7 @@ import { join } from "node:path";
 import { ARENA_PROGRAM_ID, DELEGATION_PROGRAM, MAGIC_CONTEXT, MAGIC_PROGRAM, Pdas, cuLimit, disc, u32, u8 } from "../src/ix.ts";
 import { Rpc, httpTransport } from "../src/rpc.ts";
 import { sleep } from "../src/util.ts";
+export { MAP_STEMS } from "./plan.ts"; // Arena::maps order (the A6 plan and setup.ts share it)
 
 export const ROOT = new URL("../../../", import.meta.url).pathname;
 export const BASE_URL = process.env.R5_BASE_RPC ?? "http://127.0.0.1:8899";
@@ -19,11 +20,11 @@ export const base = new Rpc(httpTransport(BASE_URL, 15_000), "base");
 export const er = new Rpc(httpTransport(ER_URL, 15_000), "er");
 export const PROGRAM = ARENA_PROGRAM_ID;
 export const P = new Pdas(PROGRAM);
-export const VALIDATOR = new PublicKey("mAGicPQYBMvcYveUZA5F5UNNwyHvfYh5xkLS2Fr1mev");
+/** the rollup validator the set-up delegates to (local stack default; A6 devnet: R5_VALIDATOR = devnet-as) */
+export const VALIDATOR = new PublicKey(process.env.R5_VALIDATOR ?? "mAGicPQYBMvcYveUZA5F5UNNwyHvfYh5xkLS2Fr1mev");
 export const CORE = new PublicKey("CoREENxT6tW1HoK8ypY1SxRMZTcVPm7R94rH4PZNhX7d");
 export const N = 12;
 export const MARKETS = 5;
-export const MAP_STEMS = ["BlockPartyDash", "GooTower", "StarScramble", "CrumbleShelf", "Lobby"]; // Arena::maps order
 export const OP = { INIT_CHIPS: 1, FAUCET: 2, INIT_ECON: 5, OPEN_MARKETS: 6, PLACE_BET: 7, SETTLE: 8, BUY_DROP: 9, WRITE_RECEIPT: 10, MINT_REWARDS: 11 } as const;
 export const ONE_RUSH = 1_000_000n;
 
@@ -170,6 +171,7 @@ export async function waitFor<T>(f: () => Promise<T | null | undefined | false>,
   return null;
 }
 export async function airdrop(to: PublicKey, sol: number) {
+  if (process.env.R5_NET === "devnet") throw new Error("airdrop: never on devnet (A6: the owner funds the wallets)");
   const sig = await base.t("requestAirdrop", [to.toBase58(), Math.round(sol * 1e9)]);
   await waitFor(async () => { const s = (await base.getSignatureStatuses([sig]))[0]; return s && s.confirmationStatus !== "processed"; }, 30_000);
 }

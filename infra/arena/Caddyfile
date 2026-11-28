@@ -1,0 +1,64 @@
+# infra/arena/Caddyfile: the only public listener (80/443, automatic TLS). DRAFT. Hostnames are placeholders the owner
+# picks (M-7; never fallrush.fun): ARENA_DOMAIN (gateway API + spectator SSE/WebSocket), SPECTATOR_DOMAIN (the static
+# spectator site Byte embeds: 3D at /, 2D fallback at /2d/), RELAY_DOMAIN (phone wss://). GATEWAY_ORIGIN = the origin
+# the spectator may connect to (e.g. wss://<ARENA_DOMAIN>). The bridge (8791) is never proxied.
+{$ARENA_DOMAIN} {
+	encode gzip
+	# the gateway's public API: /v1/*, /replay, /healthz; WebSocket upgrades for /v1/watch/ pass through
+	@internal path /internal/* /metrics
+	respond @internal 404
+	reverse_proxy 127.0.0.1:8790 {
+		flush_interval -1
+	}
+	log {
+		output file /var/log/caddy/arena-access.log {
+			roll_size 50MiB
+			roll_keep 10
+		}
+	}
+}
+
+{$RELAY_DOMAIN} {
+	reverse_proxy 127.0.0.1:8788
+	log {
+		output file /var/log/caddy/relay-access.log {
+			roll_size 50MiB
+			roll_keep 10
+		}
+	}
+}
+
+# The spectator (doc 08 §8; same rules as tools/arena-frames/deploy/_headers and nginx-arena.conf): the site assembled by
+# tools/arena-frames/deploy/assemble-site.mjs. The CSP is an HTTP header (Byte ignores a <meta> CSP): only Byte may frame
+# it; the page may connect only to itself and the gateway.
+{$SPECTATOR_DOMAIN} {
+	root * /srv/arena-spectator
+	encode gzip
+	header {
+		Content-Security-Policy "frame-ancestors https://app.bytearena.fun https://bytearena.fun; connect-src 'self' blob: data: {$GATEWAY_ORIGIN}"
+		Access-Control-Allow-Origin "*"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+	# hashed file names (ArenaBuild nameFilesAsHashes; the 2D build's assets): cache for a year
+	@immutable path /Build/* /2d/assets/*
+	header @immutable Cache-Control "public, max-age=31536000, immutable"
+	@entry path / /index.html /2d/ /2d/index.html
+	header @entry Cache-Control "no-cache"
+	# the 2D fallback (the 3D page switches to /2d/?…&why=<reason> on a GPU / context loss)
+	handle /2d/* {
+		try_files {path} {path}/ /2d/index.html
+		file_server
+	}
+	handle {
+		try_files {path} {path}/ /index.html
+		file_server
+	}
+	log {
+		output file /var/log/caddy/spectator-access.log {
+			roll_size 50MiB
+			roll_keep 10
+		}
+	}
+}

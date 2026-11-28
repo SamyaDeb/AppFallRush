@@ -5,11 +5,16 @@
 //   the drop buyer's ChipBalance (init + delegate + faucet) → SOL for the bridge's payers.
 // Env: R5_STATE (keys dir parent, outside the repo), R5_ARENAS (5,6), R5_PARTS (1), R5_LEAD (13), R5_PAYERS (pubkeys to
 // fund, comma list). Prints a JSON summary (public keys and signatures only).
+// A6 devnet (scripts/a6-devnet.sh --execute only): R5_NET=devnet → no airdrop of any kind (the harness buyer, the
+// payers), R5_ADMIN (the upgrade authority: signs initialize_config), R5_AUTHORITY (the game authority), R5_SLOT_MS
+// (measured), R5_TREASURY_LAMPORTS, R5_VALIDATOR, R5_BASE_RPC / R5_ER_RPC. The account list and its order come from
+// plan.ts (the dry run prints the same list).
 import { Keypair, PublicKey, SystemProgram } from "@solana/web3.js";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { E, I, MAP_STEMS, MARKETS, N, P, ROOT, X, airdrop, base, configHash, er, info, loadKp, must, send, sha256, waitFor } from "./lib.ts";
+import { E, I, MAP_STEMS, MARKETS, N, P, X, airdrop, base, configHash, er, info, loadKp, must, send, waitFor } from "./lib.ts";
+import { INPUT_PER_TX, MAP_CHUNK, delegations, mapBlobs, mapSpace } from "./plan.ts";
 import { DELEGATION_PROGRAM } from "../src/ix.ts";
 
 const STATE = process.env.R5_STATE ?? join(homedir(), ".local/state/fall-rush/arena-r5");
@@ -18,8 +23,17 @@ mkdirSync(KEYS, { recursive: true, mode: 0o700 });
 const ARENAS = (process.env.R5_ARENAS ?? "5,6").split(",").map(Number);
 const PARTS = Number(process.env.R5_PARTS ?? 1);
 const LEAD = Number(process.env.R5_LEAD ?? 13);
+const NET = process.env.R5_NET ?? "local";
+if (NET !== "local" && NET !== "devnet") throw new Error("R5_NET: local | devnet");
+const DEVNET = NET === "devnet";
+const SLOT_MS = Number(process.env.R5_SLOT_MS ?? 50);
+const TREASURY = Number(process.env.R5_TREASURY_LAMPORTS ?? 2_000_000_000);
+if (DEVNET && (!process.env.R5_ADMIN || !process.env.R5_AUTHORITY || !process.env.R5_VALIDATOR || !process.env.R5_BASE_RPC || !process.env.R5_ER_RPC || !process.env.R5_SLOT_MS || !process.env.R5_TREASURY_LAMPORTS)) throw new Error("R5_NET=devnet needs R5_ADMIN, R5_AUTHORITY, R5_VALIDATOR, R5_BASE_RPC, R5_ER_RPC, R5_SLOT_MS, R5_TREASURY_LAMPORTS");
+if (!(SLOT_MS >= 1 && SLOT_MS <= 255)) throw new Error("R5_SLOT_MS: 1..255");
 const wallet = loadKp(process.env.R5_AUTHORITY ?? join(homedir(), ".config/solana/id.json"));
 const auth = wallet.publicKey;
+/** the config admin = the program's upgrade authority (local: the same wallet) */
+const admin = process.env.R5_ADMIN ? loadKp(process.env.R5_ADMIN) : wallet;
 const out: any = { authority: auth.toBase58(), arenas: {}, sigs: {} };
 const t0 = Date.now();
 
@@ -34,27 +48,23 @@ export function stateKey(name: string): Keypair {
 
 // 1. config
 if (!(await info(base, P.config()))) {
-  out.sigs.config = await must(base, [I.initializeConfig(auth, auth, configHash("ruleset_v1.json"), configHash("map_pool_v1.json"))], [wallet], "initialize_config");
+  out.sigs.config = await must(base, [I.initializeConfig(admin.publicKey, auth, configHash("ruleset_v1.json"), configHash("map_pool_v1.json"))], [admin], "initialize_config");
 }
 // 2. maps (sealed against maps/map_blob_hashes_v1.txt)
-const hashes = Object.fromEntries(readFileSync(join(ROOT, "maps/map_blob_hashes_v1.txt"), "utf8").split("\n").filter((l) => l.trim() && !l.startsWith("#")).map((l) => { const [h, f] = l.trim().split(/\s+/); return [f.replace(/^.*\//, "").replace(".mapblob", ""), h]; }));
 const maps: PublicKey[] = [];
-for (const stem of MAP_STEMS) {
-  const blob = readFileSync(join(ROOT, `maps/${stem}.mapblob`));
-  const want = hashes[stem];
-  if (sha256(blob).toString("hex") !== want) throw new Error(`${stem}: blob hash differs from map_blob_hashes_v1.txt`);
+for (const { stem, blob, hash: want } of mapBlobs()) {
   const kp = stateKey(`map-${stem}`);
   maps.push(kp.publicKey);
   let a = await info(base, kp.publicKey);
   if (a && a.data[44] === 1) continue;
   if (!a) {
-    const space = 80 + blob.length;
+    const space = mapSpace(blob.length);
     const lamports = await base.t("getMinimumBalanceForRentExemption", [space]);
     await must(base, [SystemProgram.createAccount({ fromPubkey: auth, newAccountPubkey: kp.publicKey, lamports, space, programId: P.program })], [wallet, kp], `create map ${stem}`);
     a = await waitFor(() => info(base, kp.publicKey), 30_000);
   }
   const mapId = stem === "Lobby" ? 254 : MAP_STEMS.indexOf(stem);
-  const CH = 900;
+  const CH = MAP_CHUNK;
   for (let o = 0; o < blob.length; o += CH) {
     const have = a!.data.subarray(80 + o, 80 + Math.min(blob.length, o + CH));
     if (a!.data[0] !== 0 && have.equals(blob.subarray(o, o + CH))) continue;
@@ -68,20 +78,21 @@ for (const id of ARENAS) {
   const arena = P.arena(id);
   const s: any = (out.arenas[id] = { arena: arena.toBase58() });
   if (!(await info(base, arena))) s.init = await must(base, [I.initArena(auth, id, PARTS)], [wallet], `init_arena ${id}`);
-  for (let k = 0; k < N; k += 4) {
+  for (let k = 0; k < N; k += INPUT_PER_TX) {
     const todo = [];
-    for (let j = k; j < k + 4; j++) if (!(await info(base, P.input(arena, j)))) todo.push(I.initInput(auth, id, j));
+    for (let j = k; j < k + INPUT_PER_TX; j++) if (!(await info(base, P.input(arena, j)))) todo.push(I.initInput(auth, id, j));
     if (todo.length) await must(base, todo, [wallet], `init_input ${id}/${k}`);
   }
   const ai = await info(base, arena);
-  if (ai && ai.owner === P.program.toBase58()) s.setArena = await must(base, [I.setArena(auth, id, maps, PARTS, 50)], [wallet], `set_arena ${id}`);
-  const del: [number, number, PublicKey][] = [[0, 0, arena], [1, 0, P.world(arena)], [2, 0, P.evlog(arena)], ...Array.from({ length: N }, (_, j) => [3, j, P.input(arena, j)] as [number, number, PublicKey])];
+  if (ai && ai.owner === P.program.toBase58()) s.setArena = await must(base, [I.setArena(auth, id, maps, PARTS, SLOT_MS)], [wallet], `set_arena ${id}`);
   // econ (W3c review M2: the gated start needs them; v1.2-P: the DropQueue for advance_beat / crank, markets for bets)
   for (let k = 0; k <= MARKETS; k++) {
     const acc = k < MARKETS ? X.market(id, k) : P.drops(arena);
     if (!(await info(base, acc))) await must(base, [E.initEcon(auth, id, k)], [wallet], `init_econ ${id}/${k}`);
-    del.push([k < MARKETS ? 4 : 5, k < MARKETS ? k : 0, acc]);
   }
+  // plan.ts order: arena, world, event log, 12 inputs, 5 markets, the DropQueue
+  const pdaOf = (kind: number, slot: number) => [arena, P.world(arena), P.evlog(arena), P.input(arena, slot), X.market(id, slot), P.drops(arena)][kind];
+  const del: [number, number, PublicKey][] = delegations().map((d) => [d.kind, d.slot, pdaOf(d.kind, d.slot)]);
   let n = 0;
   for (const [kind, slot, k] of del) {
     const a = await waitFor(() => info(base, k), 30_000);
@@ -99,8 +110,9 @@ for (const id of ARENAS) {
 }
 // 4. treasury (Core asset rent in mint_rewards: the W3c Crown)
 const tb = await base.t("getBalance", [X.treasury().toBase58(), { commitment: "confirmed" }]);
-if (tb.value < 1_000_000_000) out.sigs.treasury = await must(base, [SystemProgram.transfer({ fromPubkey: auth, toPubkey: X.treasury(), lamports: 2_000_000_000 - tb.value })], [wallet], "fund treasury");
-// 5. the drop buyer / bettor (harness key, holds chips only on this local stack)
+if (tb.value < TREASURY / 2) out.sigs.treasury = await must(base, [SystemProgram.transfer({ fromPubkey: auth, toPubkey: X.treasury(), lamports: TREASURY - tb.value })], [wallet], "fund treasury");
+// 5. the drop buyer / bettor (harness key, holds chips only on this local stack; never on devnet: no airdrop there)
+if (DEVNET) { out.ms = Date.now() - t0; writeFileSync(join(STATE, "setup.json"), JSON.stringify(out, null, 1)); console.log(JSON.stringify(out)); process.exit(0); }
 const buyer = stateKey("buyer");
 out.buyer = buyer.publicKey.toBase58();
 await airdrop(buyer.publicKey, 5);

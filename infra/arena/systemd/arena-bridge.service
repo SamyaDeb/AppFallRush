@@ -1,0 +1,47 @@
+# infra/arena: the chain bridge (tools/arena-bridge, Node 24). DRAFT, NOT INSTALLED (Phase F step 3; needs M-7 and the
+# bridge's devnet switch: startFromEnv refuses ARENA_NET != local until Phase F step 3 adds it).
+# Binds loopback only (the gateway is its only client). Holds the game authority, the 2 payers and the seat master.
+[Unit]
+Description=Fall Rush Arena chain bridge
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=arena
+Group=arena
+WorkingDirectory=/opt/arena/current/tools/arena-bridge
+# names only in the repo: infra/arena/env/bridge.env.example; real values in /etc/arena/bridge.env (0600 arena).
+# The bridge also reads ARENA_BRIDGE_ENV_FILE itself (and checks it is 0600): point it at the same file.
+EnvironmentFile=/etc/arena/bridge.env
+Environment=ARENA_BRIDGE_ENV_FILE=/etc/arena/bridge.env
+Environment=ARENA_BRIDGE_PORT=8791
+Environment=ARENA_BRIDGE_DATA=/var/lib/arena/bridge
+Environment=NODE_ENV=production
+ExecStart=/usr/bin/node src/main.ts
+# SIGTERM: the bridge stops its loops and closes the WAL (main.ts); resume reads the WAL + chain
+KillSignal=SIGTERM
+TimeoutStopSec=30
+Restart=on-failure
+RestartSec=5
+StateDirectory=arena/bridge
+LogsDirectory=arena
+StandardOutput=append:/var/log/arena/bridge.log
+StandardError=append:/var/log/arena/bridge.log
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=
+ReadWritePaths=/var/lib/arena/bridge /var/log/arena
+# keypairs (0600 arena) and the seat master live here, never in /opt or the repo
+ReadOnlyPaths=/etc/arena
+MemoryMax=1G
+
+[Install]
+WantedBy=multi-user.target

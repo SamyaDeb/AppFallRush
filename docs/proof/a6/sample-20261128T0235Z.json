@@ -1,0 +1,82 @@
+{
+ "at": "2026-11-28T02:35:09.807Z",
+ "devnet": {
+  "slots": 86,
+  "seconds": 20.237,
+  "slotMs": 235.31,
+  "blockhashMs": {
+   "p50": 95,
+   "p95": 284,
+   "max": 284
+  },
+  "validBlocksAhead": -12917822,
+  "slotNow": 527079364
+ },
+ "devnet-as": {
+  "slots": 2022,
+  "seconds": 20.538,
+  "slotMs": 10.16,
+  "blockhashMs": {
+   "p50": 76,
+   "p95": 226,
+   "max": 226
+  },
+  "validBlocksAhead": 6000,
+  "slotNow": 1185726709
+ },
+ "rent": {
+  "0": 650240,
+  "36": 833120,
+  "67": 990600,
+  "73": 1021080,
+  "82": 1066800,
+  "95": 1132840,
+  "96": 1137920,
+  "98": 1148080,
+  "100": 1158240,
+  "151": 1417320,
+  "416": 2763520,
+  "568": 3535680,
+  "1408": 7802880,
+  "1624": 8900160,
+  "2256": 12110720,
+  "3288": 17353280,
+  "6448": 33406080,
+  "7068": 36555680,
+  "17880": 91480640,
+  "18468": 94467680,
+  "43640": 222341440,
+  "53816": 274035520,
+  "1450045": 7366878840,
+  "1500045": 7620878840
+ },
+ "feeForMessage1Sig": 5000,
+ "accounts": {
+  "7KUtUjMqAB2dy5e15DDdcSPkXCtSNuxX7d3Ef6aGgwv4": null,
+  "DELeGGvXpWV2fqJUhqcF5ZSYMS4JTLjteaAMARRSaeSh": {
+   "owner": "BPFLoaderUpgradeab1e11111111111111111111111",
+   "executable": true,
+   "space": 36
+  },
+  "CoREENxT6tW1HoK8ypY1SxRMZTcVPm7R94rH4PZNhX7d": {
+   "owner": "BPFLoaderUpgradeab1e11111111111111111111111",
+   "executable": true,
+   "space": 36
+  },
+  "ComtrB2KEaWgXsW1dhr1xYL4Ht4Bjj3gXnnL6KMdABq": {
+   "owner": "BPFLoaderUpgradeab1e11111111111111111111111",
+   "executable": true,
+   "space": 36
+  },
+  "Vrf1RNUjXmQGjmQrQLvJHs9SNkvDJEsRVFPkfSQUwGz": {
+   "owner": "BPFLoaderUpgradeab1e11111111111111111111111",
+   "executable": true,
+   "space": 36
+  },
+  "KeyspM2ssCJbqUhQ4k7sveSiY4WjnYsrXkC8oDbwde5": {
+   "owner": "BPFLoaderUpgradeab1e11111111111111111111111",
+   "executable": true,
+   "space": 36
+  }
+ }
+}

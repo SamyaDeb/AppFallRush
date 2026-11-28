@@ -1,0 +1,4 @@
+#!/bin/bash
+# a6-plan.test.ts stub: never reads the key file. program.json derives the Arena id, every other file a fake name.
+echo "keygen $*" >> "$STUB_MARKER"
+case "$(basename "$2")" in program.json) echo 7KUtUjMqAB2dy5e15DDdcSPkXCtSNuxX7d3Ef6aGgwv4 ;; *) echo "Wallet$(basename "$2" .json)" ;; esac

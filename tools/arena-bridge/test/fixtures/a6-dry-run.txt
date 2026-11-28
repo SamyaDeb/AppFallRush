@@ -1,0 +1,134 @@
+# scripts/a6-devnet.sh --dry-run: NOTHING IS SENT. program 7KUtUjMqAB2dy5e15DDdcSPkXCtSNuxX7d3Ef6aGgwv4 on https://api.devnet.solana.com, rollup https://devnet-as.magicblock.app (validator MAS1Dt9qreoRMQ14YQuhg8UTZMMzDdKhmkZMECCzk57)
+# wallet roles (paths only; existence checked, contents never read here)
+  deployer        MISSING  /nonexistent/arena-devnet/deployer.json   (pays the deploy + config; = upgrade authority)
+  program-id      MISSING  /nonexistent/arena/fall_rush_arena-keypair.json   (must derive 7KUtUjMqAB2dy5e15DDdcSPkXCtSNuxX7d3Ef6aGgwv4)
+  game-authority  MISSING  /nonexistent/devnet-game-authority.json   (config game authority = bridge authority; pays the set-up)
+  decide-payer    MISSING  /nonexistent/arena-devnet/bridge-decide-payer.json   (bridge decision lane + Solana lane fee payer)
+  crank-payer     MISSING  /nonexistent/arena-devnet/bridge-crank-payer.json   (bridge crank lane, rollup only)
+  seat-master     MISSING  /nonexistent/arena-devnet/seat-master.env   (32-byte HKDF master, CP-03; holds no SOL)
+  house-claim     MISSING  /nonexistent/arena-devnet/house-claim.pub   (FIN-01: ONE public key of the claim-only wallet)
+
+# A6 devnet plan (dry run): fall_rush_arena .so 1,405,008 B, --max-len 1,500,000, arenas 1,2, 10 matches budgeted; rent: recorded getMinimumBalanceForRentExemption table (rent-devnet.json)
+# Nothing below is sent by --dry-run. Signers are roles, never keys. SOL amounts are devnet SOL.
+
+## deploy
+ 1. [solana] create buffer (rent = program data at max-len)  | tx 1 | signers deployer + buffer (fee payer deployer) | fee 0.000010
+      + buffer: 1405045 B, rent 7.620879 (transient; drained back to the deployer by the deploy instruction) paid by deployer
+ 2. [solana] write .so (1,405,008 B in ≈ 960 B chunks)  | tx 1464 | signers deployer (fee payer deployer) | fee 0.007320
+ 3. [solana] deploy with max-len 1,500,000 (program + program data)  | tx 1 | signers deployer + program-id (fee payer deployer) | fee 0.000010
+      + program: 36 B, rent 0.000833 (locked) paid by deployer
+      + program data: 1500045 B, rent 7.620879 (refundable; `solana program close` (ends the program for good)) paid by deployer
+      ~ buffer drained: -7.620879 (transient)
+
+## config
+ 4. [solana] initialize_config (admin = upgrade authority)  | tx 1 | signers deployer (fee payer deployer) | fee 0.000005
+      + config: 151 B, rent 0.001417 (locked) paid by deployer
+
+## maps
+ 5. [solana] create map BlockPartyDash  | tx 1 | signers game-authority + map-key (fee payer game-authority) | fee 0.000010
+      + map BlockPartyDash: 53816 B, rent 0.274036 (locked) paid by game-authority
+ 6. [solana] upload_map_chunk BlockPartyDash (900 B each)  | tx 60 | signers game-authority (fee payer game-authority) | fee 0.000300
+ 7. [solana] seal_map BlockPartyDash  | tx 1 | signers game-authority (fee payer game-authority) | fee 0.000005
+ 8. [solana] create map GooTower  | tx 1 | signers game-authority + map-key (fee payer game-authority) | fee 0.000010
+      + map GooTower: 43640 B, rent 0.222341 (locked) paid by game-authority
+ 9. [solana] upload_map_chunk GooTower (900 B each)  | tx 49 | signers game-authority (fee payer game-authority) | fee 0.000245
+10. [solana] seal_map GooTower  | tx 1 | signers game-authority (fee payer game-authority) | fee 0.000005
+11. [solana] create map StarScramble  | tx 1 | signers game-authority + map-key (fee payer game-authority) | fee 0.000010
+      + map StarScramble: 17880 B, rent 0.091481 (locked) paid by game-authority
+12. [solana] upload_map_chunk StarScramble (900 B each)  | tx 20 | signers game-authority (fee payer game-authority) | fee 0.000100
+13. [solana] seal_map StarScramble  | tx 1 | signers game-authority (fee payer game-authority) | fee 0.000005
+14. [solana] create map CrumbleShelf  | tx 1 | signers game-authority + map-key (fee payer game-authority) | fee 0.000010
+      + map CrumbleShelf: 18468 B, rent 0.094468 (locked) paid by game-authority
+15. [solana] upload_map_chunk CrumbleShelf (900 B each)  | tx 21 | signers game-authority (fee payer game-authority) | fee 0.000105
+16. [solana] seal_map CrumbleShelf  | tx 1 | signers game-authority (fee payer game-authority) | fee 0.000005
+17. [solana] create map Lobby  | tx 1 | signers game-authority + map-key (fee payer game-authority) | fee 0.000010
+      + map Lobby: 7068 B, rent 0.036556 (locked) paid by game-authority
+18. [solana] upload_map_chunk Lobby (900 B each)  | tx 8 | signers game-authority (fee payer game-authority) | fee 0.000040
+19. [solana] seal_map Lobby  | tx 1 | signers game-authority (fee payer game-authority) | fee 0.000005
+
+## arena 1
+20. [solana] init_arena (arena, world, event log)  | tx 1 | signers game-authority (fee payer game-authority) | fee 0.000005
+      + arena: 1624 B, rent 0.008900 (locked) paid by game-authority
+      + world: 2256 B, rent 0.012111 (locked) paid by game-authority
+      + event log: 6448 B, rent 0.033406 (locked) paid by game-authority
+21. [solana] init_input × 12 (4 per tx)  | tx 3 | signers game-authority (fee payer game-authority) | fee 0.000015
+      + InputBuf × 12: 568 B each, rent 0.042428 (locked) paid by game-authority
+22. [solana] set_arena (maps, parts, slot_ms)  | tx 1 | signers game-authority (fee payer game-authority) | fee 0.000005
+23. [solana] init_econ × 6 (5 Markets + DropQueue)  | tx 6 | signers game-authority (fee payer game-authority) | fee 0.000030
+      + Market × 5: 3288 B each, rent 0.086766 (locked) paid by game-authority
+      + DropQueue: 416 B, rent 0.002764 (locked) paid by game-authority
+24. [solana] delegate_sim × 21 to the rollup validator (1 per tx)  | tx 21 | signers game-authority (fee payer game-authority) | fee 0.000105
+      + delegation record × 21: 96 B each, rent 0.023896 (locked; returned on undelegation (none planned)) paid by game-authority
+      + delegation metadata × 1: 67 B each, rent 0.000991 (locked; returned on undelegation (none planned)) paid by game-authority
+      + delegation metadata × 2: 98 B each, rent 0.002296 (locked; returned on undelegation (none planned)) paid by game-authority
+      + delegation metadata × 1: 95 B each, rent 0.001133 (locked; returned on undelegation (none planned)) paid by game-authority
+      + delegation metadata × 12: 100 B each, rent 0.013899 (locked; returned on undelegation (none planned)) paid by game-authority
+      + delegation metadata × 5: 73 B each, rent 0.005105 (locked; returned on undelegation (none planned)) paid by game-authority
+      ~ delegation buffer (largest: 6448 B, opened and closed in its tx): 6448 B (transient)
+25. [rollup] set_input_lead 13  | tx 1 | signers game-authority (fee payer game-authority) | fee 0.000000
+
+## arena 2
+26. [solana] init_arena (arena, world, event log)  | tx 1 | signers game-authority (fee payer game-authority) | fee 0.000005
+      + arena: 1624 B, rent 0.008900 (locked) paid by game-authority
+      + world: 2256 B, rent 0.012111 (locked) paid by game-authority
+      + event log: 6448 B, rent 0.033406 (locked) paid by game-authority
+27. [solana] init_input × 12 (4 per tx)  | tx 3 | signers game-authority (fee payer game-authority) | fee 0.000015
+      + InputBuf × 12: 568 B each, rent 0.042428 (locked) paid by game-authority
+28. [solana] set_arena (maps, parts, slot_ms)  | tx 1 | signers game-authority (fee payer game-authority) | fee 0.000005
+29. [solana] init_econ × 6 (5 Markets + DropQueue)  | tx 6 | signers game-authority (fee payer game-authority) | fee 0.000030
+      + Market × 5: 3288 B each, rent 0.086766 (locked) paid by game-authority
+      + DropQueue: 416 B, rent 0.002764 (locked) paid by game-authority
+30. [solana] delegate_sim × 21 to the rollup validator (1 per tx)  | tx 21 | signers game-authority (fee payer game-authority) | fee 0.000105
+      + delegation record × 21: 96 B each, rent 0.023896 (locked; returned on undelegation (none planned)) paid by game-authority
+      + delegation metadata × 1: 67 B each, rent 0.000991 (locked; returned on undelegation (none planned)) paid by game-authority
+      + delegation metadata × 2: 98 B each, rent 0.002296 (locked; returned on undelegation (none planned)) paid by game-authority
+      + delegation metadata × 1: 95 B each, rent 0.001133 (locked; returned on undelegation (none planned)) paid by game-authority
+      + delegation metadata × 12: 100 B each, rent 0.013899 (locked; returned on undelegation (none planned)) paid by game-authority
+      + delegation metadata × 5: 73 B each, rent 0.005105 (locked; returned on undelegation (none planned)) paid by game-authority
+      ~ delegation buffer (largest: 6448 B, opened and closed in its tx): 6448 B (transient)
+31. [rollup] set_input_lead 13  | tx 1 | signers game-authority (fee payer game-authority) | fee 0.000000
+
+## treasury
+32. [solana] fund the treasury PDA (Crown asset rent)  | tx 1 | signers game-authority (fee payer game-authority) | fee 0.000005
+      ~ treasury: 0.100000 (spent; ≈ 0.0042 SOL per Crown into its Core asset; the rest stays in the PDA)
+
+## matches (bridge)
+33. [solana] create_match × 10 (fee: decide payer)  | tx 10 | signers decide-payer + game-authority (fee payer decide-payer) | fee 0.000100
+      + Match × 10: 1408 B each, rent 0.078029 (locked; never closed (the vault record, vault.rs)) paid by game-authority
+34. [solana] delegate_match × 10  | tx 10 | signers decide-payer + game-authority (fee payer decide-payer) | fee 0.000100
+      + Match delegation record × 10: 96 B each, rent 0.011379 (refundable; returned at the finalize's undelegation) paid by game-authority
+      + Match delegation metadata × 10: 82 B each, rent 0.010668 (refundable; returned at the finalize's undelegation) paid by game-authority
+35. [solana] dropq_topup × 2 (first match of each arena; 12 matches of fee-vault commits)  | tx 2 | signers decide-payer (fee payer decide-payer) | fee 0.000010
+      ~ drop queue 1 top-up: 0.072000 (spent; fee-vault commits, 6 × 0.001 SOL per match from the 26th commit)
+      ~ drop queue 2 top-up: 0.072000 (spent; fee-vault commits, 6 × 0.001 SOL per match from the 26th commit)
+36. [rollup] undelegation of each Match at finalize (MagicBlock fee, upper bound) × 10  | tx 10 | signers decide-payer (fee payer decide-payer) | fee 0.000000
+      ~ undelegation fees: 0.070000 (spent; [CHECK] who is debited, on the first devnet match)
+37. [solana] claim_crown × 1 (FIN-01: the house claim-only wallet, fee only)  | tx 1 | signers house-claim (fee payer house-claim) | fee 0.000005
+
+## totals
+transactions: 1735 (1723 on Solana devnet)
+fees: 0.008750 SOL
+locked (rent kept in accounts): 1.266551 SOL
+refundable (program data via program close; match delegation records at undelegation): 7.642926 SOL
+spent (treasury, top-ups, undelegation fees): 0.314000 SOL
+transient (deploy buffer, refunded inside the deploy): 7.620879 SOL
+per role (peak = the most the role is down at any moment; end = down after the run):
+  deployer        peak 7.630474  end 7.630474  fees 0.007345
+  game-authority  peak 1.490944  end 1.457537  fees 0.001190
+  decide-payer    peak 0.144210  end 0.144210  fees 0.000210
+  house-claim     peak 0.000005  end 0.000005  fees 0.000005
+peak, all roles together: 9.265633 SOL; cost after the run: 9.232227 SOL (of which refundable 7.642926)
+need per role (peak + keep; fund at least this before --execute):
+  deployer        7.830474 SOL
+  game-authority  1.690944 SOL
+  decide-payer    0.644210 SOL
+  house-claim     0.010005 SOL
+  crank-payer     0.100000 SOL
+budget (Σ needs; the approval file's budget_sol must be ≥ this): 10.275633 SOL
+
+# commands --execute runs, in order (after every check passes)
+  1. solana program deploy programs/target/deploy/fall_rush_arena.so --program-id /nonexistent/arena/fall_rush_arena-keypair.json --max-len 1500000 --upgrade-authority /nonexistent/arena-devnet/deployer.json -k /nonexistent/arena-devnet/deployer.json -u https://api.devnet.solana.com --use-rpc --max-sign-attempts 60
+  2. R5_NET=devnet R5_ADMIN=/nonexistent/arena-devnet/deployer.json R5_AUTHORITY=/nonexistent/devnet-game-authority.json R5_VALIDATOR=MAS1Dt9qreoRMQ14YQuhg8UTZMMzDdKhmkZMECCzk57 R5_BASE_RPC=https://api.devnet.solana.com R5_ER_RPC=https://devnet-as.magicblock.app R5_SLOT_MS=<measured devnet-as slot ms, re-sampled by --execute> R5_TREASURY_LAMPORTS=100000000 R5_ARENAS=1,2 R5_PARTS=1 R5_LEAD=13 R5_STATE=/nonexistent/state node tools/arena-bridge/r5/setup.ts
+  3. solana program show 7KUtUjMqAB2dy5e15DDdcSPkXCtSNuxX7d3Ef6aGgwv4 -u https://api.devnet.solana.com; solana program show --buffers -k /nonexistent/arena-devnet/deployer.json -u https://api.devnet.solana.com (expect no buffer left)
+  never: anchor keys sync, an airdrop, the live program 4yehffTS5zxw9vqHpmiAgxoqqUDBVgrCTyH5eyL4Dsk4, fallrush.fun
+# to run: the owner writes the approval file (commit=<HEAD>, budget_sol=<N>, so_sha256=<sha256 of the .so>), then A6_APPROVED=<file> scripts/a6-devnet.sh --execute

@@ -1,0 +1,18 @@
+# infra/arena: one health pass (arena-health.timer runs it every minute). Restarts nothing by itself: a failed check
+# logs a line and exits 1 (the unit shows failed; wire an alert on it). DRAFT, NOT INSTALLED.
+[Unit]
+Description=Fall Rush Arena health check
+
+[Service]
+Type=oneshot
+User=arena
+Group=arena
+ExecStart=/opt/arena/current/infra/arena/arena-health.sh
+LogsDirectory=arena
+StandardOutput=append:/var/log/arena/health.log
+StandardError=append:/var/log/arena/health.log
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/log/arena

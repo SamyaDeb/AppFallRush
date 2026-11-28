@@ -1,0 +1,12 @@
+#!/bin/bash
+# a6-plan.test.ts stub: `balance` answers STUB_BAL_<file stem with - as _> (default 99 SOL); `program deploy` only
+# records DEPLOY; anything else fails.
+echo "solana $*" >> "$STUB_MARKER"
+if [ "$1" = program ] && [ "$2" = deploy ]; then echo DEPLOY >> "$STUB_MARKER"; exit 1; fi
+if [ "$1" = balance ]; then
+  n=pub; prev=""
+  for a in "$@"; do [ "$prev" = -k ] && n=$(basename "$a" .json); prev=$a; done
+  var="STUB_BAL_$(echo "$n" | tr - _)"
+  echo "${!var:-99000000000} lamports"; exit 0
+fi
+exit 1

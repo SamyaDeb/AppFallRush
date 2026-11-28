@@ -1,0 +1,37 @@
+# infra/arena: the phone's key-less relay (tools/mobile-relay/relay.mjs, wire v2). DRAFT, NOT INSTALLED (Phase G3;
+# needs M-7 and the Arena devnet program). Loopback only; Caddy terminates wss:// and forwards (--trust-proxy reads
+# X-Forwarded-For only from the loopback peer). No keys: the relay holds no wallet. It refuses a config naming the
+# live program or fallrush.fun.
+[Unit]
+Description=Fall Rush Arena mobile relay
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=arena
+Group=arena
+WorkingDirectory=/opt/arena/current
+# the chain config (public data: program id, RPC URLs) for the Arena devnet program; see infra/arena/README.md
+ExecStart=/usr/bin/node --experimental-strip-types --no-warnings tools/mobile-relay/relay.mjs --config /etc/arena/relay-chain.json --host 127.0.0.1 --port 8788 --trust-proxy --max-conns 200 --max-conns-per-ip 4
+Restart=on-failure
+RestartSec=5
+LogsDirectory=arena
+StandardOutput=append:/var/log/arena/relay.log
+StandardError=append:/var/log/arena/relay.log
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=
+ReadWritePaths=/var/log/arena
+ReadOnlyPaths=/etc/arena
+MemoryMax=512M
+
+[Install]
+WantedBy=multi-user.target

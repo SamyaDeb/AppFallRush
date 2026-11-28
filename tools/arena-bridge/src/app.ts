@@ -2,7 +2,7 @@
 // server. `startEmulated` builds the same stack over the in-process chain emulator (tests, the contract suite).
 import { Keypair, PublicKey } from "@solana/web3.js";
 import { randomBytes } from "node:crypto";
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { Bridge, CONFIG_DEFAULTS, type BridgeConfig } from "./bridge.ts";
@@ -137,12 +137,55 @@ export function bridgeConfigFromEnv(e: Record<string, string | undefined>): Brid
   };
 }
 
-/** The bridge against real RPC endpoints (the local MagicBlock stack; devnet needs Akash's OK and is refused here). */
+/** Solana devnet's genesis hash (`getGenesisHash`): the devnet switch checks the base RPC against it at start. */
+export const DEVNET_GENESIS = "EtWTRABZaYq6iMfeYKouRu166VU2xqa1wcaWoxPkrZBG";
+/** the live Fall Rush program: never the bridge's program */
+export const LIVE_PROGRAM_ID = "4yehffTS5zxw9vqHpmiAgxoqqUDBVgrCTyH5eyL4Dsk4";
+const LOCAL_VALIDATOR = "mAGicPQYBMvcYveUZA5F5UNNwyHvfYh5xkLS2Fr1mev", LOCAL_VRF_QUEUE = "Sc9MJUngNbQXSXGP3F67KvKwVnhaYn6kcioxXNVowYT";
+
+/** ARENA_NET=devnet (A6, Phase F step 3): the static checks, as r5/setup.ts's devnet mode. Every setting is explicit
+ * (no localhost / ~/.config/solana/id.json fallbacks), RPCs are remote and not mainnet, the program is not the live one,
+ * the validator / VRF queue are not the local stack's, no dev keys; key files do not resolve under ~/Downloads/FallRush.
+ * The bridge itself never airdrops. Returns the problems (empty = OK). */
+export function devnetProblems(e: Record<string, string | undefined>): string[] {
+  const p: string[] = [];
+  const need = ["BASE_RPC_URL", "ER_RPC_URL", "ARENA_PROGRAM_ID", "ARENA_IDS", "ER_VALIDATOR", "VRF_QUEUE", "ARENA_AUTHORITY_KEYPAIR", "BRIDGE_DECIDE_PAYER_KEYPAIR", "BRIDGE_CRANK_PAYER_KEYPAIR", "ARENA_SEAT_MASTER_FILE", "ARENA_BRIDGE_DATA"];
+  for (const k of need) if (!e[k]) p.push(`${k} must be set`);
+  for (const k of ["BASE_RPC_URL", "ER_RPC_URL", "CRANK_ER_RPC_URL"]) {
+    const u = e[k];
+    if (!u) continue;
+    let host = "";
+    try { host = new URL(u).hostname; } catch { p.push(`${k} is not a URL`); continue; }
+    if (/^(localhost|127\.|0\.0\.0\.0|\[::1\]|::1)/.test(host)) p.push(`${k} points at a local stack`);
+    if (/mainnet|fallrush\.fun/i.test(u)) p.push(`${k} must not be mainnet / fallrush.fun`);
+  }
+  if (e.ARENA_PROGRAM_ID === LIVE_PROGRAM_ID) p.push("ARENA_PROGRAM_ID is the live program");
+  if (e.ER_VALIDATOR === LOCAL_VALIDATOR) p.push("ER_VALIDATOR is the local stack's validator");
+  if (e.VRF_QUEUE === LOCAL_VRF_QUEUE) p.push("VRF_QUEUE is the local test queue");
+  if (e.ARENA_BRIDGE_DEV === "1") p.push("ARENA_BRIDGE_DEV=1 (dev keys) is local only");
+  for (const k of ["ARENA_AUTHORITY_KEYPAIR", "BRIDGE_DECIDE_PAYER_KEYPAIR", "BRIDGE_CRANK_PAYER_KEYPAIR", "ARENA_SEAT_MASTER_FILE"]) {
+    const f = e[k];
+    if (!f) continue;
+    let real = f;
+    try { real = realpathSync(f); } catch { /* a missing file fails at load */ }
+    if (real.startsWith(join(homedir(), "Downloads/FallRush"))) p.push(`${k} resolves under ~/Downloads/FallRush`);
+  }
+  return p;
+}
+/** The base RPC must be Solana devnet (genesis hash, not the URL text). */
+export async function checkDevnetGenesis(base: Rpc): Promise<void> {
+  const g = await base.getGenesisHash();
+  if (g !== DEVNET_GENESIS) throw new Error(`ARENA_NET=devnet: the base RPC's genesis hash is ${g}, not devnet's`);
+}
+
+/** The bridge against real RPC endpoints: the local MagicBlock stack (default) or, with ARENA_NET=devnet, Solana devnet
+ * + devnet-as under devnetProblems / checkDevnetGenesis. */
 export async function startFromEnv(env = process.env): Promise<Stack> {
   const fileEnv = loadEnvFile(env.ARENA_BRIDGE_ENV_FILE ?? join(CONFIG_DIR, ".env"));
   const e = { ...fileEnv, ...env } as Record<string, string | undefined>;
   const net = e.ARENA_NET ?? "local";
-  if (net !== "local") throw new Error("ARENA_NET: only the local stack in this phase (devnet needs Akash's OK)");
+  if (net !== "local" && net !== "devnet") throw new Error("ARENA_NET: local | devnet");
+  if (net === "devnet") { const p = devnetProblems(e); if (p.length) throw new Error(`ARENA_NET=devnet refused: ${p.join("; ")}`); }
   const token = e.ARENA_BRIDGE_TOKEN;
   if (!token || token.length < 16) throw new Error("ARENA_BRIDGE_TOKEN (≥ 16 chars) is required");
   const master = loadSeatMaster(e.ARENA_SEAT_MASTER_FILE ?? join(CONFIG_DIR, "seat-master.env"));
@@ -154,5 +197,6 @@ export async function startFromEnv(env = process.env): Promise<Stack> {
   const er = new Rpc(httpTransport(e.ER_RPC_URL ?? "http://localhost:7799", t), "er");
   const erCrank = new Rpc(httpTransport(e.CRANK_ER_RPC_URL ?? e.ER_RPC_URL ?? "http://localhost:7799", t), "er-crank");
   const cfg = bridgeConfigFromEnv(e);
+  if (net === "devnet") await checkDevnetGenesis(base);
   return assemble({ cfg, base, er, erCrank, authority, crankPayer, decidePayer, master, devKeys: e.ARENA_BRIDGE_DEV === "1", dataDir: e.ARENA_BRIDGE_DATA ?? join(homedir(), ".local/state/fall-rush/arena-bridge"), token, gateway: e.ARENA_GATEWAY_URL ?? null, port: Number(e.ARENA_BRIDGE_PORT ?? 8791), log: makeLogger() });
 }

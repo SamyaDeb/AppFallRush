@@ -1,0 +1,3 @@
+#!/bin/bash
+# a6-plan.test.ts stub: the 20 s slot sample becomes 1 s (100 stub slots / 1 s = 10 ms)
+exec /bin/sleep 1
