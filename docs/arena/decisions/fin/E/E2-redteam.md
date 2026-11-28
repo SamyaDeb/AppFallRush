@@ -1,0 +1,28 @@
+# E2 red team (D-B first, then D-A, D-C)
+
+## D-B
+1. **BLOCKER: chips are not reachable.** `ChipBalance` is a fall_rush PDA (econ.rs:127, 96 B); only fall_rush code can `debit` it (econ.rs:232). While delegated (kind 6, lib.rs:482-492) the delegation program owns it, so a base-chain second program cannot touch it at all. D-B's "no ER, base Solana" contradicts the chip location. Options are (a) a CPI into a new arena-gated fall_rush instruction (which edits fall_rush, loses D-B's isolation argument, and adds a circular program dependency), or (b) a separate duel chip mint, which fails "chips are devnet chips". Neutralise: pick (a) and cost it, or have the gateway hold the duel stake off-program (that is D-C).
+2. **BLOCKER: the "physically valid" claim has no anchor.** `Receipt.final_transcript` (state.rs:125; set at econ.rs:1042 from `wd.dir.transcript`) is the director's rolling hash of events (director.rs:164, `tr::next`), not a hash of the position frames. The 66.8 KB GhostTrack (MD-22:420) is produced off-chain from a frames stream. `open_duel` can therefore only check the opener's `ghost_set_hash`, so the opener can supply forged ghosts and the program still verifies "valid". D-B's own [CHECK] fails. Neutralise: the claim becomes "valid against the supplied ghost set", with the ghost set stated as unbound; or add a track hash to the receipt (a fall_rush change).
+3. **MAJOR: the challenge game needs the full World and is incomplete as written.** A 32-byte checkpoint only commits. `World::hash()` is FNV-1a 64, "parity only" (world.rs:411), so the checkpoint must be sha256 over `to_bytes`. The challenger must supply the World at tick k-1 as canonical bytes, at most `WORLD_MAX_BYTES` = 2048 (world.rs:35). That is two uploads, since a transaction is about 1.2 KB. The program must also load the segment's inputs, the map blobs (about 0.99 SOL of accounts, A6 §4) and the ghost slice, so each segment challenge costs several transactions before any re-run. The runner also controls checkpoint 0 and the last checkpoint; both must bind to the opening state and to the claimed result, which the design does not say. Neutralise: specify `challenge_open(k, world_bytes)`, `sha256(world_bytes) == cp[k-1]`, and a result check against the final checkpoint.
+4. **MAJOR: data availability and griefing.** The 3-6 KB log is only hash-committed. A runner who withholds it can make a challenge unresolvable. Rule needed: no log revealed on-chain before the window ends means a forfeit. That makes the revealed log, not an off-chain "published" log, the base-case cost (about 4-5 transactions plus rent). A rational cheater submits a log and checkpoints that are wrong in one segment and relies on nobody looking. The 10-minute window is shorter than the sleep and attention of a hackathon audience. Neutralise: a house keeper that always replays and challenges (state it).
+5. **MAJOR: bond economics.** With free faucet chips (econ.rs:224) the bond costs nothing, so spam challenges force the runner's re-run costs onto the program. A 5% bond on a tiny stake is pointless. Neutralise: a minimum bond in SOL-priced fees or a per-duel challenge cap.
+6. **MAJOR: CU claim is wrong.** D-B quotes "about 0.3M CU per slice (A3 §5.3)". A3 §5.3 shows landed gated cranks at 1.31-1.40M CU, even at budget 1000 (1,305,006), and §8.5 shows two stalls beyond 1.4M. Duel CU is unmeasured, so the segment cost of 300 ticks and the "about 30 slices" for a forced full re-run are guesses. Neutralise: measure one segment first.
+7. **MAJOR: ghost track vs limits.** 66.8 KB is about 60 chunk transactions and about 0.47 SOL rent per duel at 6.96e-6 SOL/B (A6 rate). Per-duel rent is not budgeted anywhere. Reuse one track account per champion.
+8. **MINOR: SOL and size.** A second deploy at ~0.8 MB is about 5.6 SOL locked and about 5.6 more transient buffer. A6 is already 13 locked and 23 at peak, so about 29 at peak. Devnet airdrop limits may bind (A6 §3). "9-11 h" leaves no slack inside 8-12 h, with M4 sync and LiteSVM on top.
+
+## D-A
+9. **MAJOR: it avoids none of the shared defects.** Items 2 and 3 (forged ghosts, world bytes) and 4-7 apply equally. Its "CU unmeasured, cheaper than League" assumption (A3 §8.5 is bot route planning) is plausible but untested. Neutralise: the size and CU measurement must come before the commitment.
+10. **MAJOR: the 94,992 B margin is the same margin W3c and markets share in the first deploy.** The 25-45 KB figure is a line-ratio estimate. Feature-off identity (w3-identity.py) protects the live build but not the cap.
+11. **MINOR: chips work here.** A new delegate kind 9 and an existing `debit` is a real advantage; it is the only option where chip custody is natural. Say so.
+
+## D-C
+12. **MAJOR: the claim reduces to trust.** "Verified by our relay" is the honest wording; it cannot be "physically valid verified by the program". Chips held by the gateway are off-chain accounting.
+13. **MINOR: the only option that fits the schedule, and fully reversible.** Fallback to "settle off" is already named in doc 19.
+
+## Honest claim wording
+- D-A or D-B only after a measured segment: "optimistic, a bonded challenge re-runs a disputed 300-tick segment on-chain, against the supplied ghost set; unchallenged runs are not verified".
+- D-C: "replayable from the published log; verified by the relay".
+- Never "proof of human", "cheat-proof" or "trustless".
+
+## Verdict on ranking
+D-B's chip blocker (1) is decisive: it is not isolated unless fall_rush grows a CPI-callable chip instruction. D-A leads on money; D-C leads on schedule. Recommend D-A with a measured go/no-go, falling back to D-C.
