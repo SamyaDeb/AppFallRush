@@ -1,6 +1,6 @@
 # infra/arena/vps/docker-compose.yml: Fall Rush Arena's server side on Akash's shared Hostinger VPS (A12, FIN-07).
 # The box also runs other live services (nginx sites, the live game's containers): this project only ADDS three
-# containers, all on loopback, and touches nothing else. Run by scripts/arena-vps-deploy.sh:
+# containers (four with the A12 lobby host), all on loopback, and touches nothing else. Run by scripts/arena-vps-deploy.sh:
 #   docker compose -p arena --env-file /opt/arena/compose.env -f /opt/arena/current/infra/arena/vps/docker-compose.yml up -d
 # /opt/arena/compose.env (not secret): ARENA_UID, ARENA_GID (the host user `arena`), ARENA_TAG (the release commit);
 # ARENA_<SVC>_TAG (optional) pins one service to another release (`arena-vps-deploy.sh --only <svc>`).
@@ -11,6 +11,7 @@
 #   arena-gateway  127.0.0.1:8790  public via nginx: /v1/ /replay/ /healthz      (/internal, /metrics never)
 #   arena-bridge   127.0.0.1:8791  never proxied (the gateway is its only client)
 #   arena-relay    127.0.0.1:8788  public via nginx: /relay (WebSocket)
+#   arena-host     127.0.0.1:8792  never proxied (its own /status); reads the relay's /status over loopback
 # Secrets: only in /etc/arena/*.env (0600 root, read by compose); key files are referenced there by PATH and mounted
 # read-only from /etc/arena/keys. Nothing secret is in an image, this file or the repo.
 name: arena
@@ -86,3 +87,33 @@ services:
       start_period: 60s
     mem_limit: 256m
     memswap_limit: 256m
+
+  # A12 lobby host (tools/keeper/host.ts): opens a realtime lobby on devnet arena 1 only while a phone waits for one
+  # (relay /status waitingLobby), one match at a time, HOST_DAILY_CAP per UTC day (default 6), never below
+  # HOST_MIN_BALANCE_SOL (default 0.03) of game authority balance. Off unless /etc/arena/host.env has HOST_ENABLE=1.
+  # The program, net and arena are pinned here (environment wins over env_file); host.env may set only the caps,
+  # SOLANA_RPC_URL (a private devnet RPC) and the run knobs. The game authority key is read by path, read-only.
+  arena-host:
+    <<: *arena
+    image: arena-host:${ARENA_HOST_TAG:-${ARENA_TAG:?}}
+    container_name: arena-host
+    env_file: [/etc/arena/host.env]
+    environment:
+      FR_PROGRAM: arena
+      P2_NET: devnet
+      ARENA: "1"
+      GAME_AUTHORITY_KEYPAIR: /etc/arena/keys/game-authority.json
+      RELAY_STATUS_URL: http://127.0.0.1:8788/status
+      HOST_STATUS_PORT: "8792"
+      HOST_STATE_DIR: /var/lib/arena/host
+    volumes:
+      - /var/lib/arena/host:/var/lib/arena/host
+      - /etc/arena/keys:/etc/arena/keys:ro
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8792/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    mem_limit: 384m
+    memswap_limit: 384m

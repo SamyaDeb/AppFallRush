@@ -1,0 +1,106 @@
+# A12 lobby host, LOCAL stack + Android emulator (fra34, Android 14 arm64), 2026-11-28 19:29-19:55 UTC
+# REF fin/host @ 1b7053a8f (host.ts before the HOST_ENABLE switch b7fc390; same flow), .so sha256 e7b55c39b43fd9c9…
+# dev APK bf7b814b… (device wallet), phone args -fallrushQuickPlay -fallrushPhoneTarget local -fallrushDeviceWallet; relay --fund-from (gas tank)
+# command: REF=fin/host ARM=read bash scripts/heavy-lock.sh a12-host-local -- bash tools/mobile-relay/local-arena.sh host
+
+## script output
+heavy-lock: acquired (a12-host-local) after 0s
+[local-arena] stack ready after 7s
+Program Id: 7KUtUjMqAB2dy5e15DDdcSPkXCtSNuxX7d3Ef6aGgwv4
+Owner: BPFLoaderUpgradeab1e11111111111111111111111
+ProgramData Address: CuYHwYt4gMTXXwh6Vi9Nd2bFNYty1JFSUeX91o1xXkPa
+[local-arena] setup ok: }
+8788
+8899
+7799
+7800
+[local-arena] host idle phase: 45 s with no phone (arena status 0, authority 500000098832523800 lamports)
+[local-arena] host idle phase done: arena status 0, authority 500000098832523800 lamports, relay clients 0 waitingLobby 0, host {"state":"idle","arena":0,"net":"local","waiting":0,"reason":"idle: no phone waiting","day":"2026-11-28","opened":0,"cap":2,"failStreak":0,"minSol":0.03,"lastSpentSol":null,"last":null}
+[local-arena] host idle phase PASS: no lobby opened, arena and balance unchanged
+[local-arena] arm read: keeper LEAD=13 phone input fixes on
+[local-arena] keeper LEAD=13 PARTS=3 INTERVAL_MS=50
+[local-arena] host exit 0 (one match on demand, HOST_EXIT_AFTER=1)
+[host] 2026-11-28T19:30:23.285Z lobby host: local arena 0 (4numtxHxGvnp68SEBYfcyTeJ7a2w9S9dP4EfLNm7qw3z), authority 71Wd3Sut366NSg71bYMNdSKsjRZ2pHDV6j6GyLFKt4eJ, relay http://127.0.0.1:8788/status, cap 2/day, floor 0.0300 SOL, poll 1000 ms
+[host] 2026-11-28T19:30:23.305Z idle: no phone waiting
+[host] 2026-11-28T19:31:22.416Z open
+[host] 2026-11-28T19:31:22.417Z OPEN host-2026-11-28T19-31-22-416Z: 1 phone(s) waiting → lobby on arena 0 for 1 human(s) (≤ 30 s), bots fill the rest; 1/2 today, balance 500000098.8265 SOL
+[host] 2026-11-28T19:54:07.761Z DONE host-2026-11-28T19-31-22-416Z: complete in 1365 s, spent 0.0114 SOL (11400576 lamports), balance 500000098.8151 SOL, arena status 3 gate 0
+[host] 2026-11-28T19:54:07.763Z exit after 1 match(es) (HOST_EXIT_AFTER)
+[host] 2026-11-28T19:44:45.441Z   run   tick 3722 phase 6 round 2 execs 15335 budget_hit 1
+[host] 2026-11-28T19:48:07.311Z   run   tick 5325 phase 7 round 2 execs 19373 budget_hit 3
+[host] 2026-11-28T19:48:16.447Z   run   tick 5507 phase 8 round 2 execs 19555 budget_hit 3
+[host] 2026-11-28T19:48:28.413Z   run   tick 5745 phase 5 round 3 execs 19795 budget_hit 3
+[host] 2026-11-28T19:48:36.170Z   run   tick 5897 phase 6 round 3 execs 19950 budget_hit 3
+[host] 2026-11-28T19:51:37.060Z   run   tick 7697 phase 7 round 3 execs 23568 budget_hit 7
+[host] 2026-11-28T19:51:55.091Z   run   tick 7877 phase 8 round 3 execs 23928 budget_hit 7
+[host] 2026-11-28T19:52:18.985Z   run   tick 8116 phase 5 round 4 execs 24406 budget_hit 7
+[host] 2026-11-28T19:52:26.705Z   run   tick 8269 phase 6 round 4 execs 24561 budget_hit 7
+[host] 2026-11-28T19:53:43.919Z   run   tick 9800 phase 7 round 4 execs 26105 budget_hit 7
+[host] 2026-11-28T19:53:53.049Z   run   tick 9983 phase 9 round 4 execs 26288 budget_hit 7
+[host] 2026-11-28T19:54:04.991Z   run   tick 10221 phase 11 round 4 execs 26526 budget_hit 7
+[host] 2026-11-28T19:54:07.620Z   run {"realTime":{"gameS":340.6666666666667,"wallS":1360.496,"ratio":0.2503988741360994,"slotWallS":1360.55,"slotRatio":0.25038893584702265,"tickGapOnChainMs":{"p50":1
+[host] 2026-11-28T19:54:07.622Z   run run host-2026-11-28T19-31-22-416Z: 1/1 complete
+[local-arena] arena status after the hosted match: 3 (3 = DONE)
+[host] 2026-11-28T19:54:07.761Z DONE host-2026-11-28T19-31-22-416Z: complete in 1365 s, spent 0.0114 SOL (11400576 lamports), balance 500000098.8151 SOL, arena status 3 gate 0
+[host] 2026-11-28T19:54:07.763Z exit after 1 match(es) (HOST_EXIT_AFTER)
+[mrelay] tick 8926 chain 20.0 ticks/s clients 1 pending 0 inputs [unique=1051 resent=292 ok=827 ahead=515 behind=1] ok(start-tick) {"6":15,"7":113,"8":166,"9":129,"10":95,"11":59,"12":47,"13":66,"14":
+[mrelay] tick 9126 chain 20.0 ticks/s clients 1 pending 0 inputs [unique=1051 resent=292 ok=827 ahead=515 behind=1] ok(start-tick) {"6":15,"7":113,"8":166,"9":129,"10":95,"11":59,"12":47,"13":66,"14":
+[mrelay] tick 9326 chain 20.0 ticks/s clients 1 pending 0 inputs [unique=1051 resent=292 ok=827 ahead=515 behind=1] ok(start-tick) {"6":15,"7":113,"8":166,"9":129,"10":95,"11":59,"12":47,"13":66,"14":
+[mrelay] tick 9526 chain 20.0 ticks/s clients 1 pending 0 inputs [unique=1051 resent=292 ok=827 ahead=515 behind=1] ok(start-tick) {"6":15,"7":113,"8":166,"9":129,"10":95,"11":59,"12":47,"13":66,"14":
+[mrelay] tick 9726 chain 20.0 ticks/s clients 1 pending 0 inputs [unique=1051 resent=292 ok=827 ahead=515 behind=1] ok(start-tick) {"6":15,"7":113,"8":166,"9":129,"10":95,"11":59,"12":47,"13":66,"14":
+[mrelay] tick 9926 chain 20.0 ticks/s clients 1 pending 0 inputs [unique=1051 resent=292 ok=827 ahead=515 behind=1] ok(start-tick) {"6":15,"7":113,"8":166,"9":129,"10":95,"11":59,"12":47,"13":66,"14":
+[mrelay] tick 10126 chain 20.0 ticks/s clients 1 pending 0 inputs [unique=1051 resent=292 ok=827 ahead=515 behind=1] ok(start-tick) {"6":15,"7":113,"8":166,"9":129,"10":95,"11":59,"12":47,"13":66,"14"
+[mrelay] tick 10223 chain 9.7 ticks/s clients 1 pending 0 inputs [unique=1051 resent=292 ok=827 ahead=515 behind=1] ok(start-tick) {"6":15,"7":113,"8":166,"9":129,"10":95,"11":59,"12":47,"13":66,"14":
+11-29 01:01:19.016 16369 16390 I Unity   : [mobile-tx] wallet device-wallet 8AAosoDDcrZfVdjXPPDuX7A8MfJeWJz26xEeu6iXDQJn session 5ZmwswJhrUaAptqVtpXnKGLUjohwLe9rQufpGwYtYbKM
+11-29 01:01:20.410 16369 16390 I Unity   : [mobile-tx] join: gas
+11-29 01:01:20.410 16369 16390 I Unity   : [mobile-tx] join: session creating
+11-29 01:01:20.463 16369 16390 I Unity   : [mobile-tx] signed create_session (395 B)
+11-29 01:01:20.793 16369 16390 I Unity   : [mobile-tx] join: session active
+11-29 01:01:20.794 16369 16390 I Unity   : [mobile-tx] join: waitingLobby
+11-29 01:01:24.083 16369 16390 I Unity   : [mobile-tx] join: lobbyOpen
+11-29 01:01:24.084 16369 16390 I Unity   : [mobile-tx] join: finalists
+11-29 01:01:24.191 16369 16390 I Unity   : [mobile-tx] signed join_lobby (311 B)
+11-29 01:01:24.202 16369 16390 I Unity   : [mobile-tx] join: lobbyJoined
+11-29 01:01:24.714 16369 16390 I Unity   : [onchain] joined 4numtxHxGvnp68SEBYfcyTeJ7a2w9S9dP4EfLNm7qw3z slot 4 (whole match)
+11-29 01:23:53.036 16369 16390 I Unity   : [onchain] RESULT champion 8 order 8,2,11 own slot 4 arena 4numtxHxGvnp68SEBYfcyTeJ7a2w9S9dP4EfLNm7qw3z tick 9980
+[local-arena] input health (chain truth, 6A57RPq1TJVy44zoc2Zpxki9i4AHd5TzCnPCMer8kuBH.00000000.world2.bin):
+[local-arena] input health (chain truth, 6A57RPq1TJVy44zoc2Zpxki9i4AHd5TzCnPCMer8kuBH.01000000.world2.bin):
+ticks 1..10223 (10223 complete)  input window 13  humans [4]
+slot 4 round 1: inputs applied  77.5%  missing 634/2817  gaps>=8: 24 longest [21, 27, 30]  hits 0
+slot 4 round 2: inputs applied   0.0%  missing 1602/1602  gaps>=8: 0 longest -  hits 0  (no inputs at all: out of the round / left)
+slot 4 round 3: inputs applied   0.0%  missing 1800/1800  gaps>=8: 0 longest -  hits 0  (no inputs at all: out of the round / left)
+slot 4 round 4: inputs applied   0.0%  missing 1532/1532  gaps>=8: 0 longest -  hits 0  (no inputs at all: out of the round / left)
+11-29 01:14:06.751 16369 16390 I Unity   : [onchain] phone input: window 13 (read from the arena) status ok 819 late 0 window 515 slot 0 status4 0 session 0 other 0 · first-send rejects 299 resend rejects 216 resend cap drops 215 · clock refusals 294 resyncs 137 (relay-only refusals ignored 10) ·
+11-29 01:14:06.751 16369 16390 I Unity   : [onchain] inputs applied 100% last 10 s (0/71 missing; session 77%) lead T+5+4 window 13 rejected 515 (ahead 509 behind 6) resent 292 droppedLate 223 resyncs 644 filled 0 upd/s 8.0
+11-29 01:14:16.758 16369 16390 I Unity   : [onchain] phone input: window 13 (read from the arena) status ok 827 late 0 window 516 slot 0 status4 0 session 0 other 0 · first-send rejects 300 resend rejects 216 resend cap drops 215 · clock refusals 294 resyncs 137 (relay-only refusals ignored 10) ·
+11-29 01:14:16.758 16369 16390 I Unity   : [onchain] inputs applied 100% last 10 s (0/24 missing; session 77%) lead T+5+4 window 13 rejected 516 (ahead 509 behind 7) resent 292 droppedLate 224 resyncs 737 filled 0 upd/s 19.8
+[local-arena] logs: /Users/samya/Downloads/fin-host/.mobile-logs/m1-signed-local-read-20261129-010019-*
+[local-arena] stack stopped
+
+## host log (no run lines)
+[host] 2026-11-28T19:30:23.285Z lobby host: local arena 0 (4numtxHxGvnp68SEBYfcyTeJ7a2w9S9dP4EfLNm7qw3z), authority 71Wd3Sut366NSg71bYMNdSKsjRZ2pHDV6j6GyLFKt4eJ, relay http://127.0.0.1:8788/status, cap 2/day, floor 0.0300 SOL, poll 1000 ms
+[host] 2026-11-28T19:30:23.305Z idle: no phone waiting
+[host] 2026-11-28T19:31:22.416Z open
+[host] 2026-11-28T19:31:22.417Z OPEN host-2026-11-28T19-31-22-416Z: 1 phone(s) waiting → lobby on arena 0 for 1 human(s) (≤ 30 s), bots fill the rest; 1/2 today, balance 500000098.8265 SOL
+[host] 2026-11-28T19:54:07.761Z DONE host-2026-11-28T19-31-22-416Z: complete in 1365 s, spent 0.0114 SOL (11400576 lamports), balance 500000098.8151 SOL, arena status 3 gate 0
+[host] 2026-11-28T19:54:07.763Z exit after 1 match(es) (HOST_EXIT_AFTER)
+
+## relay (join)
+[mrelay] gas tank on: 6000000 lamports per new wallet below 4800000, budget 250000000 lamports, payer 71Wd3Sut366NSg71bYMNdSKsjRZ2pHDV6j6GyLFKt4eJ
+[mrelay] p1 gas {"lamports":6000000}
+[mrelay] p1 waitingLobby {"arenaStatus":0}
+[mrelay] p1 lobbyOpen {"match":"J9WpuysZ8uLipsyfCHubiamDYNy8c5kgyLm3xPPxq6cA","humanMask":0}
+[mrelay] p1 lobbyJoined {"slot":4,"sig":"33DdStmYTWsBtp3mfhRa468Sdm1rb4hXTuj6PmqpRMntCwtqqaYDBJNK3vKTuHAhTXfytZjCgcK7oTz6ynYrEwWn"}
+[mrelay] p1 joined slot 4 match J9WpuysZ8uLipsyfCHubiamDYNy8c5kgyLm3xPPxq6cA (4 s)
+
+## phone (logcat)
+11-29 01:01:18.440 16369 16390 I Unity   : [mwallet] device wallet ready 8AAo…DQJn
+11-29 01:01:20.410 16369 16390 I Unity   : [mobile-tx] join: gas
+11-29 01:01:20.410 16369 16390 I Unity   : [mobile-tx] join: session creating
+11-29 01:01:20.793 16369 16390 I Unity   : [mobile-tx] join: session active
+11-29 01:01:20.794 16369 16390 I Unity   : [mobile-tx] join: waitingLobby
+11-29 01:01:24.083 16369 16390 I Unity   : [mobile-tx] join: lobbyOpen
+11-29 01:01:24.084 16369 16390 I Unity   : [mobile-tx] join: finalists
+11-29 01:01:24.202 16369 16390 I Unity   : [mobile-tx] join: lobbyJoined
+11-29 01:01:24.714 16369 16390 I Unity   : [onchain] joined 4numtxHxGvnp68SEBYfcyTeJ7a2w9S9dP4EfLNm7qw3z slot 4 (whole match)
+11-29 01:23:53.036 16369 16390 I Unity   : [onchain] RESULT champion 8 order 8,2,11 own slot 4 arena 4numtxHxGvnp68SEBYfcyTeJ7a2w9S9dP4EfLNm7qw3z tick 9980

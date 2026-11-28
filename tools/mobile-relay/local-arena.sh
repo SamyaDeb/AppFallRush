@@ -15,6 +15,8 @@
 #      ARM (Step 2 A/B, MD-19; sets LEAD unless given): asis = LEAD unset + the phone's input fixes off (-fallrushInputAsIs) ·
 #      lead13 = LEAD=13 + fixes off · read = LEAD=13 + fixes on (the phone reads input_lead) · read8 = LEAD unset + fixes on.
 #      DEVICE_WALLET=1 (A11 G4): the phone's device wallet + the relay gas tank (--fund-from), no dev wallet, no airdrop to the phone.
+#      host (A12): like quickplay with DEVICE_WALLET=1, but the lobby host (tools/keeper/host.ts) opens the lobby on demand:
+#      an idle phase (IDLE_S, default 45 s) with no phone must open nothing, then the phone's wait opens one match.
 #      Every match records chain truth (tools/mobile-relay/world2-recorder.mjs) and runs tools/fullchain/input-health.py on it.
 set -uo pipefail
 ROOT="${MOBILE_ROOT:-$(cd "$(dirname "$0")/../.." && pwd)}"
@@ -40,6 +42,16 @@ LOGS="$ROOT/.mobile-logs"; mkdir -p "$LOGS"
 MODE="${1:-}"
 
 die() { echo "[local-arena] $*" >&2; exit 1; }
+# the local rollup's copy of arena 0: its status byte (Arena offset 1409; 1 LOBBY, 2 RUNNING, 3 DONE)
+arena_status() {
+  ( cd "$STAGE" && node -e '
+    const { PublicKey } = require("@solana/web3.js");
+    const a = PublicKey.findProgramAddressSync([Buffer.from("arena"), Buffer.from([0])], new PublicKey(process.argv[1]))[0];
+    fetch("http://localhost:7799", { method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "getAccountInfo", params: [a.toBase58(), { encoding: "base64", commitment: "processed" }] }) })
+      .then((r) => r.json()).then((j) => { const v = j.result && j.result.value; console.log(v ? Buffer.from(v.data[0], "base64")[1409] : "none"); }, () => console.log("err"));
+  ' "$ARENA_ID" )
+}
 
 # The config guard (MD-09) on the Mac side: nothing this script starts may name the live program or fallrush.fun, except
 # exactly https:// or wss://app.fallrush.fun (FIN-07, our host; the same rule as relay.mjs APP_URL_RE).
@@ -51,38 +63,25 @@ guard() {
   done
 }
 
-# MOBILE-REVIEW 6025 (28 Nov): the keeper's slice mode (tools/keeper/run.ts, the whole match on chain) runs
-# open_lobby -> request_deal -> start_sim with NO wait for humans (HUMANS / WAIT_HUMANS_S apply to MODE=final only), so
-# a phone's join lands after the lobby closed. The production keeper (tools/keeper/daemon.ts) waits FULL_WAIT_HUMANS_S
-# (20 s; "a first join (session + gas) measured 8.5 s on production") before start_sim. This patches the STAGED copy
-# only (never tools/keeper) to do the same when HUMANS is set; requested upstream from the keeper owner.
-patch_keeper_slice_wait() { # $1 = a run.ts file; idempotent; fails if the anchor is gone
-  python3 -I - "$1" <<'PY'
-import sys
-p = sys.argv[1]; s = open(p).read()
-mark = "// mobile local-arena.sh: slice-mode human wait"
-if mark in s: sys.exit(0)
-anchor = '  } else {\n    sigs.startSim = (await act("start_sim"'
-if s.count(anchor) != 1 or "async function waitHumans" not in s: sys.exit("keeper anchor not found: slice-mode wait not patched")
-ins = ('  } else {\n    if (HUMANS_ENV) { const wh = await waitHumans(HUMANS_ENV, WAIT_HUMANS_S); log(LOG, { act: "wait_humans", want: HUMANS_ENV, ...wh }); '
-       'console.log(`  humans ${wh.joined}/${HUMANS_ENV} after ${wh.ms} ms`); } ' + mark + '\n    sigs.startSim = (await act("start_sim"')
-open(p, "w").write(s.replace(anchor, ins))
-PY
-}
+# MOBILE-REVIEW 6025 (28 Nov): the keeper's slice mode (tools/keeper/run.ts, the whole match on chain) used to run
+# open_lobby -> request_deal -> start_sim with NO wait for humans, so a phone's join landed after the lobby closed. This
+# script patched its staged copy at runtime; since A12 (fin/host) run.ts waits upstream (HUMANS > 0: <= WAIT_HUMANS_S
+# before start_sim, like the production daemon's FULL_WAIT_HUMANS_S). stage() refuses a REF without that wait.
+SLICE_WAIT_MARK="upstreams local-arena.sh's patch_keeper_slice_wait"
+has_slice_wait() { grep -qF "$SLICE_WAIT_MARK" "$1" && grep -q 'if (HUMANS_ENV && HUMANS_ENV > 0) {' "$1"; }
 
 # -fallrushPhoneTarget local: a development build ships the devnet config too and devnet is its default (A11 G4)
 QUICKPLAY_ARGS="-fallrushQuickPlay -fallrushPhoneTarget local -fallrushHud -fallrushName A11"
 
-# selftest: the patch applied to a pristine copy of $REF's run.ts (no stack, no device)
+# selftest: $REF's run.ts waits for HUMANS before start_sim in slice mode (no stack, no device)
 selftest() {
   local t; t="$(mktemp -d)"
   git -C "$ROOT" show "$REF:tools/keeper/run.ts" > "$t/run.ts" || die "no run.ts on $REF"
-  grep -q "slice-mode human wait" "$t/run.ts" && die "selftest: the pristine copy already has the wait?"
-  echo "[local-arena] selftest: pristine $REF run.ts has no slice-mode human wait"
-  patch_keeper_slice_wait "$t/run.ts" || die "selftest: patch failed"
-  grep -q 'if (HUMANS_ENV) { const wh = await waitHumans(HUMANS_ENV, WAIT_HUMANS_S).*slice-mode human wait' "$t/run.ts" || die "selftest: wait not inserted"
-  patch_keeper_slice_wait "$t/run.ts"; [ "$(grep -c 'slice-mode human wait' "$t/run.ts")" = 1 ] || die "selftest: not idempotent"
-  rm -rf "$t"; echo "[local-arena] selftest PASS: start_sim waits for HUMANS (<= WAIT_HUMANS_S) in slice mode"
+  has_slice_wait "$t/run.ts" || die "selftest: $REF run.ts has no slice-mode human wait (A12 upstreamed it)"
+  awk '/if \(HUMANS_ENV && HUMANS_ENV > 0\) \{/{w=NR} /sigs.startSim = /{s=NR} END{exit !(w && s && w < s)}' "$t/run.ts" || die "selftest: the wait is not before start_sim"
+  rm -rf "$t"; echo "[local-arena] selftest PASS: start_sim waits for HUMANS (<= WAIT_HUMANS_S) in slice mode (upstream run.ts)"
+  [ -f "$(git -C "$ROOT" rev-parse --show-toplevel)/tools/keeper/host.ts" ] || die "selftest: no tools/keeper/host.ts"
+  echo "[local-arena] selftest PASS: the lobby host is in the tree (mode host)"
   case " $QUICKPLAY_ARGS " in *" -fallrushOnchain "*) die "selftest: quick play also starts the shared auto-play session";; esac
   echo "[local-arena] selftest PASS: quick play starts one session (MobilePlay), not the shared -fallrushOnchain one too"
   case " $QUICKPLAY_ARGS " in *" -fallrushPhoneTarget local "*) ;; *) die "selftest: quick play does not pin the phone to the local stack";; esac
@@ -98,7 +97,7 @@ stage() {
   grep -rl "$LIVE_ID" "$STAGE/tools/keeper" "$STAGE/tools/chain-worker" | while read -r f; do sed -i '' "s/$LIVE_ID/$ARENA_ID/g" "$f"; done
   grep -q 'FR_PROGRAM === "arena"' "$STAGE/tools/keeper/lib.ts" || die "keeper has no FR_PROGRAM switch (REF too old?)"
   ! grep -rq "$LIVE_ID" "$STAGE/tools/keeper" "$STAGE/tools/chain-worker" || die "the live id is still in the staged keeper"
-  patch_keeper_slice_wait "$STAGE/tools/keeper/run.ts" || die "could not give the staged keeper a human wait"
+  has_slice_wait "$STAGE/tools/keeper/run.ts" || die "the staged keeper ($REF) has no slice-mode human wait: use a REF with A12 (fin/host)"
   mkdir -p "$STAGE/programs/target/idl"
   git -C "$ROOT" show "$REF:docs/arena/interfaces/fall_rush_arena.json" > "$STAGE/programs/target/idl/fall_rush.json"
   grep -q "\"address\": \"$ARENA_ID\"" "$STAGE/programs/target/idl/fall_rush.json" || die "arena IDL address mismatch"
@@ -209,13 +208,32 @@ match() {
   # the phone's own rollup RPC (B1 gate_mode, N1 input_lead, S6 cross-check, A1 blockhash): without it the gate read
   # fails closed and the phone refuses to join
   [ "${SIGNED:-0}" = 1 ] && { "${A[@]}" reverse tcp:7799 tcp:7799 && "${A[@]}" reverse tcp:7800 tcp:7800 || die "adb reverse 7799/7800 failed"; }
-  "${A[@]}" logcat -c
   "${A[@]}" shell am force-stop com.fallrusharena.app
+  if [ "${HOST:-0}" = 1 ]; then
+    # A12 lobby host (tools/keeper/host.ts): it opens a lobby only when the relay reports a waiting phone. First an idle
+    # phase with NO phone: no lobby, no transaction, the arena and the authority balance unchanged.
+    ( cd "$STAGE" && exec env HOST_ENABLE=1 P2_NET=local FR_PROGRAM=arena ARENA=0 RELAY_STATUS_URL=http://127.0.0.1:8788/status \
+        HOST_STATE_DIR="$LOGS/$RUN-host" HOST_POLL_MS=1000 HOST_DAILY_CAP="${HOST_DAILY_CAP:-2}" HOST_EXIT_AFTER=1 \
+        HOST_WAIT_HUMANS_S="${WAIT_HUMANS_S:-30}" HOST_MATCH_TIMEOUT_S=3600 HOST_STATUS_PORT=8792 ${LEAD:+LEAD=$LEAD} \
+        INTERVAL_MS="${INTERVAL_MS:-50}" node --experimental-strip-types --no-warnings tools/keeper/host.ts ) > "$LOGS/$RUN-host.log" 2>&1 &
+    HOST_PID=$!; PIDS="$PIDS $HOST_PID"
+    local s0 b0 s1 b1
+    sleep 5; s0="$(arena_status)"; b0="$(solana balance "$WALLET" --url http://localhost:8899 --lamports | cut -d' ' -f1)"
+    echo "[local-arena] host idle phase: ${IDLE_S:-45} s with no phone (arena status $s0, authority $b0 lamports)"
+    sleep "${IDLE_S:-45}"
+    s1="$(arena_status)"; b1="$(solana balance "$WALLET" --url http://localhost:8899 --lamports | cut -d' ' -f1)"
+    echo "[local-arena] host idle phase done: arena status $s1, authority $b1 lamports, relay $(curl -s http://127.0.0.1:8788/status | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const j=JSON.parse(s);console.log("clients "+j.clients+" waitingLobby "+j.waitingLobby)})'), host $(curl -s http://127.0.0.1:8792/status)"
+    grep -q " OPEN " "$LOGS/$RUN-host.log" && die "host idle phase: a lobby was opened with no phone waiting"
+    [ "$s0" = "$s1" ] && [ "$b0" = "$b1" ] || die "host idle phase: the arena or the balance changed with no phone waiting"
+    echo "[local-arena] host idle phase PASS: no lobby opened, arena and balance unchanged"
+  fi
+  "${A[@]}" logcat -c
   local UARGS="-fallrushOnchain local -fallrushOnchainAuto 600 -fallrushHud -fallrushName A11 $([ "${SIGNED:-0}" = 1 ] || echo -fallrushRelayKeys)"
   # M1 Quick Play: the menu's PLAY path (MobilePlay: whole 4-round match), the keeper runs the whole match (slice)
   # no -fallrushOnchain here: it starts the shared auto-play session as well (not a whole-match Quick Play); the
   # phone's own default target in a development build is local, pinned by its shipped config
   [ "${QUICKPLAY:-0}" = 1 ] && UARGS="$QUICKPLAY_ARGS"
+  [ "${HOST:-0}" = 1 ] && UARGS="$UARGS -fallrushName A12host"
   UARGS="$UARGS $ASIS_ARG"
   [ "${CROWD:-0}" = 1 ] && UARGS="$UARGS -fallrushCrowdTest"
   [ "${DEVICE_WALLET:-0}" = 1 ] && UARGS="$UARGS -fallrushDeviceWallet" # M3: the phone bets and buys a drop (MobileCrowdTest)
@@ -227,10 +245,18 @@ match() {
   for _ in $(seq 1 120); do grep -q 'waitingLobby\|lobby' "$LOGS/$RUN-relay.log" 2>/dev/null && break; sleep 1; done
   echo "[local-arena] keeper LEAD=${LEAD:-unset (program window 8)} PARTS=${PARTS:-3} INTERVAL_MS=${INTERVAL_MS:-50}"
   # a phone-signed run holds the lobby for one human seat, like production (daemon FULL_WAIT_HUMANS_S = 20 s)
-  [ "${SIGNED:-0}" = 1 ] && { grep -q "slice-mode human wait" "$STAGE/tools/keeper/run.ts" || patch_keeper_slice_wait "$STAGE/tools/keeper/run.ts" || die "keeper not patched"; }
+  [ "${SIGNED:-0}" = 1 ] && { has_slice_wait "$STAGE/tools/keeper/run.ts" || die "the staged keeper has no slice-mode human wait"; }
+  if [ "${HOST:-0}" = 1 ]; then
+    wait "$HOST_PID"; echo "[local-arena] host exit $? (one match on demand, HOST_EXIT_AFTER=1)"
+    grep -E '\[host\]' "$LOGS/$RUN-host.log" | grep -vE '  run ' | cut -c1-300
+    grep -E '  run (== match|  humans|  tick|\{"realTime|run host)' "$LOGS/$RUN-host.log" | cut -c1-200 | tail -14
+    echo "[local-arena] arena status after the hosted match: $(arena_status) (3 = DONE)"
+    cp "$LOGS/$RUN-host.log" "$LOGS/$RUN-keeper.log"
+  else
   env ${LEAD:+LEAD=$LEAD} $([ "${SIGNED:-0}" = 1 ] && echo "HUMANS=1 WAIT_HUMANS_S=${WAIT_HUMANS_S:-20}") ECON=$ECONV ARENA=0 MATCHES=1 MODE=${KEEPER_MODE:-final} INTERVAL_MS=${INTERVAL_MS:-50} RUN=$RUN \
     node --experimental-strip-types --no-warnings tools/keeper/run.ts > "$LOGS/$RUN-keeper.log" 2>&1
   echo "[local-arena] keeper exit $?"
+  fi
   sleep 8
   "${A[@]}" exec-out screencap -p > "$LOGS/$RUN-phone.png" 2>/dev/null || true
   tail -2 "$LOGS/$RUN-keeper.log" | cut -c1-300
@@ -255,5 +281,6 @@ case "$MODE" in
   match) match ;;
   match-signed) SIGNED=1 match ;;
   quickplay) SIGNED=1 QUICKPLAY=1 KEEPER_MODE=slice match ;;
-  *) die "usage: local-arena.sh stage|selftest|build|match|match-signed|quickplay" ;;
+  host) SIGNED=1 QUICKPLAY=1 KEEPER_MODE=slice HOST=1 DEVICE_WALLET=1 match ;;
+  *) die "usage: local-arena.sh stage|selftest|build|match|match-signed|quickplay|host" ;;
 esac

@@ -733,3 +733,37 @@ test('G4 gas tank payer: --fund-from wins, else ARENA_RELAY_FUND_FROM (the VPS c
   assert.equal(fundFromOf(['--config', 'c.json'], { ARENA_RELAY_FUND_FROM: '/etc/arena/relay-keys/relay-gas.json' }), '/etc/arena/relay-keys/relay-gas.json');
   assert.equal(fundFromOf(['--fund-from', '/a.json'], { ARENA_RELAY_FUND_FROM: '/b.json' }), '/a.json');
 });
+
+test('A12 host demand: /status waitingLobby counts waiting players (not spectators), cleared on lobby open and on close', async () => {
+  const env = makeEnv({ status: 3 }); // DONE: nothing to join until a host opens a lobby
+  await withRelay(env, {}, async ({ open, relay }) => {
+    assert.equal(relay.status().waitingLobby, 0);
+    const w = await open();
+    await hello(w);
+    w.ws.send(JSON.stringify({ t: 'join', spectate: true }));
+    await sleep(150);
+    assert.equal(relay.status().waitingLobby, 0, 'a waiting spectator is no demand');
+    const a = await open();
+    await hello(a);
+    signer(a, () => join7());
+    a.ws.send(JSON.stringify({ t: 'join', slot: 7 }));
+    await waitFor(a, (m) => isT('chain')(m) && m.ev.stage === 'waitingLobby');
+    assert.equal(relay.status().waitingLobby, 1);
+    const http = await (await fetch(`http://127.0.0.1:${relay.port}/status`)).json();
+    assert.equal(http.waitingLobby, 1, 'the HTTP /status carries it');
+    env.status = 1; // the host opened a lobby: the waiting player leaves the wait and joins
+    assert.equal((await waitFor(a, isT('joined'))).slot, 7);
+    assert.equal(relay.status().waitingLobby, 0);
+    // a player that disconnects while waiting stops counting
+    env.status = 3; env.wallets = new Array(12).fill(null);
+    const b = await open();
+    await hello(b);
+    b.ws.send(JSON.stringify({ t: 'join', slot: 3 }));
+    await waitFor(b, (m) => isT('chain')(m) && m.ev.stage === 'waitingLobby');
+    assert.equal(relay.status().waitingLobby, 1);
+    b.ws.close();
+    await waitClosed(b);
+    await sleep(100);
+    assert.equal(relay.status().waitingLobby, 0);
+  });
+});

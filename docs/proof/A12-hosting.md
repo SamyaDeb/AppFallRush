@@ -222,3 +222,91 @@ Open: on devnet nothing opens lobbies on arena 1 yet. The VPS runs only gateway,
 (`ARENA_IDS=2`) opens only gated lobbies, and no keeper is deployed. A phone's Quick Match on arena 1 is no longer
 refused, but it waits (`waitingLobby`), then times out ("lobby did not open") until a realtime host (e.g.
 `tools/keeper/daemon.ts ARENA=1`) runs open_lobby there. [AKASH: decide the arena 1 lobby host.]
+The arena 1 lobby host below closes this.
+
+## Arena 1 lobby host (2026-11-28 19:30–19:55 UTC, branch `fin/host`)
+
+Phone Quick Match on devnet waited for arena 1 to show LOBBY and timed out, because nothing opened lobbies there. The
+lobby host (`tools/keeper/host.ts`, container `arena-host`) opens a realtime lobby on arena 1 only while a phone is
+waiting. It runs that one match to the end and leaves the arena DONE again. When no phone waits, it sends nothing.
+There is no program change and no redeploy. rush-core is unchanged.
+
+**Demand signal.** The relay's loopback `/status` now carries `waitingLobby`: the number of distinct wallets whose player
+join is waiting in the relay's lobby loop right now. Spectators and closed connections are not counted, and the count
+is cleared when the lobby opens. The relay still holds no keys (MD-04) and opens nothing. nginx proxies only
+`location = /relay`, so `/status` stays on 127.0.0.1. The host polls it every 2 s and opens only after 2 polls in a row
+with demand (a phone that cancels right away does not count). If the relay can't be read, that counts as no demand.
+
+**What a hosted match is.** The P2 runner `tools/keeper/run.ts` runs as a child process with `MODE=slice ECON=0
+MATCHES=1 HUMANS=<waiting> WAIT_HUMANS_S=30`: create_match + delegate (Solana), then open_lobby, VRF deal, a wait of up
+to 30 s for the phones, start_sim, the timed task, end_sim and finalize_match (commit + undelegate). The program plays
+every seat no phone took as a bot. The slice-mode wait for humans is now in run.ts itself. Before, local-arena.sh's
+`patch_keeper_slice_wait` added it to a staged copy at runtime. That patch is gone, and `stage` / `selftest` refuse a
+REF without the wait. If a run fails or times out, the host stops the arena (cancel_ticks / abort_arena if RUNNING,
+then end_sim), so the arena is DONE for the next phone. These are rollup transactions, so they cost no SOL. The host
+never touches a gated arena.
+
+**Caps** (`tools/keeper/host-policy.ts`, unit-tested):
+
+| cap | default | env (`/etc/arena/host.env`) |
+|---|---|---|
+| matches at a time | 1 (one child, the next poll waits) | — |
+| attempts per UTC day | 6 (counted before any SOL is spent, kept in `/var/lib/arena/host/host-state.json`, survives restarts) | `HOST_DAILY_CAP` (0..100) |
+| low-balance stop | no open below 0.03 SOL of game authority balance (logged once per change: "low balance: … not opening") | `HOST_MIN_BALANCE_SOL` (≥ 0.01) |
+| failures | 120 s backoff after a failed match; 3 failures in a row stop opening until the next UTC day or a restart | `HOST_FAIL_BACKOFF_S`, `HOST_MAX_FAILS` |
+| off switch | the host idles without `HOST_ENABLE=1` (it reads no key and makes no RPC call) | `HOST_ENABLE` |
+| target | devnet arena 1 only; the Arena program only (`FR_PROGRAM=arena`); a mainnet RPC is refused; net / arena / program are pinned in compose | — |
+
+The host never prints a key. Its logs and the runner's output pass through a redaction step: `api-key=` values and the
+`SOLANA_RPC_URL` string are replaced. Its own `/status` on 127.0.0.1:8792 shows state, today's count, the cap, the
+balance and the last spend. It never shows a key or a URL.
+
+**Cost.** Local stack, measured from the host's before / after balance: 11,400,576 lamports. That includes the relay's
+6,000,000-lamport gas-tank funding of the new phone wallet, because the local stack's payer is the same key. So the
+match itself cost **≈ 0.0054 SOL** (Match account rent, delegation records, base fees). This was not measured on devnet.
+Plan for at most ~0.015 SOL per phone match (the earlier devnet estimate). Then 0.145 SOL covers the 6/day cap with the
+0.03 SOL floor still intact. On devnet the gas tank pays the phone's first session from its own `relay-gas.json`, not
+from the game authority. The bridge (arena 2) also signs with the game authority, so both draw on the same balance, and
+the 0.03 SOL floor keeps some for it.
+
+### Local proof (stack + Android emulator)
+
+`REF=fin/host ARM=read bash scripts/heavy-lock.sh a12-host-local -- bash tools/mobile-relay/local-arena.sh host`
+(the new mode: quickplay + `DEVICE_WALLET=1`, with the host instead of a directly started keeper). Excerpt in
+[`a12/host-local-emulator.txt`](a12/host-local-emulator.txt), receipt screenshot
+[`a12/host-local-emulator.png`](a12/host-local-emulator.png). The dev APK is bf7b814b… (device wallet) on the fra34
+emulator. Afterwards the release APK was reinstalled.
+
+1. **No phone, no match.** The host and relay ran for 45 s with no phone: relay `waitingLobby 0`, host `idle: no phone
+   waiting`, no `OPEN`. Arena status 0 → 0, authority 500000098832523800 → 500000098832523800 lamports (unchanged).
+2. **Phone waits, lobby opens.** Quick Match on the emulator: device wallet `8AAo…DQJn`, gas 0.006 SOL, relay
+   `waitingLobby`. The host saw 1 phone for 2 polls, then `OPEN … for 1 human(s)`. Relay `lobbyOpen` (match
+   `J9Wpuy…q6cA`), then `lobbyJoined slot 4` 4 s after the wait began. The runner logged `humans 1/1`.
+3. **Played to the end.** 10,223 ticks, 4 rounds. The phone logged `RESULT champion 8 order 8,2,11 own slot 4`. The
+   runner logged `1/1 complete` after end_sim and finalize. Chain truth (input-health): slot 4 had 77.5 % of inputs
+   applied in round 1 and was out after R1. The local chain ran at 0.25× real time (emulator load), so the match took
+   1,365 s.
+4. **Arena DONE again.** Arena status after the match was 3 (DONE), gate 0. The host logged `DONE … complete, spent
+   0.0114 SOL` and exited (`HOST_EXIT_AFTER=1`, a test knob).
+
+Also checked:
+- The image's file set, with the deps the Dockerfile installs, in a read-only directory: run.ts and host.ts load (only
+  the expected missing-key error). host.ts with a throwaway key ran idle against devnet arena 1 (`5Daz…rNeY`) with an
+  unreadable relay. It sent no transaction, made no balance read, and wrote only its state dir.
+- Refusals before any key is read: devnet `ARENA=2` / `3` → "arena 1 only". No `FR_PROGRAM=arena` → refused. A mainnet
+  RPC → refused. `HOST_DAILY_CAP=-3` → refused. Without `HOST_ENABLE=1` → `{"state":"disabled"}`.
+
+Tests:
+- `tools/keeper/host-policy.test.ts` 10/10 (new, light suite `host`): no phone means no match; demand debounce; an old
+  relay without the field counts as no demand; one at a time; daily cap and UTC reset; the 0.03 SOL floor (at 0.015 per
+  match a 0.145 SOL wallet gets 6 matches and keeps ≥ 0.03); a gated, LOBBY or RUNNING arena is never hosted; failure
+  backoff and stop; guard (devnet arena 1, Arena program, no mainnet); env parsing; redaction; run pruning.
+- `tools/mobile-relay/relay.test.mjs` `A12 host demand: …` (fails before: `waitingLobby` undefined; 28/28 after).
+- `local-arena.sh selftest`: fails on `arena` ("run.ts has no slice-mode human wait"), passes on `fin/host`.
+
+Packaging (not deployed): `infra/arena/vps/Dockerfile.host`, the `arena-host` service in
+`infra/arena/vps/docker-compose.yml` (host network, 127.0.0.1:8792, 384 MB, the `arena` user, read-only rootfs,
+`/etc/arena/keys:ro`, state in `/var/lib/arena/host`), and `scripts/arena-vps-deploy.sh --only host`. The deploy script
+creates `/etc/arena/host.env` empty (0600 root), so the host stays disabled until `HOST_ENABLE=1` is set.
+[AKASH: deploy + enable.]
+

@@ -43,11 +43,12 @@ export const pb = mk(base);
 export const pe = mk(er);
 
 export const KEYS = join(ROOT, "tools/keeper/.keys");
-mkdirSync(KEYS, { recursive: true });
-/** Persistent keypair in tools/keeper/.keys (gitignored). Secret keys are never printed. */
+/** Persistent keypair in tools/keeper/.keys (gitignored). Secret keys are never printed. The folder is made on first
+ * use only (a read-only container that never needs a key file never writes there, A12 host). */
 export function key(name: string): Keypair {
   const p = join(KEYS, `${FR_PROGRAM === "arena" ? "arena-" : ""}${NET}-${name}.json`);
   if (existsSync(p)) return Keypair.fromSecretKey(Uint8Array.from(JSON.parse(readFileSync(p, "utf8"))));
+  mkdirSync(KEYS, { recursive: true });
   const k = Keypair.generate();
   writeFileSync(p, JSON.stringify(Array.from(k.secretKey)), { mode: 0o600 });
   return k;

@@ -22,6 +22,8 @@
 //             or a number (a program custom error; why = errorText(code)).
 //   0x83 status: 0 ok · 1 other · 2 out of window · 3 bad slot · 4 timeout · 5 session (chain-relay rules, unchanged)
 //                · 254 refused, relay busy (a cap) · 255 refused (not forwarded: spectator / no session / bad tx).
+// /status also reports waitingLobby (distinct wallets whose player join waits for a lobby): the A12 lobby host's demand
+// signal (tools/keeper/host.ts, loopback). The relay itself opens nothing and still holds no keys.
 // The relay never chooses what the phone signs beyond the slot and the blockhash, and it checks every signed reply
 // against what it asked before forwarding. It refuses to start on a config that names the live program or fallrush.fun (all but app.fallrush.fun, FIN-07).
 //
@@ -622,21 +624,25 @@ export async function startMobileRelay({ cfg, chain, er = null, base = null, por
     if (!m.spectate) await ensureSession(k, seated);
     const t0 = Date.now();
     let a = null, slot = null, announced = false;
-    for (;;) {
-      if (k.closed) return;
-      const d = await readArena();
-      a = d ? P2.decodeArena(d, c) : null;
-      if (a) {
-        const live = ours(a);
-        const mine = a.wallets.findIndex((w) => w.equals(me));
-        if (!m.spectate && mine >= 0 && live && (a.status === c.arenaStatus.lobby || a.status === c.arenaStatus.running)) { slot = mine; ev(k, 'alreadyJoined', { slot }); break; }
-        if (a.status === c.arenaStatus.lobby && live) break;
-        if ((m.spectate || m.full) && a.status === c.arenaStatus.running && live) { slot = 255; ev(k, 'missedLobby', {}); break; }
-        if (!announced) { announced = true; ev(k, 'waitingLobby', { arenaStatus: a.status }); }
+    // A12 lobby host: a player waiting here is the demand signal (/status waitingLobby); cleared on every exit
+    if (!m.spectate) k.waitingLobby = true;
+    try {
+      for (;;) {
+        if (k.closed) return;
+        const d = await readArena();
+        a = d ? P2.decodeArena(d, c) : null;
+        if (a) {
+          const live = ours(a);
+          const mine = a.wallets.findIndex((w) => w.equals(me));
+          if (!m.spectate && mine >= 0 && live && (a.status === c.arenaStatus.lobby || a.status === c.arenaStatus.running)) { slot = mine; ev(k, 'alreadyJoined', { slot }); break; }
+          if (a.status === c.arenaStatus.lobby && live) break;
+          if ((m.spectate || m.full) && a.status === c.arenaStatus.running && live) { slot = 255; ev(k, 'missedLobby', {}); break; }
+          if (!announced) { announced = true; ev(k, 'waitingLobby', { arenaStatus: a.status }); }
+        }
+        if (Date.now() - t0 > (c.lobbyTimeoutMs ?? 900000)) throw new Refuse('timeout', 'lobby did not open');
+        await sleep(c.watchMs ?? 250);
       }
-      if (Date.now() - t0 > (c.lobbyTimeoutMs ?? 900000)) throw new Refuse('timeout', 'lobby did not open');
-      await sleep(c.watchMs ?? 250);
-    }
+    } finally { k.waitingLobby = false; }
     const matchPk = a.matchAccount;
     ev(k, 'lobbyOpen', { match: matchPk.toBase58(), humanMask: a.humanMask });
     const readMatch = async () => { const d = await readEr(matchPk); return d ? P2.decodeMatch(d, c) : null; };
@@ -842,9 +848,12 @@ export async function startMobileRelay({ cfg, chain, er = null, base = null, por
   }, Math.max(20, Math.min(5000, L.idleMs / 4))));
 
   let ids = 0;
+  /** A12 lobby host demand signal: distinct wallets whose player join is waiting for a lobby right now (spectators and
+   *  closed connections never count). Read by tools/keeper/host.ts over loopback; the relay itself opens nothing. */
+  const waitingLobby = () => new Set([...conns].filter((k) => k.waitingLobby && !k.closed && !k.spectator).map((k) => k.wallet)).size;
   // /status: counters only (no keys, no IPs)
   const statusJson = () => ({
-    v: WIRE_VERSION, clients: conns.size, pending: pending.size, joinsActive, worldDropped, erBh: !!erBh, keys: 'none (MD-04: the phone signs)', gas: gas ? gas.status() : null,
+    v: WIRE_VERSION, clients: conns.size, pending: pending.size, joinsActive, waitingLobby: waitingLobby(), worldDropped, erBh: !!erBh, keys: 'none (MD-04: the phone signs)', gas: gas ? gas.status() : null,
     inputs: statsView(G),
     conns: [...conns].map((k) => ({ id: k.id, hello: k.hello, joined: k.joined, spectator: k.spectator, slot: k.slot ?? null, pending: k.pending, worldDropped: k.worldDropped ?? 0, inputs: statsView(k.stats) })),
   });

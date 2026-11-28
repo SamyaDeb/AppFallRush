@@ -2,7 +2,7 @@
 # scripts/arena-vps-deploy.sh: Fall Rush Arena's server side on Akash's SHARED Hostinger VPS (A12, FIN-07).
 # The box also runs other live services (nginx sites, the live game's containers, next servers). This script only ADDS:
 #   user `arena` · /opt/arena (sources + compose.env) · /etc/arena (0700 root: env files, keys/, relay-chain.json)
-#   /var/lib/arena/{gateway,bridge} · /var/www/arena-app (the static site) · images + containers arena-{gateway,bridge,relay}
+#   /var/lib/arena/{gateway,bridge,host} · /var/www/arena-app (the static site) · images + containers arena-{gateway,bridge,relay,host}
 #   /etc/nginx/sites-available/arena-<APP_HOST>.conf + sites-enabled/zz-arena-<APP_HOST>.conf (APP_HOST below)
 # It never edits, restarts, stops, upgrades or removes anything else (no apt, no prune, nginx reload only after nginx -t).
 #
@@ -12,7 +12,7 @@
 #   scripts/arena-vps-deploy.sh --check                  status codes of every other server_name (+ ours), no changes
 #   scripts/arena-vps-deploy.sh --rollback [--purge]     remove only Arena's containers, images, nginx site, site, /opt/arena;
 #                                                        --purge also /etc/arena, /var/lib/arena, the arena user, its cert
-#   scripts/arena-vps-deploy.sh --only gateway|bridge|relay   rebuild + recreate ONE container from the current commit:
+#   scripts/arena-vps-deploy.sh --only gateway|bridge|relay|host   rebuild + recreate ONE container from the current commit:
 #                                                        no site upload, no nginx change; compose.env pins that service
 #                                                        with ARENA_<SVC>_TAG, the others keep their images and stay up
 #   --dry-run prints every local command and the remote scripts instead of running them.
@@ -26,13 +26,13 @@ DRY=0 MODE=deploy PURGE=0 ONLY=""
 while [ $# -gt 0 ]; do
   a="$1"; shift
   case "$a" in
-    --only) ONLY="${1:-}"; shift; case "$ONLY" in gateway|bridge|relay) ;; *) echo "--only gateway|bridge|relay" >&2; exit 2;; esac ;;
+    --only) ONLY="${1:-}"; shift; case "$ONLY" in gateway|bridge|relay|host) ;; *) echo "--only gateway|bridge|relay|host" >&2; exit 2;; esac ;;
     --dry-run) DRY=1 ;;
     --rollback) MODE=rollback ;;
     --purge) PURGE=1 ;;
     --check) MODE=check ;;
     --site) MODE=site ;;
-    *) echo "usage: $0 [--dry-run] [--check] [--site] [--only gateway|bridge|relay] [--rollback [--purge]]" >&2; exit 2 ;;
+    *) echo "usage: $0 [--dry-run] [--check] [--site] [--only gateway|bridge|relay|host] [--rollback [--purge]]" >&2; exit 2 ;;
   esac
 done
 
@@ -43,7 +43,7 @@ set -a; . "$ENV_FILE"; set +a
 SSH=(ssh -o BatchMode=yes -o ConnectTimeout=20 -i "$SSH_KEY" "root@$VPS_IP")
 
 TAG=$(git -C "$ROOT" rev-parse --short=12 HEAD)
-if { [ "$MODE" = deploy ] || [ "$MODE" = site ]; } && [ -n "$(git -C "$ROOT" status --porcelain -- infra/arena scripts services/arena-gateway/src crates tools/arena-bridge/src tools/mobile-relay packages/chain/src maps)" ]; then
+if { [ "$MODE" = deploy ] || [ "$MODE" = site ]; } && [ -n "$(git -C "$ROOT" status --porcelain -- infra/arena scripts services/arena-gateway/src crates tools/arena-bridge/src tools/mobile-relay packages/chain/src maps tools/keeper tools/chain-worker docs/arena/interfaces)" ]; then
   echo "uncommitted changes in the deployed paths: commit first (the release dir is named after the commit)" >&2
   [ "$DRY" = 1 ] || exit 2
 fi
@@ -69,7 +69,7 @@ REL=/opt/arena/releases/$TAG
 APP_HOST=app.fallrush.fun
 AV=/etc/nginx/sites-available/arena-${APP_HOST}.conf
 EN=/etc/nginx/sites-enabled/zz-arena-${APP_HOST}.conf
-CONTAINERS="arena-gateway arena-bridge arena-relay"
+CONTAINERS="arena-gateway arena-bridge arena-relay arena-host"
 say() { printf '[arena-vps] %s\n' "$*"; }
 
 # every server_name of the OTHER enabled sites, then ours: "<name> http=<code> https=<code>" (HEAD via loopback)
@@ -99,8 +99,8 @@ if [ "$PHASE" = check ]; then check_hosts; fi
 # >>> prep
 if [ "$PHASE" = prep ]; then
   # refuse to share: our ports must be free or already held by our own containers
-  for p in 8790 8791 8788; do
-    if ss -ltnH "sport = :$p" | grep -q . && ! docker ps --format '{{.Names}}' | grep -Eqx 'arena-(gateway|bridge|relay)'; then
+  for p in 8790 8791 8788 8792; do
+    if ss -ltnH "sport = :$p" | grep -q . && ! docker ps --format '{{.Names}}' | grep -Eqx 'arena-(gateway|bridge|relay|host)'; then
       say "port $p is taken by something that is not Arena: stopping"; exit 3
     fi
   done
@@ -110,7 +110,7 @@ if [ "$PHASE" = prep ]; then
   fi
   id arena >/dev/null 2>&1 || useradd --system --home-dir /var/lib/arena --no-create-home --shell /usr/sbin/nologin arena
   install -d -o root -g root -m 0755 /opt/arena /opt/arena/releases /var/lib/arena
-  install -d -o arena -g arena -m 0700 /var/lib/arena/gateway /var/lib/arena/bridge
+  install -d -o arena -g arena -m 0700 /var/lib/arena/gateway /var/lib/arena/bridge /var/lib/arena/host
   install -d -o root -g root -m 0700 /etc/arena
   install -d -o arena -g arena -m 0700 /etc/arena/keys
   install -d -o root -g root -m 0755 /var/www/arena-app
@@ -153,6 +153,9 @@ if [ "$PHASE" = install ]; then
   # G4: the relay's env (ARENA_RELAY_FUND_FROM, empty = gas tank off) and its own key folder (relay-gas.json only)
   install -d -o arena -g arena -m 0700 /etc/arena/relay-keys
   [ -f /etc/arena/relay.env ] || install -o root -g root -m 0600 /dev/null /etc/arena/relay.env
+  # A12 lobby host: its env (empty = HOST_ENABLE unset = off) and its state dir (daily count, run logs)
+  [ -f /etc/arena/host.env ] || install -o root -g root -m 0600 /dev/null /etc/arena/host.env
+  install -d -o arena -g arena -m 0700 /var/lib/arena/host
   install -o root -g root -m 0644 "$REL/infra/arena/vps/relay-chain.json" /etc/arena/relay-chain.json
   # compose.env: not secret. Keep an operator's ARENA_BRIDGE_MODE (empty = the real bridge after the devnet deploy).
   MODE_LINE="ARENA_BRIDGE_MODE=--emulator"
@@ -160,7 +163,7 @@ if [ "$PHASE" = install ]; then
   printf 'ARENA_UID=%s\nARENA_GID=%s\nARENA_TAG=%s\n%s\n' "$(id -u arena)" "$(id -g arena)" "$TAG" "$MODE_LINE" > /opt/arena/compose.env
   chmod 0644 /opt/arena/compose.env
   # images: built here, one at a time, lowest CPU priority (the Dockerfiles also nice their compile steps)
-  for svc in gateway bridge relay; do
+  for svc in gateway bridge relay host; do
     if docker image inspect "arena-$svc:$TAG" >/dev/null 2>&1; then say "image arena-$svc:$TAG exists"; continue; fi
     say "building arena-$svc:$TAG"
     ( cd "$REL" && nice -n 19 docker build --build-arg CARGO_JOBS="${CARGO_JOBS:-1}" -f "infra/arena/vps/Dockerfile.$svc" -t "arena-$svc:$TAG" . )
@@ -189,6 +192,7 @@ if [ "$PHASE" = install ]; then
   say "gateway: $(curl -s -m 10 http://127.0.0.1:8790/healthz || echo DOWN)"
   say "bridge:  $(curl -s -m 10 http://127.0.0.1:8791/healthz || echo DOWN)"
   say "relay:   $(curl -s -m 10 http://127.0.0.1:8788/status | head -c 80 || echo DOWN)"
+  say "host:    $(curl -s -m 10 http://127.0.0.1:8792/status | head -c 160 || echo DOWN)"
   say "site:    $(curl -sI -m 10 -H 'Host: app.fallrush.fun' http://127.0.0.1/ | head -1)"
   say "check after:"; check_hosts | tee /opt/arena/check-after.txt
   # compare everything but our own host
@@ -208,6 +212,9 @@ if [ "$PHASE" = install-one ]; then
   # G4: the relay's env (ARENA_RELAY_FUND_FROM, empty = gas tank off) and its own key folder (relay-gas.json only)
   install -d -o arena -g arena -m 0700 /etc/arena/relay-keys
   [ -f /etc/arena/relay.env ] || install -o root -g root -m 0600 /dev/null /etc/arena/relay.env
+  # A12 lobby host: its env (empty = off) and its state dir
+  [ -f /etc/arena/host.env ] || install -o root -g root -m 0600 /dev/null /etc/arena/host.env
+  install -d -o arena -g arena -m 0700 /var/lib/arena/host
   # compose.env: keep ARENA_TAG (the other services' release) and every other line; pin this service to $TAG
   cp -p /opt/arena/compose.env /opt/arena/compose.env.bak
   { grep -v "^ARENA_${U}_TAG=" /opt/arena/compose.env.bak; echo "ARENA_${U}_TAG=$TAG"; } > /opt/arena/compose.env
@@ -223,6 +230,7 @@ if [ "$PHASE" = install-one ]; then
   say "gateway: $(curl -s -m 10 http://127.0.0.1:8790/healthz || echo DOWN)"
   say "bridge:  $(curl -s -m 10 http://127.0.0.1:8791/healthz || echo DOWN)"
   say "relay:   $(curl -s -m 10 http://127.0.0.1:8788/status | head -c 80 || echo DOWN)"
+  say "host:    $(curl -s -m 10 http://127.0.0.1:8792/status | head -c 160 || echo DOWN)"
   check_hosts | tee /opt/arena/check-after.txt
   if diff <(grep -v '^app\.fallrush\.fun ' /opt/arena/check-before.txt) <(grep -v '^app\.fallrush\.fun ' /opt/arena/check-after.txt); then
     say "every other server_name answers as before"; else say "WARNING: another server_name changed status (diff above)"; fi
@@ -278,7 +286,7 @@ fi
 if [ "$PHASE" = rollback ]; then
   # only Arena's containers (by exact name), images (by repository), nginx file + symlink, site and sources
   for c in $CONTAINERS; do docker rm -f "$c" >/dev/null 2>&1 && say "removed container $c" || true; done
-  docker images --format '{{.Repository}}:{{.Tag}}' | grep -E '^arena-(gateway|bridge|relay):' | xargs -r docker rmi || true
+  docker images --format '{{.Repository}}:{{.Tag}}' | grep -E '^arena-(gateway|bridge|relay|host):' | xargs -r docker rmi || true
   if [ -e "$EN" ] || [ -e "$AV" ]; then
     BAK=$(mktemp -d); [ -e "$AV" ] && cp -p "$AV" "$BAK/av"
     nginx_remove_ours
@@ -300,6 +308,10 @@ if [ "$PHASE" = rollback ]; then
 fi
 # <<< rollback
 REMOTE
+
+# the A12 lobby host's image (infra/arena/vps/Dockerfile.host): the keeper files it runs, nothing else of tools/keeper
+HOST_SRC=(tools/keeper/package.json tools/keeper/lib.ts tools/keeper/run.ts tools/keeper/host.ts tools/keeper/host-policy.ts
+  tools/keeper/cusample.ts tools/keeper/crank.ts tools/keeper/econ.ts tools/chain-worker/worker.ts docs/arena/interfaces/fall_rush_arena.json)
 
 case "$MODE" in
   check) remote check ;;
@@ -327,7 +339,7 @@ case "$MODE" in
         tools/arena-bridge/package.json tools/arena-bridge/pnpm-lock.yaml tools/arena-bridge/src tools/arena-bridge/test/fixtures/r4-local-m1-24.bin
         packages/chain/package.json packages/chain/src/p2.ts packages/chain/src/session.ts packages/chain/src/wire.ts
         packages/chain/src/b58.ts packages/chain/src/config.ts tools/chain-emulator/src/ws.mjs tools/p3/chain-relay.mjs
-        client-unity/Assets/StreamingAssets/fallrush-chain.js tools/mobile-relay/relay.mjs infra/arena/vps)
+        client-unity/Assets/StreamingAssets/fallrush-chain.js tools/mobile-relay/relay.mjs infra/arena/vps "${HOST_SRC[@]}")
       UNTAR1="tar -x --no-same-owner --warning=no-unknown-keyword -f -"
       if [ "$DRY" = 1 ]; then echo "+ tar … ${SRC1[*]} | ssh root@<VPS_IP> 'install -d $REL && cd $REL && $UNTAR1'"; else
         COPYFILE_DISABLE=1 tar -C "$ROOT" -c --no-mac-metadata --exclude target --exclude node_modules -f - "${SRC1[@]}" \
@@ -348,7 +360,7 @@ case "$MODE" in
       tools/arena-bridge/package.json tools/arena-bridge/pnpm-lock.yaml tools/arena-bridge/src tools/arena-bridge/test/fixtures/r4-local-m1-24.bin
       packages/chain/package.json packages/chain/src/p2.ts packages/chain/src/session.ts packages/chain/src/wire.ts
       packages/chain/src/b58.ts packages/chain/src/config.ts tools/chain-emulator/src/ws.mjs tools/p3/chain-relay.mjs
-      client-unity/Assets/StreamingAssets/fallrush-chain.js tools/mobile-relay/relay.mjs infra/arena/vps)
+      client-unity/Assets/StreamingAssets/fallrush-chain.js tools/mobile-relay/relay.mjs infra/arena/vps "${HOST_SRC[@]}")
     UNTAR="tar -x --no-same-owner --warning=no-unknown-keyword -f -"
     if [ "$DRY" = 1 ]; then
       echo "+ COPYFILE_DISABLE=1 tar -C $ROOT -c --no-mac-metadata --exclude target --exclude node_modules -f - ${SRC[*]} | ssh root@<VPS_IP> 'cd $REL && $UNTAR && chmod -R u=rwX,go=rX .'"

@@ -25,7 +25,10 @@ const POLL_MS = Number(process.env.POLL_MS ?? 200);
 const DRIVE_MS = Number(process.env.DRIVE_MS ?? 6000);
 const DRIVE_GAP_MS = Number(process.env.DRIVE_GAP_MS ?? (NET === "local" ? 40 : 8));
 const RUN = process.env.RUN ?? `${NET}-${new Date().toISOString().replace(/[:.]/g, "-")}`;
-const LOG = join(ROOT, `docs/proof/p2/keeper-${RUN}.jsonl`);
+// P2_OUT: where the keeper log and the per-match recordings go (default docs/proof/p2; the A12 lobby host points it
+// at its own state dir, tools/keeper/host.ts)
+const OUT = process.env.P2_OUT || join(ROOT, "docs/proof/p2");
+const LOG = join(OUT, `keeper-${RUN}.jsonl`);
 const DONE = 11;
 const CRANK_TEST = process.env.CRANK_TEST === "1";
 const CRANK_RATES = (process.env.CRANK_RATES ?? "40,80,120,160").split(",").map(Number);
@@ -37,8 +40,9 @@ const CRANK_RATE = Number(process.env.CRANK_RATE ?? 50);
 const ROTATE_MS = Number(process.env.ROTATE_MS ?? 8000); // fullchain research: parallel timed tasks on the same World
 const HYBRID = (process.env.MODE ?? "slice") === "hybrid"; // P2.10: Classic jsonl (CLASSIC_JSONL) rounds 1–3 → on-chain Final
 const FINAL = (process.env.MODE ?? "slice") === "final" || HYBRID;
-// P4 0.3 "wait for humans": before start_final, wait until HUMANS humans have joined the lobby or WAIT_HUMANS_S
-// seconds have passed. Hybrid: HUMANS defaults to the human finalists of the Classic handoff (jsonl roster).
+// P4 0.3 "wait for humans": before start_final (MODE=final / hybrid) or start_sim (MODE=slice, A12), wait until HUMANS
+// humans have joined the lobby or WAIT_HUMANS_S seconds have passed. Hybrid: HUMANS defaults to the human finalists of
+// the Classic handoff (jsonl roster). Slice: only when HUMANS > 0 (unset / 0 = no wait, the P2 flow).
 const WAIT_HUMANS_S = Number(process.env.WAIT_HUMANS_S ?? 8);
 const HUMANS_ENV = process.env.HUMANS != null ? Number(process.env.HUMANS) : null;
 // P4 0.4: the arena's forward input window (set_input_lead; 0 = program default 8); unset = leave as is
@@ -72,7 +76,7 @@ async function recordRounds13(matchPda: PublicKey, matchId: Buffer): Promise<num
   return alive.sort((a, b) => a - b);
 }
 function sha(id: Buffer, r: number, s: number) { return createHash("sha256").update(Buffer.concat([id, Buffer.from([r, s])])).digest().readUInt32LE(0); }
-mkdirSync(join(ROOT, "docs/proof/p2/runs"), { recursive: true });
+mkdirSync(join(OUT, "runs"), { recursive: true });
 
 const arena = pda.arena(ARENA);
 const world = pda.world(arena);
@@ -94,7 +98,7 @@ if (LEAD != null) {
   console.log(`input lead ${LEAD}: ${r.err ?? "ok"}`);
 }
 const econOut: Record<string, any> = {};
-const mm = key("mm");
+const mm = ECON ? key("mm") : (null as any); // only the economy uses the market maker (no key file otherwise)
 if (ECON) {
   await E.setupEcon(ARENA, econOut);
   if (MM) {
@@ -153,7 +157,7 @@ for (let mi = 1; mi <= MATCHES; mi++) {
   const classic = HYBRID ? await header(process.env.CLASSIC_JSONL!) : null;
   const matchId = classic ? classic.matchId : randomBytes(16);
   const matchPda = pda.match(matchId);
-  const mdir = join(ROOT, `docs/proof/p2/runs/${RUN}-m${mi}`);
+  const mdir = join(OUT, `runs/${RUN}-m${mi}`);
   mkdirSync(mdir, { recursive: true });
   const sigs: Record<string, string> = {};
   console.log(`== match ${mi}/${MATCHES} ${matchPda.toBase58()}`);
@@ -206,6 +210,13 @@ for (let mi = 1; mi <= MATCHES; mi++) {
     }
     sigs.startFinal = (await act("start_final", async () => sendEr([cu(400_000), await pe.methods.startFinal(finalists).accountsPartial({ authority: wallet.publicKey, arena, world, matchAccount: matchPda, lobbyMap: maps[4] }).instruction()], [wallet], "start_final"))).sig;
   } else {
+    // A12 (upstreams local-arena.sh's patch_keeper_slice_wait): the whole match on chain still holds the lobby for the
+    // phones (a first join, session + gas, measured 8.5 s on production; daemon FULL_WAIT_HUMANS_S)
+    if (HUMANS_ENV && HUMANS_ENV > 0) {
+      const wh = await waitHumans(HUMANS_ENV, WAIT_HUMANS_S);
+      log(LOG, { act: "wait_humans", want: HUMANS_ENV, ...wh });
+      console.log(`  humans ${wh.joined}/${HUMANS_ENV} after ${wh.ms} ms`);
+    }
     sigs.startSim = (await act("start_sim", async () => sendEr([cu(400_000), await pe.methods.startSim().accountsPartial({ authority: wallet.publicKey, arena, world, matchAccount: matchPda, lobbyMap: maps[4] }).instruction()], [wallet], "start_sim"))).sig;
   }
   // ---- the timed task

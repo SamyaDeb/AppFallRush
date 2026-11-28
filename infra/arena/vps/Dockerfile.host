@@ -1,0 +1,24 @@
+# infra/arena/vps: the A12 lobby host (tools/keeper/host.ts) on the shared Hostinger VPS. It opens a realtime lobby on
+# devnet arena 1 only when a phone waits for one (the relay's loopback /status waitingLobby) and runs that match with
+# the P2 runner (tools/keeper/run.ts MODE=slice). Built ON the VPS, context = /opt/arena/releases/<commit>.
+#   docker build -f infra/arena/vps/Dockerfile.host -t arena-host:<commit> .
+# The game authority key is mounted read-only (/etc/arena/keys) and referenced by PATH only; nothing secret is in the
+# image. Off unless /etc/arena/host.env sets HOST_ENABLE=1.
+FROM node:24.21.0-bookworm-slim AS deps
+WORKDIR /app
+RUN printf '{ "name": "arena-host", "private": true, "type": "module" }\n' > package.json \
+ && nice -n 19 npm install --omit=dev --no-audit --no-fund @coral-xyz/anchor@0.32.1 @solana/web3.js@1.99.0
+
+FROM node:24.21.0-bookworm-slim
+WORKDIR /app
+COPY --from=deps /app/node_modules node_modules
+COPY --from=deps /app/package.json package.json
+COPY tools/keeper/package.json tools/keeper/lib.ts tools/keeper/run.ts tools/keeper/host.ts tools/keeper/host-policy.ts tools/keeper/cusample.ts tools/keeper/crank.ts tools/keeper/econ.ts tools/keeper/
+COPY tools/chain-worker/worker.ts tools/chain-worker/
+COPY docs/arena/interfaces/fall_rush_arena.json docs/arena/interfaces/
+# defaults for the VPS (host.env may override the caps; never the program, the net or the arena)
+ENV NODE_ENV=production FR_PROGRAM=arena P2_NET=devnet ARENA=1 \
+    GAME_AUTHORITY_KEYPAIR=/etc/arena/keys/game-authority.json \
+    RELAY_STATUS_URL=http://127.0.0.1:8788/status HOST_STATUS_PORT=8792 HOST_STATE_DIR=/var/lib/arena/host
+# compose sets `user:` to the host's arena uid:gid (owner of /var/lib/arena/host and of the key files)
+ENTRYPOINT ["node", "--experimental-strip-types", "--no-warnings", "tools/keeper/host.ts"]
