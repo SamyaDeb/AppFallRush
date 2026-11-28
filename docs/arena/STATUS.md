@@ -1,6 +1,6 @@
 # Arena status (one current file; update at every checkpoint)
 
-**Updated:** 2026-11-28 (final autonomous session, checkpoint 1) · **Plan:** [`19-REMAINING-PLAN.md`](19-REMAINING-PLAN.md)
+**Updated:** 2026-11-28 (final autonomous session, checkpoint 2) · **Plan:** [`19-REMAINING-PLAN.md`](19-REMAINING-PLAN.md)
 Phases A–I · **Decisions:** [`decisions/FIN-DECISIONS.md`](decisions/FIN-DECISIONS.md) · **Health:** local only,
 nothing pushed, nothing deployed. The per-branch histories this file used to hold are in git (`git log -p -- docs/arena/STATUS.md`,
 before 2026-11-28) and in the proof notes.
@@ -10,12 +10,12 @@ before 2026-11-28) and in the proof notes.
 | Phase | State | Evidence / next |
 |---|---|---|
 | **A** stabilise the merged base | **Gate met**: program suites at `d02e9df`, light suites at one commit, STATUS rewritten, 10 merged worktrees retired | `docs/proof/A7-merge.md` |
-| **B** real R5 (local end-to-end) | G1 (house claim key) merged; bridge B1–B5 + harness + S1 + FIN-01 bridge side built (`fin/b-bridge`, 81/81), in review; sBPF frame warning closed (harmless, checked by `scripts/sbf-frame-check.sh`) | gate runs on the local MagicBlock stack after the bridge merges |
-| **C** agents, caster, skill | C2 agent skill merged (`skills/fall-rush-agent`, 33 tests, harness = gateway preview); C1 waits on **[MANUAL M-4]** (LLM budget) | fresh-agent skill check; narrated all-agent match after B |
-| **D** spectator | frames v1.1 gateway + 2D built (`fin/d-frames`), review fixes in; 3D Core v1.1 held on `fin/d-frames-3d` (FIN-02, needs Akash) | merge D; live R5 watch in 2D/3D; T1/T3/T5 |
-| **E** ghosts + Duel | FIN-03: non-colliding ghosts + Duel in `fall_rush` behind measured gates; gate 0 failed (Final ends early), flagged Duel end rule approved (FIN-04), in progress (`fin/e-duel`) | gate 1 size/CU numbers in `docs/proof/A10-duels.md` |
-| **F** devnet | not started; needs **[MANUAL M-5, M-6]** | `docs/proof/A6-devnet-plan.md` to finalise with the merged `.so` |
-| **G** mobile | Step 0/1 fix list + queued Unity pipeline running (`fin/g-mobile`, emulator only) | phone steps need **[MANUAL M-8]** |
+| **B** real R5 (local end-to-end) | **Gate met**: 7 full 12-agent matches on the local MagicBlock stack, 1,320 gates equal, P0 0, Crowns to the ArenaVault (claimed), mid-beat + advance-gate kills resumed, 2 parallel | `docs/proof/A4-bridge.md` §11 |
+| **C** agents, caster, skill | C2 skill merged; a fresh agent built an agent from the skill alone and finished a full local match (0 illegal intents, 128 calls); SKILL.md gaps fixed. C1 waits on **[MANUAL M-4]** | narrated all-agent match |
+| **D** spectator | frames v1.1 + 2D merged; 3D Core v1.1 held on `fin/d-frames-3d` (FIN-02) | live R5 watch 2D/3D; T1/T3/T5; hosting needs M-7 |
+| **E** ghosts + Duel | FIN-03..06: Duel in `fall_rush` behind gates; gates 0–3 pass (arena .so 1,449,040 B ≤ 1,450,008; 286,501 CU worst slice; 34 tx/segment; live build identical); review fixes (challenge cap, house pool, base/ER split) in; delegation-griefing fix in progress (`fin/e-duel`) | real delegate → ER → commit round trip not yet proven |
+| **F** devnet | prep merged: plan with measured rent (fund ≈ 10.28 SOL, peak 9.27, locked 1.27, refundable 7.64), `scripts/a6-devnet.sh` dry-run + guarded `--execute`, bridge `ARENA_NET=devnet`, `infra/arena` | **[MANUAL M-5, M-6]** |
+| **G** mobile | emulator pipeline merged (4 real bugs fixed; EditMode 175 → 181 on `fin/g2-mobile`); N1 A/B + M3 ran on the emulator, results being recorded | phone steps need **[MANUAL M-8]** |
 | **H** Byte live | not started; needs **[MANUAL M-12]**; H0: fallrush.fun defaults to remove (gateway `watch_url`, mobile, relay, nginx) | after F, C, D |
 | **I** QA + submission | not started | last |
 
