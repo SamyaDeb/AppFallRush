@@ -29,7 +29,7 @@ export ARENA_GATEWAY_URL="$GW" HOUSE_PERSONAS_FILE=runs/personas-quality.yaml HO
 mkdir -p runs/load
 for k in 1 2 3; do
   extra=(); [ $k -eq 1 ] && extra=(--caster llm --transcript runs/load/caster-narrated.jsonl)
-  node_modules/.bin/tsx src/main.ts match --env "$ENVF" --rounds full --seed "$(printf '%064x' $((300+k)))" --brain llm "${extra[@]}" --out runs/load/load-$k.json > /dev/null 2> runs/load/load-$k.log &
+  node_modules/.bin/tsx src/main.ts match --env "$ENVF" --rounds full --seed "$(printf '%064x' $((300+k)))" --brain llm ${extra[@]+"${extra[@]}"} --out runs/load/load-$k.json > /dev/null 2> runs/load/load-$k.log &
 done
 wait
 python3 analyze-quality.py runs/quality

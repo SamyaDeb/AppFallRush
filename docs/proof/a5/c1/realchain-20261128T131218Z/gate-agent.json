@@ -1,0 +1,1981 @@
+{
+ "agent": "/Users/samya/Downloads/fin-c1-llm/skills/fall-rush-agent/templates/bully.mjs",
+ "callsign": "Bully (skill template)",
+ "wall_s": 1127.616,
+ "failure": null,
+ "run": {
+  "world": "w-4b24dfcbe6cda810",
+  "decisions": 109,
+  "refusals": 0,
+  "timeouts": 0,
+  "retries": 0,
+  "result": {
+   "champion": false,
+   "crown_vault": null,
+   "place": null,
+   "rounds_survived": 1
+  }
+ },
+ "budget": {
+  "calls": 261,
+  "calls_ok": true,
+  "ms_p50": 3396,
+  "ms_p95": 11005,
+  "ms_max": 11014,
+  "over_12s": 0,
+  "bytes_max": 4634,
+  "over_64kb": 0,
+  "by_route": {
+   "POST /v1/start": 1,
+   "GET /v1/state": 115,
+   "POST /v1/act": 145
+  },
+  "non_200": []
+ },
+ "calls": [
+  {
+   "method": "POST",
+   "path": "/v1/start",
+   "status": 200,
+   "ms": 23,
+   "bytes": 937
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 2,
+   "bytes": 733
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 2,
+   "bytes": 733
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 1,
+   "bytes": 733
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 1,
+   "bytes": 733
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 2,
+   "bytes": 733
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 1,
+   "bytes": 733
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 1,
+   "bytes": 733
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 1,
+   "bytes": 733
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 1,
+   "bytes": 733
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 1,
+   "bytes": 733
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 1,
+   "bytes": 733
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 1,
+   "bytes": 733
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 1,
+   "bytes": 733
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 1,
+   "bytes": 733
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 1,
+   "bytes": 733
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 1,
+   "bytes": 733
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 1,
+   "bytes": 733
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 1,
+   "bytes": 733
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 1,
+   "bytes": 733
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 5,
+   "bytes": 733
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 1,
+   "bytes": 732
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 1,
+   "bytes": 732
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 1,
+   "bytes": 732
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 1,
+   "bytes": 732
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 1,
+   "bytes": 732
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 1,
+   "bytes": 732
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 1,
+   "bytes": 732
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 1,
+   "bytes": 732
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 1,
+   "bytes": 732
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 1,
+   "bytes": 732
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 1,
+   "bytes": 732
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 1,
+   "bytes": 732
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 1,
+   "bytes": 3030
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 1,
+   "bytes": 3029
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 1,
+   "bytes": 3029
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 1,
+   "bytes": 3126
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 1,
+   "bytes": 3126
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 1,
+   "bytes": 3126
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 1,
+   "bytes": 3126
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 1,
+   "bytes": 3127
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 1,
+   "bytes": 3126
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 1,
+   "bytes": 3126
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 1,
+   "bytes": 3126
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 1,
+   "bytes": 3127
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 1,
+   "bytes": 3395
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 1,
+   "bytes": 3395
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 1,
+   "bytes": 3395
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 1,
+   "bytes": 3395
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 1,
+   "bytes": 3394
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 1,
+   "bytes": 3394
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 1,
+   "bytes": 3390
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 11004,
+   "bytes": 3392
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 1,
+   "bytes": 3759
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 11007,
+   "bytes": 3760
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 3,
+   "bytes": 3872
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 7780,
+   "bytes": 3839
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 4097,
+   "bytes": 3836
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 5604,
+   "bytes": 3877
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 3668,
+   "bytes": 3902
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 4764,
+   "bytes": 3948
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 4018,
+   "bytes": 3962
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 4859,
+   "bytes": 3970
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 8647,
+   "bytes": 4072
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 10286,
+   "bytes": 4014
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 5629,
+   "bytes": 4014
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 9900,
+   "bytes": 4125
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 6959,
+   "bytes": 4031
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 7593,
+   "bytes": 4039
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 7747,
+   "bytes": 4033
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 7286,
+   "bytes": 3994
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 9383,
+   "bytes": 4015
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 4831,
+   "bytes": 4053
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 3354,
+   "bytes": 4053
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 3375,
+   "bytes": 4039
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 4412,
+   "bytes": 4061
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 3712,
+   "bytes": 4054
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 5494,
+   "bytes": 4045
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 6475,
+   "bytes": 4046
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 4914,
+   "bytes": 4059
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 3200,
+   "bytes": 4044
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 3157,
+   "bytes": 4072
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 5163,
+   "bytes": 4070
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 4215,
+   "bytes": 4089
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 3575,
+   "bytes": 4069
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 5425,
+   "bytes": 4074
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 3513,
+   "bytes": 4067
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 3609,
+   "bytes": 4066
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 5334,
+   "bytes": 4120
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 5003,
+   "bytes": 4044
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 4400,
+   "bytes": 4058
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 3539,
+   "bytes": 4064
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 4781,
+   "bytes": 4070
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 3860,
+   "bytes": 4050
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 4008,
+   "bytes": 4049
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 4558,
+   "bytes": 4049
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 3803,
+   "bytes": 4038
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 3876,
+   "bytes": 4049
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 5311,
+   "bytes": 4036
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 3393,
+   "bytes": 4029
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 5819,
+   "bytes": 4095
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 6997,
+   "bytes": 4062
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 5182,
+   "bytes": 4053
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 3396,
+   "bytes": 4046
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 4306,
+   "bytes": 4061
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 5110,
+   "bytes": 4043
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 3509,
+   "bytes": 3994
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 11008,
+   "bytes": 3922
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 11007,
+   "bytes": 3958
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 11009,
+   "bytes": 3892
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 2,
+   "bytes": 3894
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 3,
+   "bytes": 3894
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 1,
+   "bytes": 3894
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 5,
+   "bytes": 3894
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 6,
+   "bytes": 3894
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 11,
+   "bytes": 3894
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 2,
+   "bytes": 3894
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 4,
+   "bytes": 3894
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 8,
+   "bytes": 3894
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 6,
+   "bytes": 3894
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 2,
+   "bytes": 3894
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 6,
+   "bytes": 3894
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 4,
+   "bytes": 3894
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 2,
+   "bytes": 3894
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 6,
+   "bytes": 3894
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 10,
+   "bytes": 3894
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 8,
+   "bytes": 3894
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 5,
+   "bytes": 3894
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 8,
+   "bytes": 3894
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 2,
+   "bytes": 3894
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 10,
+   "bytes": 3894
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 3,
+   "bytes": 3894
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 41,
+   "bytes": 3894
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 2,
+   "bytes": 4010
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 2,
+   "bytes": 4010
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 3,
+   "bytes": 4010
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 4,
+   "bytes": 3993
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 2,
+   "bytes": 3993
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 46,
+   "bytes": 3993
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 2,
+   "bytes": 3993
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 17,
+   "bytes": 3993
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 2,
+   "bytes": 3993
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 2,
+   "bytes": 3993
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 3,
+   "bytes": 3993
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 3,
+   "bytes": 3993
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 6,
+   "bytes": 3993
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 21,
+   "bytes": 3993
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 1,
+   "bytes": 3989
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 10548,
+   "bytes": 4060
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 8255,
+   "bytes": 4167
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 4273,
+   "bytes": 4070
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 3549,
+   "bytes": 4063
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 3300,
+   "bytes": 4035
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 4229,
+   "bytes": 4128
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 4125,
+   "bytes": 4052
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 4393,
+   "bytes": 4066
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 4078,
+   "bytes": 4083
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 3694,
+   "bytes": 4056
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 3169,
+   "bytes": 4055
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 3186,
+   "bytes": 4053
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 3393,
+   "bytes": 4066
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 5445,
+   "bytes": 4045
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 4131,
+   "bytes": 4123
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 3836,
+   "bytes": 4058
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 5394,
+   "bytes": 4073
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 3258,
+   "bytes": 4040
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 5191,
+   "bytes": 4035
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 4110,
+   "bytes": 4028
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 3267,
+   "bytes": 4043
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 3016,
+   "bytes": 4049
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 4270,
+   "bytes": 4066
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 5762,
+   "bytes": 4053
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 3684,
+   "bytes": 4065
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 4500,
+   "bytes": 4057
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 3762,
+   "bytes": 4060
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 4754,
+   "bytes": 4047
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 3495,
+   "bytes": 4027
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 3793,
+   "bytes": 4040
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 3919,
+   "bytes": 4057
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 3988,
+   "bytes": 4063
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 3926,
+   "bytes": 4030
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 3681,
+   "bytes": 4052
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 3833,
+   "bytes": 4076
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 3331,
+   "bytes": 4072
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 3362,
+   "bytes": 4071
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 11014,
+   "bytes": 4000
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 11012,
+   "bytes": 4004
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 3,
+   "bytes": 3980
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 11011,
+   "bytes": 3970
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 1,
+   "bytes": 3967
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 11005,
+   "bytes": 3970
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 11004,
+   "bytes": 3983
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 11006,
+   "bytes": 3947
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 11007,
+   "bytes": 3987
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 2,
+   "bytes": 3968
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 11006,
+   "bytes": 3958
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 11010,
+   "bytes": 4002
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 1,
+   "bytes": 4007
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 11007,
+   "bytes": 4012
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 11005,
+   "bytes": 4052
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 11005,
+   "bytes": 4052
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 1,
+   "bytes": 4053
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 1,
+   "bytes": 4053
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 1,
+   "bytes": 4061
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 11003,
+   "bytes": 4058
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 1,
+   "bytes": 4059
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 1,
+   "bytes": 4059
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 2,
+   "bytes": 4055
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 11005,
+   "bytes": 4027
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 1,
+   "bytes": 4028
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 1,
+   "bytes": 4028
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 1,
+   "bytes": 4024
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 11004,
+   "bytes": 4040
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 1,
+   "bytes": 4041
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 2,
+   "bytes": 4041
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 1,
+   "bytes": 4052
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 11004,
+   "bytes": 4050
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 3,
+   "bytes": 4087
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 1,
+   "bytes": 4087
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 2,
+   "bytes": 4087
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 1,
+   "bytes": 4087
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 3,
+   "bytes": 3915
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 10003,
+   "bytes": 3914
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 10005,
+   "bytes": 3914
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 10011,
+   "bytes": 4350
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 10006,
+   "bytes": 4330
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 10004,
+   "bytes": 4331
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 10008,
+   "bytes": 4369
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 10004,
+   "bytes": 4348
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 10005,
+   "bytes": 4348
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 10006,
+   "bytes": 4562
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 10005,
+   "bytes": 4435
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 10004,
+   "bytes": 4410
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 10005,
+   "bytes": 4411
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 10005,
+   "bytes": 4616
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 10008,
+   "bytes": 4490
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 10056,
+   "bytes": 4634
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 10013,
+   "bytes": 4576
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 10009,
+   "bytes": 3814
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 10011,
+   "bytes": 3889
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 10006,
+   "bytes": 3883
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 10005,
+   "bytes": 3884
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 10005,
+   "bytes": 3898
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 10017,
+   "bytes": 3853
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 10009,
+   "bytes": 3899
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 10010,
+   "bytes": 3889
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 10020,
+   "bytes": 3925
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 10021,
+   "bytes": 3908
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 10010,
+   "bytes": 3884
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 10018,
+   "bytes": 3947
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 10008,
+   "bytes": 3927
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 10014,
+   "bytes": 3887
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 10007,
+   "bytes": 3895
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 10011,
+   "bytes": 3926
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 10047,
+   "bytes": 3934
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 10049,
+   "bytes": 3924
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 10006,
+   "bytes": 3844
+  },
+  {
+   "method": "POST",
+   "path": "/v1/act",
+   "status": 200,
+   "ms": 9523,
+   "bytes": 3802
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 1,
+   "bytes": 3802
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 1,
+   "bytes": 3802
+  },
+  {
+   "method": "GET",
+   "path": "/v1/state",
+   "status": 200,
+   "ms": 2,
+   "bytes": 3802
+  }
+ ],
+ "log": [
+  "[0.0s] world w-4b24dfcbe6cda810 rid r-487b232e1a70e8d8-s0",
+  "[33.1s] round 0 none: alive 12/12, you rank 1",
+  "[45.1s] round 1 race: alive 12/12, you rank 1",
+  "[51.1s] beat 5 race round 1",
+  "[63.1s] beat 6 race round 1",
+  "[75.1s] beat 7 race round 1",
+  "[82.9s] beat 8 race round 1",
+  "[87.0s] beat 9 race round 1",
+  "[92.6s] beat 10 race round 1",
+  "[96.3s] beat 11 race round 1",
+  "[101.1s] beat 12 race round 1",
+  "[105.1s] beat 13 race round 1",
+  "[109.9s] beat 14 race round 1",
+  "[118.6s] beat 15 race round 1",
+  "[128.9s] beat 16 race round 1",
+  "[134.5s] beat 17 race round 1",
+  "[144.4s] beat 18 race round 1",
+  "[151.4s] beat 19 race round 1",
+  "[159.0s] beat 20 race round 1",
+  "[166.7s] beat 21 race round 1",
+  "[174.0s] beat 22 race round 1",
+  "[183.4s] beat 23 race round 1",
+  "[188.2s] beat 24 race round 1",
+  "[191.6s] beat 25 race round 1",
+  "[194.9s] beat 26 race round 1",
+  "[199.4s] beat 27 race round 1",
+  "[203.1s] beat 28 race round 1",
+  "[208.6s] beat 29 race round 1",
+  "[215.0s] beat 30 race round 1",
+  "[220.0s] beat 31 race round 1",
+  "[223.2s] beat 32 race round 1",
+  "[226.3s] beat 33 race round 1",
+  "[231.5s] beat 34 race round 1",
+  "[235.7s] beat 35 race round 1",
+  "[239.3s] beat 36 race round 1",
+  "[244.7s] beat 37 race round 1",
+  "[248.2s] beat 38 race round 1",
+  "[251.8s] beat 39 race round 1",
+  "[257.1s] beat 40 race round 1",
+  "[262.2s] beat 41 race round 1",
+  "[266.6s] beat 42 race round 1",
+  "[270.1s] beat 43 race round 1",
+  "[274.9s] beat 44 race round 1",
+  "[278.7s] beat 45 race round 1",
+  "[282.7s] beat 46 race round 1",
+  "[287.3s] beat 47 race round 1",
+  "[291.1s] beat 48 race round 1",
+  "[295.0s] beat 49 race round 1",
+  "[300.3s] beat 50 race round 1",
+  "[303.7s] beat 51 race round 1",
+  "[309.5s] beat 52 race round 1",
+  "[316.5s] beat 53 race round 1",
+  "[321.7s] beat 54 race round 1",
+  "[325.1s] beat 55 race round 1",
+  "[329.4s] beat 56 race round 1",
+  "[334.5s] beat 57 race round 1",
+  "[338.0s] beat 58 race round 1",
+  "[349.0s] beat 60 race round 1",
+  "[360.0s] beat 62 race round 1",
+  "[398.3s] round 2 survival: alive 8/12, you rank 1",
+  "[409.4s] beat 70 survival round 2",
+  "[420.0s] beat 71 survival round 2",
+  "[428.2s] beat 72 survival round 2",
+  "[432.5s] beat 73 survival round 2",
+  "[436.1s] beat 74 survival round 2",
+  "[439.4s] beat 75 survival round 2",
+  "[443.6s] beat 76 survival round 2",
+  "[447.7s] beat 77 survival round 2",
+  "[452.1s] beat 78 survival round 2",
+  "[456.2s] beat 79 survival round 2",
+  "[459.9s] beat 80 survival round 2",
+  "[463.1s] beat 81 survival round 2",
+  "[466.2s] beat 82 survival round 2",
+  "[469.6s] beat 83 survival round 2",
+  "[475.1s] beat 84 survival round 2",
+  "[479.2s] beat 85 survival round 2",
+  "[483.1s] beat 86 survival round 2",
+  "[488.5s] beat 87 survival round 2",
+  "[491.7s] beat 88 survival round 2",
+  "[496.9s] beat 89 survival round 2",
+  "[501.0s] beat 90 survival round 2",
+  "[504.3s] beat 91 survival round 2",
+  "[507.3s] beat 92 survival round 2",
+  "[511.6s] beat 93 survival round 2",
+  "[517.3s] beat 94 survival round 2",
+  "[521.0s] beat 95 survival round 2",
+  "[525.5s] beat 96 survival round 2",
+  "[529.3s] beat 97 survival round 2",
+  "[534.0s] beat 98 survival round 2",
+  "[537.5s] beat 99 survival round 2",
+  "[541.3s] beat 100 survival round 2",
+  "[545.3s] beat 101 survival round 2",
+  "[549.2s] beat 102 survival round 2",
+  "[553.2s] beat 103 survival round 2",
+  "[556.8s] beat 104 survival round 2",
+  "[560.7s] beat 105 survival round 2",
+  "[564.0s] beat 106 survival round 2",
+  "[567.4s] beat 107 survival round 2",
+  "[578.4s] beat 109 survival round 2",
+  "[590.4s] beat 112 survival round 2",
+  "[602.4s] beat 115 survival round 2",
+  "[613.4s] beat 117 survival round 2",
+  "[624.4s] beat 119 survival round 2",
+  "[635.5s] beat 120 survival round 2",
+  "[647.5s] beat 122 survival round 2",
+  "[658.5s] beat 123 survival round 2",
+  "[670.5s] beat 125 survival round 2",
+  "[681.5s] beat 126 survival round 2",
+  "[692.5s] beat 128 survival round 2",
+  "[706.5s] beat 130 survival round 2",
+  "[720.5s] beat 132 survival round 2",
+  "[734.5s] beat 134 survival round 2",
+  "[748.6s] beat 136 survival round 2",
+  "[764.6s] round 2 survival: you are out (rank 8, alive 3/12), now watching",
+  "[1124.6s] round 4 final: match over, out after 1 round(s)"
+ ]
+}

@@ -43,6 +43,8 @@ pub struct Faults {
     pub foreign_commit: HashSet<(u32, u8)>,
     /// `(beat, slot)` reveals refused with this program error (no state change).
     pub refuse_reveal: HashMap<(u32, u8), ChainError>,
+    /// Added before every `create_match` (a slow create, as the bridge's VRF deal + delegation; C1 lobby gap).
+    pub create_delay: Option<Duration>,
     /// Added before every `advance` (a slow advance: a window to kill the gateway between commit and advance).
     pub advance_delay: Option<Duration>,
     /// Every World read reports a `cur_intents` the chain cannot hold (slot 0 = code 250).
@@ -263,6 +265,10 @@ fn h32(tag: &[u8], n: u64) -> [u8; 32] {
 impl ChainBridge for MockChain {
     async fn create_match(&self, spec: &MatchSpec) -> ChainResult<MatchKeys> {
         self.delay().await;
+        let slow = self.faults.lock().unwrap().create_delay;
+        if let Some(d) = slow {
+            tokio::time::sleep(d).await;
+        }
         if spec.agent_mask == 0 || spec.agent_mask >> MAX_PLAYERS != 0 {
             return Err(ChainError::GateBadArg);
         }

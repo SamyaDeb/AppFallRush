@@ -1,0 +1,85 @@
+{
+ "runs/load-solo/load-1.json": {
+  "wall_s": 490.852,
+  "decisions": 1160,
+  "by_source": {
+   "llm": 1157,
+   "auto": 3
+  },
+  "refused": 0,
+  "llm_p50": 1963,
+  "llm_p95": 2984,
+  "llm_max": 4089,
+  "caster": {
+   "beats": 172,
+   "actions": {
+    "predict_next_out": 3,
+    "focus": 14,
+    "pass": 144,
+    "call_highlight": 10,
+    "predict_winner": 1
+   },
+   "lines": 36,
+   "llm_calls": 36,
+   "score": 18,
+   "champion_called": true,
+   "refused": 0
+  }
+ },
+ "runs/load/load-1.json": {
+  "wall_s": 463.558,
+  "decisions": 1170,
+  "by_source": {
+   "scripted": 5,
+   "llm": 1162,
+   "auto": 3
+  },
+  "refused": 0,
+  "llm_p50": 1981,
+  "llm_p95": 3011,
+  "llm_max": 4587,
+  "caster": {
+   "beats": 161,
+   "actions": {
+    "predict_next_out": 4,
+    "focus": 16,
+    "pass": 130,
+    "call_highlight": 10,
+    "predict_winner": 1
+   },
+   "lines": 35,
+   "llm_calls": 35,
+   "score": 10,
+   "champion_called": false,
+   "refused": 0
+  }
+ },
+ "runs/load/load-2.json": {
+  "wall_s": 36.939,
+  "decisions": 1253,
+  "by_source": {
+   "llm": 39,
+   "scripted": 9,
+   "resting": 1205
+  },
+  "refused": 0,
+  "llm_p50": 2290,
+  "llm_p95": 3350,
+  "llm_max": 4552,
+  "caster": null
+ },
+ "runs/load/load-3.json": {
+  "wall_s": 391.719,
+  "decisions": 1011,
+  "by_source": {
+   "llm": 1007,
+   "scripted": 3,
+   "auto": 1
+  },
+  "refused": 0,
+  "llm_p50": 1952,
+  "llm_p95": 2935,
+  "llm_max": 5107,
+  "caster": null
+ }
+}

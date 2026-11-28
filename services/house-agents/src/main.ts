@@ -1,6 +1,7 @@
 // CLI.
 //   tsx src/main.ts match [--rounds full|final_only] [--seed <hex32>] [--brain scripted|llm|auto] [--out runs/x.json]
 //       create a world on the gateway (League Night route), run every house seat until the match ends, print a summary
+//       (--world <id>: join an existing world instead of creating one)
 //   tsx src/main.ts serve
 //       attach a worker to every running world with house seats (polls /v1/worlds), expose /metrics
 // Env: see .env.example. Secrets come from an env file outside git, loaded with HOUSE_ENV_FILE=<path> or --env <path>.
@@ -42,7 +43,20 @@ export async function runMatch(c: Config, args: string[], metrics = new Metrics(
   // on the real chain a create can be refused while no arena is free (the bridge's pool: 503 / Busy, e.g. an arena
   // still releasing after its match settled): retry every 10 s, up to 40 times (as R5's driver)
   let created: { id?: string; error?: string; seats?: unknown } = {};
-  for (let attempt = 0; attempt < 40; attempt++) {
+  // --world <id>: play the house seats of an existing world (e.g. a lobby an outside agent opened with /v1/start);
+  // its house seats are picked up from beat_open, the caster attaches to it as well
+  const join = flag(args, "world");
+  if (join) {
+    created = { id: join, seats: [] };
+    // a lobby is not on the internal routes until it closes (the gateway then creates the world): wait for it
+    for (let i = 0; i < 600; i++) {
+      const ws = (await gw.worlds().catch(() => [])) as { id: string; phase?: string }[];
+      const w = ws.find((x) => x.id === join);
+      if (w && w.phase !== "lobby") break;
+      await new Promise((r) => setTimeout(r, 1_000));
+    }
+  }
+  for (let attempt = 0; !join && attempt < 40; attempt++) {
     try {
       created = (await gw.createWorld(body)) as typeof created;
     } catch (e) {

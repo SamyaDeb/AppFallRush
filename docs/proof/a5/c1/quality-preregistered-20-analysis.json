@@ -1,0 +1,32 @@
+{
+ "llm-vs-auto": {
+  "matches": 20,
+  "voided_resting": 0,
+  "llm_share_mean": 0.471,
+  "llm_share_median": 0.45,
+  "llm_share_gt_half": 7,
+  "ties": 0,
+  "sign_test_p": 0.263,
+  "llm_champions": "4/20 (even = 10)",
+  "llm_seat_sources": {
+   "llm": 11147,
+   "auto": 1
+  },
+  "llm_seat_auto_rate": 0.0001,
+  "matches_with_round1_out_lt_15s": 0
+ },
+ "latency_ms": {
+  "auto": {
+   "n": 11495,
+   "p50": 4,
+   "p95": 12,
+   "max": 6005
+  },
+  "llm": {
+   "n": 11147,
+   "p50": 1895,
+   "p95": 3026,
+   "max": 5399
+  }
+ }
+}

@@ -31,6 +31,9 @@ pub struct Lobby {
     pub chaos: bool,
     pub joined: Vec<Joined>,
     pub opened: Instant,
+    /// Set when the lobby clock ran out and the match is being created (C1: on the bridge chain the create takes the
+    /// VRF deal + delegation, tens of seconds): the lobby stays visible ("lobby", not 404) and refuses new joins.
+    pub closing: bool,
 }
 
 /// One Byte run (`rid`). The slot is encoded in the rid (`r-<hex>-s<slot>` / `r-<hex>-c`), and the rid is signed in
@@ -275,12 +278,12 @@ pub async fn start(State(app): State<AppRef>, Json(b): Json<StartBody>) -> Respo
                 let id = new_id("w");
                 let format = arg_text(&b.format).filter(|s| !unrendered(s) && (s == "league" || s == "classic")).unwrap_or_else(|| "league".into());
                 let rounds = arg_text(&b.rounds).filter(|s| !unrendered(s) && (s == "full" || s == "final_only")).unwrap_or_else(|| "full".into());
-                lb.insert(id.clone(), Lobby { id: id.clone(), format, rounds, chaos: truthy(&b.chaos, app.cfg.byte.chaos_default), joined: Vec::new(), opened: Instant::now() });
+                lb.insert(id.clone(), Lobby { id: id.clone(), format, rounds, chaos: truthy(&b.chaos, app.cfg.byte.chaos_default), joined: Vec::new(), opened: Instant::now(), closing: false });
                 id
             }
         };
         match lb.get_mut(&wid) {
-            Some(l) if l.joined.len() < 12 => {
+            Some(l) if l.joined.len() < 12 && !l.closing => {
                 let slot = l.joined.len();
                 let mut hexid = [0u8; 2];
                 getrandom::fill(&mut hexid).expect("OS RNG");
@@ -289,7 +292,13 @@ pub async fn start(State(app): State<AppRef>, Json(b): Json<StartBody>) -> Respo
                 (wid, Some(slot), lobby_view(l, slot, app.cfg.lobby.as_millis() as u64, None), full)
             }
             _ => {
-                let why = if http::world_of(&app, &wid).is_some() { "this match already started; open a new world (leave world empty)" } else { "unknown or full world; open a new world (leave world empty)" };
+                let why = if http::world_of(&app, &wid).is_some() {
+                    "this match already started; open a new world (leave world empty)"
+                } else if lb.get(&wid).is_some_and(|l| l.closing) {
+                    "match is being created; open a new world (leave world empty)"
+                } else {
+                    "unknown or full world; open a new world (leave world empty)"
+                };
                 (wid.clone(), None, late_view(&wid, why), false)
             }
         }
@@ -333,9 +342,20 @@ fn lobby_caster_view(app: &AppRef, wid: &str) -> Value {
 
 /// Closes a lobby: fill the empty seats (`ARENA_SEAT_FILL`), create the match on the chain, start the driver.
 pub async fn close_lobby(app: &AppRef, wid: &str) {
-    let Some(l) = app.byte.lobbies.lock().unwrap().remove(wid) else { return };
-    let body = CreateBody { format: Some(l.format.clone()), rounds: Some(l.rounds.clone()), house: None, seed: None };
-    if let Err(e) = http::start_world_with_id(app, body, &l.joined, l.id.clone()).await {
+    // keep the lobby in the map (closing) until the world exists, so /v1/state and /v1/act never see a gap (404)
+    let (format, rounds, joined, id) = {
+        let mut lb = app.byte.lobbies.lock().unwrap();
+        let Some(l) = lb.get_mut(wid) else { return };
+        if l.closing {
+            return;
+        }
+        l.closing = true;
+        (l.format.clone(), l.rounds.clone(), l.joined.clone(), l.id.clone())
+    };
+    let body = CreateBody { format: Some(format), rounds: Some(rounds), house: None, seed: None };
+    let r = http::start_world_with_id(app, body, &joined, id).await;
+    app.byte.lobbies.lock().unwrap().remove(wid);
+    if let Err(e) = r {
         eprintln!("{}", json!({"level": "alert", "what": "lobby_start_failed", "world": wid, "error": e}));
     }
 }

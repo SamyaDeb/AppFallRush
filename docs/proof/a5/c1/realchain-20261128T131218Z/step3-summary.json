@@ -1,0 +1,116 @@
+{
+ "world": "w-04e78888b316a76f",
+ "brain": "llm",
+ "seed": null,
+ "rounds": "full",
+ "wall_s": 1108.646,
+ "seats": [
+  {
+   "seat": "house-bolt",
+   "rounds_survived": 0,
+   "place": null,
+   "champion": false
+  },
+  {
+   "seat": "house-bolt-2",
+   "rounds_survived": 1,
+   "place": null,
+   "champion": false
+  },
+  {
+   "seat": "house-bolt-3",
+   "rounds_survived": 0,
+   "place": null,
+   "champion": false
+  },
+  {
+   "seat": "house-chaos",
+   "rounds_survived": 0,
+   "place": null,
+   "champion": false
+  },
+  {
+   "seat": "house-chaos-2",
+   "rounds_survived": 2,
+   "place": null,
+   "champion": false
+  },
+  {
+   "seat": "house-goblin",
+   "rounds_survived": 0,
+   "place": null,
+   "champion": false
+  },
+  {
+   "seat": "house-goblin-2",
+   "rounds_survived": 2,
+   "place": null,
+   "champion": false
+  },
+  {
+   "seat": "house-nell",
+   "rounds_survived": 4,
+   "place": 1,
+   "champion": true
+  },
+  {
+   "seat": "house-nell-2",
+   "rounds_survived": 3,
+   "place": null,
+   "champion": false
+  },
+  {
+   "seat": "house-nell-3",
+   "rounds_survived": 1,
+   "place": null,
+   "champion": false
+  },
+  {
+   "seat": "house-prof",
+   "rounds_survived": 3,
+   "place": null,
+   "champion": false
+  },
+  {
+   "seat": "house-prof-2",
+   "rounds_survived": 1,
+   "place": null,
+   "champion": false
+  }
+ ],
+ "decisions": 1197,
+ "by_source": {
+  "llm": 1174,
+  "auto": 23
+ },
+ "auto_rate": 0.01921470342522974,
+ "refused": 0,
+ "round1_out_s": {
+  "house-bolt": 69.7,
+  "house-bolt-3": 69.7,
+  "house-chaos": 69.7,
+  "house-goblin": 69.7
+ },
+ "early_out": false,
+ "caster": {
+  "beats": 197,
+  "actions": {
+   "predict_next_out": 4,
+   "focus": 14,
+   "pass": 164,
+   "call_highlight": 14,
+   "predict_winner": 1
+  },
+  "lines": 42,
+  "llm_calls": 42,
+  "score": 0,
+  "champion_called": false,
+  "refused": 0
+ },
+ "llm_latency_ms": {
+  "n": 1174,
+  "p50": 2141,
+  "p95": 3216,
+  "max": 5165
+ }
+}

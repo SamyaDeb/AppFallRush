@@ -1,0 +1,24 @@
+# HELP arena_worlds_active Worlds not yet ended.
+# TYPE arena_worlds_active gauge
+arena_worlds_active 0
+# HELP arena_beats_total Beats resolved.
+# TYPE arena_beats_total counter
+arena_beats_total 408
+# HELP arena_seat_beats_total Live agent seat-beats.
+# TYPE arena_seat_beats_total counter
+arena_seat_beats_total 2331
+# HELP arena_auto_total Live seat-beats that played AUTO.
+# TYPE arena_auto_total counter
+arena_auto_total 59
+# HELP arena_p0_total Preview/chain mismatches (the chain won).
+# TYPE arena_p0_total counter
+arena_p0_total 0
+# HELP arena_frame_clients Spectator sockets.
+# TYPE arena_frame_clients gauge
+arena_frame_clients 0
+# HELP arena_byte_calls_total Byte contract calls (start, act, state).
+# TYPE arena_byte_calls_total counter
+arena_byte_calls_total 261
+# HELP arena_byte_runs Byte runs seen.
+# TYPE arena_byte_runs gauge
+arena_byte_runs 1

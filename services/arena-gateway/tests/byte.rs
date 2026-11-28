@@ -376,3 +376,39 @@ async fn the_watch_url_rid_resolves_to_its_world() {
         assert!(r.is_ok(), "/v1/watch/{id}: {:?}", r.err());
     }
 }
+
+/// C1 (47d9524): on a slow chain create (the bridge's VRF deal + delegation) a closed lobby stays visible until the
+/// world exists: `/v1/state` answers phase "lobby" (never 404 "unknown world") and a join is refused in words.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn lobby_stays_visible_while_a_slow_chain_create_runs() {
+    let maps = Arc::new(MapSet::load(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../maps")).unwrap());
+    let chain = Arc::new(MockChain::new(maps.clone()));
+    chain.faults.lock().unwrap().create_delay = Some(Duration::from_millis(1_500));
+    let app = Arc::new(App::new(Config { lobby: Duration::from_millis(200), ..Config::default() }, maps, chain, SaltKey::for_tests(13), Secret::new(b"byte-test-service-token-000"), Secret::new(b"byte-test-token-secret-0000"), Pacing::new(Duration::from_millis(3_000), false), None));
+    let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("127.0.0.1:{}", l.local_addr().unwrap().port());
+    tokio::spawn(async move { axum::serve(l, router(app)).await.unwrap() });
+    let c = reqwest::Client::new();
+    let r: Value = c.post(format!("http://{base}/v1/start")).json(&json!({"callsign": "Solo", "rounds": "final_only"})).send().await.unwrap().json().await.unwrap();
+    let key = r["apiKey"].as_str().unwrap().to_string();
+    let wid = r["world"]["id"].as_str().unwrap().to_string();
+    // past the lobby clock (200 ms), inside the 1.5 s create
+    tokio::time::sleep(Duration::from_millis(700)).await;
+    let st = c.get(format!("http://{base}/v1/state")).bearer_auth(&key).send().await.unwrap();
+    assert_eq!(st.status(), 200, "the lobby vanished during the create");
+    let s: Value = st.json().await.unwrap();
+    assert_eq!(s["phase"], "lobby");
+    let late: Value = c.post(format!("http://{base}/v1/start")).json(&json!({"world": wid, "callsign": "Late"})).send().await.unwrap().json().await.unwrap();
+    assert_eq!(late["state"]["status"], "finished");
+    assert!(late["state"]["error"].as_str().unwrap().contains("match is being created"), "{}", late["state"]["error"]);
+    // and the match starts once the create returns
+    let mut s = Value::Null;
+    for _ in 0..300 {
+        s = c.get(format!("http://{base}/v1/state")).bearer_auth(&key).send().await.unwrap().json().await.unwrap();
+        if s["phase"] == "decide" {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    assert_eq!(s["phase"], "decide");
+}

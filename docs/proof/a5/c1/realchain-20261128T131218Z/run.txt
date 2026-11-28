@@ -1,0 +1,4 @@
+commit 47d9524db7638b93cb9d5cffa79e0a7e0ac30eef
+so fca9008f2b8c2fa6bf732f38d023269e84be4c1d2dbb9913d409556ce21f8d66 1405008 B (from /Users/samya/Downloads/fall-rush-arena/programs/target/r5-localnet/fall_rush.so)
+gateway 7978f26b209806c09fc26616940d3a818eecddf57ad562e18d6f26932756fd72 (debug, this worktree)
+agent skills/fall-rush-agent/templates/bully.mjs
