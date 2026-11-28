@@ -1,0 +1,1369 @@
+{
+ "match": 3,
+ "seed": 1,
+ "rounds": "full",
+ "econ": {
+  "mode": "bridge",
+  "bet": {
+   "market": 0,
+   "outcome": 8,
+   "amount": "10 RUSH",
+   "tx": "4fLd3sfgwyjQ8UwpMCJMLH15dCn3MGCB14mxqGnMGLZikVSUWJ75JLYzjSwDHnWQtzDw6UdT17aNm4cDj9Edtndn",
+   "beat": 0
+  },
+  "drop": {
+   "kind": 3,
+   "tx": "M79SqY3AXweB16bdvHPriFvn2BzVxasvmUAuVkgEn4HUjaem9FKX7wTdYGqvRH6BZsBT54TRv3mnjegfz45jtqF",
+   "beat": 141,
+   "tick": 10121
+  },
+  "attempts": {
+   "bet": 1,
+   "drop": 1
+  },
+  "dropQueueBound": true,
+  "marketsOpenedByBridge": true,
+  "markets": [
+   {
+    "k": 0,
+    "match": true,
+    "status": 3,
+    "pool": "10000000",
+    "bets": 1,
+    "paid": 1
+   },
+   {
+    "k": 1,
+    "match": true,
+    "status": 3,
+    "pool": "0",
+    "bets": 0,
+    "paid": 0
+   },
+   {
+    "k": 2,
+    "match": true,
+    "status": 3,
+    "pool": "0",
+    "bets": 0,
+    "paid": 0
+   },
+   {
+    "k": 3,
+    "match": true,
+    "status": 3,
+    "pool": "0",
+    "bets": 0,
+    "paid": 0
+   },
+   {
+    "k": 4,
+    "match": true,
+    "status": 3,
+    "pool": "0",
+    "bets": 0,
+    "paid": 0
+   }
+  ],
+  "dropQueueCount": 1,
+  "dropsInReplay": [
+   {
+    "beat": 142,
+    "drop_cut": 0,
+    "drops": "03"
+   },
+   {
+    "beat": 143,
+    "drop_cut": 1,
+    "drops": "03"
+   },
+   {
+    "beat": 144,
+    "drop_cut": 1,
+    "drops": "03"
+   },
+   {
+    "beat": 145,
+    "drop_cut": 1,
+    "drops": "03"
+   },
+   {
+    "beat": 146,
+    "drop_cut": 1,
+    "drops": "03"
+   },
+   {
+    "beat": 147,
+    "drop_cut": 1,
+    "drops": "03"
+   },
+   {
+    "beat": 148,
+    "drop_cut": 1,
+    "drops": "03"
+   },
+   {
+    "beat": 149,
+    "drop_cut": 1,
+    "drops": "03"
+   },
+   {
+    "beat": 150,
+    "drop_cut": 1,
+    "drops": "03"
+   },
+   {
+    "beat": 151,
+    "drop_cut": 1,
+    "drops": "03"
+   },
+   {
+    "beat": 152,
+    "drop_cut": 1,
+    "drops": "03"
+   },
+   {
+    "beat": 153,
+    "drop_cut": 1,
+    "drops": "03"
+   },
+   {
+    "beat": 154,
+    "drop_cut": 1,
+    "drops": "03"
+   },
+   {
+    "beat": 155,
+    "drop_cut": 1,
+    "drops": "03"
+   },
+   {
+    "beat": 156,
+    "drop_cut": 1,
+    "drops": "03"
+   },
+   {
+    "beat": 157,
+    "drop_cut": 1,
+    "drops": "03"
+   },
+   {
+    "beat": 158,
+    "drop_cut": 1,
+    "drops": "03"
+   },
+   {
+    "beat": 159,
+    "drop_cut": 1,
+    "drops": "03"
+   },
+   {
+    "beat": 160,
+    "drop_cut": 1,
+    "drops": "03"
+   },
+   {
+    "beat": 161,
+    "drop_cut": 1,
+    "drops": "03"
+   },
+   {
+    "beat": 162,
+    "drop_cut": 1,
+    "drops": "03"
+   },
+   {
+    "beat": 163,
+    "drop_cut": 1,
+    "drops": "03"
+   },
+   {
+    "beat": 164,
+    "drop_cut": 1,
+    "drops": "03"
+   },
+   {
+    "beat": 165,
+    "drop_cut": 1,
+    "drops": "03"
+   },
+   {
+    "beat": 166,
+    "drop_cut": 1,
+    "drops": "03"
+   },
+   {
+    "beat": 167,
+    "drop_cut": 1,
+    "drops": "03"
+   },
+   {
+    "beat": 168,
+    "drop_cut": 1,
+    "drops": "03"
+   },
+   {
+    "beat": 169,
+    "drop_cut": 1,
+    "drops": "03"
+   },
+   {
+    "beat": 170,
+    "drop_cut": 1,
+    "drops": "03"
+   },
+   {
+    "beat": 171,
+    "drop_cut": 1,
+    "drops": "03"
+   },
+   {
+    "beat": 172,
+    "drop_cut": 1,
+    "drops": "03"
+   },
+   {
+    "beat": 173,
+    "drop_cut": 1,
+    "drops": "03"
+   },
+   {
+    "beat": 174,
+    "drop_cut": 1,
+    "drops": "03"
+   },
+   {
+    "beat": 175,
+    "drop_cut": 1,
+    "drops": "03"
+   },
+   {
+    "beat": 176,
+    "drop_cut": 1,
+    "drops": "03"
+   },
+   {
+    "beat": 177,
+    "drop_cut": 1,
+    "drops": "03"
+   },
+   {
+    "beat": 178,
+    "drop_cut": 1,
+    "drops": "03"
+   },
+   {
+    "beat": 179,
+    "drop_cut": 1,
+    "drops": "03"
+   },
+   {
+    "beat": 180,
+    "drop_cut": 1,
+    "drops": "03"
+   },
+   {
+    "beat": 181,
+    "drop_cut": 1,
+    "drops": "03"
+   }
+  ]
+ },
+ "kill": null,
+ "pace": "1",
+ "houseClaim": "9TWapDMCKS2j8Mw7H3iJFh6rq1yuoj5s9NnXcvL7z9t4",
+ "world": "w-54557a6a7851f7b3",
+ "createS": 1.801,
+ "matchPda": "aC43kj8oA6iwpUQtMMc3qx1UcPbuoWjm9Qvs3rD8g2u",
+ "arenaId": 5,
+ "houseSeats": 12,
+ "outcome": "finished",
+ "champion": 5,
+ "chainStatus": "completed",
+ "wallS": 796.781,
+ "beats": 182,
+ "decisionBeats": 149,
+ "beatMs": {
+  "n": 182,
+  "p50": 3652,
+  "p95": 8767,
+  "max": 13181,
+  "perBeat": [
+   [
+    0,
+    2766,
+    120
+   ],
+   [
+    1,
+    5881,
+    61
+   ],
+   [
+    2,
+    2923,
+    1
+   ],
+   [
+    3,
+    1716,
+    60
+   ],
+   [
+    4,
+    4266,
+    90
+   ],
+   [
+    5,
+    8729,
+    120
+   ],
+   [
+    6,
+    10328,
+    120
+   ],
+   [
+    7,
+    10994,
+    120
+   ],
+   [
+    8,
+    4884,
+    4
+   ],
+   [
+    9,
+    4853,
+    70
+   ],
+   [
+    10,
+    3473,
+    7
+   ],
+   [
+    11,
+    1958,
+    10
+   ],
+   [
+    12,
+    1303,
+    6
+   ],
+   [
+    13,
+    1381,
+    6
+   ],
+   [
+    14,
+    1254,
+    10
+   ],
+   [
+    15,
+    2840,
+    27
+   ],
+   [
+    16,
+    2891,
+    29
+   ],
+   [
+    17,
+    3253,
+    35
+   ],
+   [
+    18,
+    2059,
+    4
+   ],
+   [
+    19,
+    4528,
+    101
+   ],
+   [
+    20,
+    6410,
+    120
+   ],
+   [
+    21,
+    6877,
+    120
+   ],
+   [
+    22,
+    6863,
+    120
+   ],
+   [
+    23,
+    6265,
+    76
+   ],
+   [
+    24,
+    6391,
+    120
+   ],
+   [
+    25,
+    6727,
+    70
+   ],
+   [
+    26,
+    5200,
+    120
+   ],
+   [
+    27,
+    6226,
+    88
+   ],
+   [
+    28,
+    6799,
+    120
+   ],
+   [
+    29,
+    7167,
+    120
+   ],
+   [
+    30,
+    6367,
+    85
+   ],
+   [
+    31,
+    5728,
+    120
+   ],
+   [
+    32,
+    6865,
+    120
+   ],
+   [
+    33,
+    6886,
+    120
+   ],
+   [
+    34,
+    7064,
+    120
+   ],
+   [
+    35,
+    7219,
+    120
+   ],
+   [
+    36,
+    7381,
+    120
+   ],
+   [
+    37,
+    7859,
+    120
+   ],
+   [
+    38,
+    6837,
+    120
+   ],
+   [
+    39,
+    6794,
+    120
+   ],
+   [
+    40,
+    6791,
+    120
+   ],
+   [
+    41,
+    6950,
+    120
+   ],
+   [
+    42,
+    6317,
+    87
+   ],
+   [
+    43,
+    5751,
+    120
+   ],
+   [
+    44,
+    5920,
+    72
+   ],
+   [
+    45,
+    5440,
+    120
+   ],
+   [
+    46,
+    6760,
+    120
+   ],
+   [
+    47,
+    5642,
+    53
+   ],
+   [
+    48,
+    2624,
+    6
+   ],
+   [
+    49,
+    2771,
+    102
+   ],
+   [
+    50,
+    6028,
+    83
+   ],
+   [
+    51,
+    4066,
+    27
+   ],
+   [
+    52,
+    4328,
+    120
+   ],
+   [
+    53,
+    4900,
+    6
+   ],
+   [
+    54,
+    3093,
+    120
+   ],
+   [
+    55,
+    5132,
+    25
+   ],
+   [
+    56,
+    2198,
+    13
+   ],
+   [
+    57,
+    3808,
+    120
+   ],
+   [
+    58,
+    6949,
+    120
+   ],
+   [
+    59,
+    5423,
+    38
+   ],
+   [
+    60,
+    4461,
+    120
+   ],
+   [
+    61,
+    6765,
+    120
+   ],
+   [
+    62,
+    6820,
+    120
+   ],
+   [
+    63,
+    5759,
+    61
+   ],
+   [
+    64,
+    2661,
+    1
+   ],
+   [
+    65,
+    1698,
+    60
+   ],
+   [
+    66,
+    4161,
+    90
+   ],
+   [
+    67,
+    5814,
+    120
+   ],
+   [
+    68,
+    5527,
+    48
+   ],
+   [
+    69,
+    2414,
+    4
+   ],
+   [
+    70,
+    1058,
+    4
+   ],
+   [
+    71,
+    1169,
+    2
+   ],
+   [
+    72,
+    793,
+    3
+   ],
+   [
+    73,
+    1056,
+    4
+   ],
+   [
+    74,
+    1767,
+    36
+   ],
+   [
+    75,
+    4113,
+    120
+   ],
+   [
+    76,
+    4822,
+    1
+   ],
+   [
+    77,
+    1884,
+    57
+   ],
+   [
+    78,
+    3125,
+    24
+   ],
+   [
+    79,
+    1605,
+    9
+   ],
+   [
+    80,
+    2604,
+    80
+   ],
+   [
+    81,
+    3489,
+    10
+   ],
+   [
+    82,
+    2486,
+    65
+   ],
+   [
+    83,
+    2852,
+    5
+   ],
+   [
+    84,
+    1029,
+    2
+   ],
+   [
+    85,
+    1053,
+    3
+   ],
+   [
+    86,
+    1137,
+    15
+   ],
+   [
+    87,
+    1437,
+    2
+   ],
+   [
+    88,
+    1309,
+    12
+   ],
+   [
+    89,
+    1147,
+    3
+   ],
+   [
+    90,
+    1775,
+    30
+   ],
+   [
+    91,
+    2375,
+    33
+   ],
+   [
+    92,
+    2181,
+    29
+   ],
+   [
+    93,
+    2363,
+    14
+   ],
+   [
+    94,
+    1221,
+    9
+   ],
+   [
+    95,
+    1712,
+    25
+   ],
+   [
+    96,
+    1699,
+    5
+   ],
+   [
+    97,
+    1116,
+    9
+   ],
+   [
+    98,
+    982,
+    4
+   ],
+   [
+    99,
+    1320,
+    10
+   ],
+   [
+    100,
+    1736,
+    13
+   ],
+   [
+    101,
+    2715,
+    76
+   ],
+   [
+    102,
+    3320,
+    5
+   ],
+   [
+    103,
+    1194,
+    13
+   ],
+   [
+    104,
+    1757,
+    10
+   ],
+   [
+    105,
+    1106,
+    5
+   ],
+   [
+    106,
+    2838,
+    93
+   ],
+   [
+    107,
+    3967,
+    6
+   ],
+   [
+    108,
+    1466,
+    29
+   ],
+   [
+    109,
+    2109,
+    29
+   ],
+   [
+    110,
+    2319,
+    11
+   ],
+   [
+    111,
+    3125,
+    109
+   ],
+   [
+    112,
+    4427,
+    6
+   ],
+   [
+    113,
+    1245,
+    15
+   ],
+   [
+    114,
+    1854,
+    19
+   ],
+   [
+    115,
+    3678,
+    120
+   ],
+   [
+    116,
+    5603,
+    47
+   ],
+   [
+    117,
+    4310,
+    120
+   ],
+   [
+    118,
+    6794,
+    120
+   ],
+   [
+    119,
+    6775,
+    120
+   ],
+   [
+    120,
+    4872,
+    10
+   ],
+   [
+    121,
+    3442,
+    120
+   ],
+   [
+    122,
+    6652,
+    120
+   ],
+   [
+    123,
+    6629,
+    120
+   ],
+   [
+    124,
+    5628,
+    61
+   ],
+   [
+    125,
+    2629,
+    1
+   ],
+   [
+    126,
+    1724,
+    60
+   ],
+   [
+    127,
+    4160,
+    90
+   ],
+   [
+    128,
+    7919,
+    240
+   ],
+   [
+    129,
+    12882,
+    240
+   ],
+   [
+    130,
+    13181,
+    240
+   ],
+   [
+    131,
+    12806,
+    240
+   ],
+   [
+    132,
+    12864,
+    240
+   ],
+   [
+    133,
+    12852,
+    240
+   ],
+   [
+    134,
+    12827,
+    240
+   ],
+   [
+    135,
+    10742,
+    120
+   ],
+   [
+    136,
+    8767,
+    240
+   ],
+   [
+    137,
+    11827,
+    181
+   ],
+   [
+    138,
+    6757,
+    1
+   ],
+   [
+    139,
+    1955,
+    60
+   ],
+   [
+    140,
+    3920,
+    60
+   ],
+   [
+    141,
+    3146,
+    30
+   ],
+   [
+    142,
+    2606,
+    60
+   ],
+   [
+    143,
+    3687,
+    60
+   ],
+   [
+    144,
+    3713,
+    60
+   ],
+   [
+    145,
+    3689,
+    60
+   ],
+   [
+    146,
+    3688,
+    60
+   ],
+   [
+    147,
+    3639,
+    60
+   ],
+   [
+    148,
+    3698,
+    60
+   ],
+   [
+    149,
+    3728,
+    60
+   ],
+   [
+    150,
+    3674,
+    60
+   ],
+   [
+    151,
+    3690,
+    60
+   ],
+   [
+    152,
+    3645,
+    60
+   ],
+   [
+    153,
+    3609,
+    60
+   ],
+   [
+    154,
+    3642,
+    60
+   ],
+   [
+    155,
+    3698,
+    60
+   ],
+   [
+    156,
+    3698,
+    60
+   ],
+   [
+    157,
+    3699,
+    60
+   ],
+   [
+    158,
+    3707,
+    60
+   ],
+   [
+    159,
+    3616,
+    60
+   ],
+   [
+    160,
+    3633,
+    60
+   ],
+   [
+    161,
+    3629,
+    60
+   ],
+   [
+    162,
+    3618,
+    60
+   ],
+   [
+    163,
+    3629,
+    60
+   ],
+   [
+    164,
+    3634,
+    60
+   ],
+   [
+    165,
+    3616,
+    60
+   ],
+   [
+    166,
+    3624,
+    60
+   ],
+   [
+    167,
+    3630,
+    60
+   ],
+   [
+    168,
+    3608,
+    60
+   ],
+   [
+    169,
+    3640,
+    60
+   ],
+   [
+    170,
+    3624,
+    60
+   ],
+   [
+    171,
+    3640,
+    60
+   ],
+   [
+    172,
+    3641,
+    60
+   ],
+   [
+    173,
+    2865,
+    15
+   ],
+   [
+    174,
+    2242,
+    60
+   ],
+   [
+    175,
+    3611,
+    60
+   ],
+   [
+    176,
+    3652,
+    60
+   ],
+   [
+    177,
+    3610,
+    60
+   ],
+   [
+    178,
+    3643,
+    60
+   ],
+   [
+    179,
+    3689,
+    60
+   ],
+   [
+    180,
+    3718,
+    60
+   ],
+   [
+    181,
+    2666,
+    2
+   ]
+  ]
+ },
+ "preview": {
+  "replayBeats": 182,
+  "chainGates": 183,
+  "compared": 182,
+  "equal": 182,
+  "mismatch": [],
+  "missingChain": [],
+  "notVerified": [],
+  "tickDiff": [],
+  "verifyFrames": 182,
+  "verifyOk": 182,
+  "verifyBad": [],
+  "verifyMissingChain": 0,
+  "reloads": 0
+ },
+ "p0": {
+  "total": 0,
+  "alerts": [],
+  "gatewayCounterGlobal": 0
+ },
+ "intents": {
+  "submitted": 1105,
+  "nonAuto": 884,
+  "auto": 221,
+  "refused": 0,
+  "byMode": {
+   "race": 499,
+   "survival": 269,
+   "skill": 36,
+   "final": 80
+  },
+  "decisionBeats": 149,
+  "late": 0
+ },
+ "tx": {
+  "commitEvents": 1416,
+  "commitTxs": 366,
+  "revealEvents": 1416,
+  "revealTxs": 182,
+  "advanceEvents": 182,
+  "advanceTxs": 182,
+  "settleTx": [
+   "Sy3aXdyyZpBqFvqCAiXugDH1juGyUiytFSjubwbxWksEDYC3DpqTkG75Zq6UcYdhxKHs5XqaihLuCxuMeXYv9Ma"
+  ],
+  "abortTx": []
+ },
+ "bridge": {
+  "batches": 548,
+  "txs": 548,
+  "singles": 0,
+  "settledLocally": 0,
+  "maxBatch": 12,
+  "cranks": 15398,
+  "ladderDrops": 0,
+  "lowestBudget": 6000,
+  "cuOuts": [
+   0,
+   0,
+   0,
+   0
+  ],
+  "lifecycleTx": [
+   "create_match",
+   "delegate_match",
+   "open_lobby",
+   "open_markets",
+   "request_deal",
+   "join_agent:0,1,2,3",
+   "join_agent:4,5,6,7",
+   "join_agent:8,9,10,11",
+   "start_sim",
+   "end_sim",
+   "settle:0:0:0",
+   "settle:1:0:0",
+   "settle:2:0:0",
+   "settle:3:0:0",
+   "settle:4:0:0",
+   "write_receipt",
+   "finalize_match_action"
+  ]
+ },
+ "bridgeAlerts": [],
+ "bridgeResume": [],
+ "crankCu": {
+  "n": 60,
+  "inspected": 63,
+  "max": 80771,
+  "p50": 68842,
+  "avg": 58682,
+  "of": "latest landed cranks on the WorldAcc"
+ },
+ "harnessSettle": null,
+ "settle": {
+  "owner": "program (back on Solana)",
+  "status": "completed",
+  "flags": 160,
+  "champion": 5,
+  "currentRound": 4,
+  "receipt": {
+   "flags": 13,
+   "drops": 1,
+   "dropSpent": "30000000",
+   "crown": "69LN2LBae5FxKgU5CcEVfB4Hxr51cV7XbYUoyEHJYMH6",
+   "markets": [
+    {
+     "pool": "10000000",
+     "winners": 32,
+     "status": 3
+    },
+    {
+     "pool": "0",
+     "winners": 32,
+     "status": 3
+    },
+    {
+     "pool": "0",
+     "winners": 3502,
+     "status": 3
+    },
+    {
+     "pool": "0",
+     "winners": 3362,
+     "status": 3
+    },
+    {
+     "pool": "0",
+     "winners": 2336,
+     "status": 3
+    }
+   ],
+   "xflags": 9,
+   "vault": "5PWXQEcjisHQF2ikau5a4zxakV7k8toJ7bc9AYYHx78Z"
+  },
+  "crown": {
+   "exists": true,
+   "owner": "5PWXQEcjisHQF2ikau5a4zxakV7k8toJ7bc9AYYHx78Z",
+   "vault": "5PWXQEcjisHQF2ikau5a4zxakV7k8toJ7bc9AYYHx78Z",
+   "ownerIsVault": true
+  },
+  "crownGate": {
+   "houseClaimKey": "9TWapDMCKS2j8Mw7H3iJFh6rq1yuoj5s9NnXcvL7z9t4",
+   "champion": 5,
+   "championKind": "HOUSE",
+   "vault": true,
+   "noCrown": false,
+   "vaultPda": "5PWXQEcjisHQF2ikau5a4zxakV7k8toJ7bc9AYYHx78Z",
+   "crownOwner": "5PWXQEcjisHQF2ikau5a4zxakV7k8toJ7bc9AYYHx78Z",
+   "receiptVault": "5PWXQEcjisHQF2ikau5a4zxakV7k8toJ7bc9AYYHx78Z",
+   "evaluated": true,
+   "ok": true
+  },
+  "claim": {
+   "sig": "3gWqGLcKc75vEx5pSm6dqiFbbfMfkca4jfjHxoFu6TCwqdQpUSZ57yNPhY7N9jbG17UZUKEByubnZ8wMZFNXiMrs",
+   "err": null,
+   "asset": "69LN2LBae5FxKgU5CcEVfB4Hxr51cV7XbYUoyEHJYMH6",
+   "claimant": "9TWapDMCKS2j8Mw7H3iJFh6rq1yuoj5s9NnXcvL7z9t4",
+   "slot": 5
+  }
+ },
+ "gatewayAlerts": [],
+ "ws": {
+  "frames": 17351,
+  "reconnects": 0
+ },
+ "pollErrors": 0
+}
