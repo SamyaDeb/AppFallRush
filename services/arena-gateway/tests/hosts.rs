@@ -4,11 +4,7 @@
 use arena_gateway::config::{check_hosts, host_of, is_app_url, Config, APP_URL, PLACEHOLDER_HOST};
 
 fn bridge() -> Config {
-    let mut c = Config::default();
-    c.chain = "bridge".into();
-    c.bridge_url = Some("http://127.0.0.1:8791".into());
-    c.public_url = "https://gw.ours.example".into();
-    c
+    Config { chain: "bridge".into(), bridge_url: Some("http://127.0.0.1:8791".into()), public_url: "https://gw.ours.example".into(), ..Config::default() }
 }
 
 #[test]

@@ -29,6 +29,9 @@ impl Default for Retry {
     }
 }
 
+/// The bridge's `MarketsOpened` event receiver and the Market accounts learned per match (frames.md v1.1 odds).
+type MarketKeys = (broadcast::Receiver<ChainEvent>, std::collections::HashMap<MatchKeys, Vec<String>>);
+
 pub struct HttpBridge {
     base: String,
     token: Secret,
@@ -43,7 +46,7 @@ pub struct HttpBridge {
     accounts: std::sync::Mutex<std::collections::HashMap<MatchKeys, super::rpc::Accounts>>,
     /// frames.md v1.1 odds: the Market accounts of each match, from the bridge's `MarketsOpened` pushes (read off
     /// this bridge's own event channel when [`ChainBridge::markets`] is called).
-    market_keys: std::sync::Mutex<(broadcast::Receiver<ChainEvent>, std::collections::HashMap<MatchKeys, Vec<String>>)>,
+    market_keys: std::sync::Mutex<MarketKeys>,
 }
 
 fn mpath(m: &MatchKeys) -> String {

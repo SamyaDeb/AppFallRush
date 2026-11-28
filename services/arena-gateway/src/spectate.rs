@@ -118,10 +118,10 @@ impl Deriver {
     pub fn new(w: &World, maps: &MapSet) -> Deriver {
         let r2 = (2 * radius(w) + BUMP_RELEASE_MM).pow(2);
         let mut contact = [0u16; MAX_PLAYERS];
-        for i in 0..MAX_PLAYERS {
+        for (i, c) in contact.iter_mut().enumerate() {
             for j in i + 1..MAX_PLAYERS {
                 if eligible(w, i) && eligible(w, j) && dist2(w, i, j).is_some_and(|d| d < r2) {
-                    contact[i] |= 1 << j;
+                    *c |= 1 << j;
                 }
             }
         }
@@ -179,8 +179,8 @@ impl Deriver {
             }
         }
         let un = under(w, &gs);
-        for p in 0..MAX_PLAYERS {
-            if self.under[p] >= 0 && un[p] != self.under[p] {
+        for (p, &u) in un.iter().enumerate() {
+            if self.under[p] >= 0 && u != self.under[p] {
                 self.left[p] = (self.under[p], w.tick);
             }
         }

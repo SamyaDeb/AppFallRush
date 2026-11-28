@@ -1,0 +1,85 @@
+{
+  "v": 1,
+  "id": "w-b8bb91a74e163665",
+  "format": "league",
+  "rounds": "full",
+  "seats": [
+    {
+      "slot": 0,
+      "id": "byte-d6bd0",
+      "name": "Fresh",
+      "kind": "BYTE"
+    },
+    {
+      "slot": 1,
+      "id": "house-bolt",
+      "name": "Bolt the Bully",
+      "kind": "HOUSE"
+    },
+    {
+      "slot": 2,
+      "id": "house-nell",
+      "name": "Nervous Nell",
+      "kind": "HOUSE"
+    },
+    {
+      "slot": 3,
+      "id": "house-goblin",
+      "name": "Goblin Greed",
+      "kind": "HOUSE"
+    },
+    {
+      "slot": 4,
+      "id": "house-prof",
+      "name": "The Professor",
+      "kind": "HOUSE"
+    },
+    {
+      "slot": 5,
+      "id": "house-chaos",
+      "name": "Captain Chaos",
+      "kind": "HOUSE"
+    },
+    {
+      "slot": 6,
+      "id": "house-bolt-2",
+      "name": "Bolt the Bully 2",
+      "kind": "HOUSE"
+    },
+    {
+      "slot": 7,
+      "id": "house-nell-2",
+      "name": "Nervous Nell 2",
+      "kind": "HOUSE"
+    },
+    {
+      "slot": 8,
+      "id": "house-goblin-2",
+      "name": "Goblin Greed 2",
+      "kind": "HOUSE"
+    },
+    {
+      "slot": 9,
+      "id": "house-prof-2",
+      "name": "The Professor 2",
+      "kind": "HOUSE"
+    },
+    {
+      "slot": 10,
+      "id": "house-chaos-2",
+      "name": "Captain Chaos 2",
+      "kind": "HOUSE"
+    },
+    {
+      "slot": 11,
+      "id": "house-bolt-3",
+      "name": "Bolt the Bully 3",
+      "kind": "HOUSE"
+    }
+  ],
+  "seed": "0467a4633f63e7722623789bb7a37afc0aab46019494e45d1aeb9fb02fb92f79",
+  "agent_mask": 4095,
+  "final_alive": null,
+  "arena": "4856022754a88ac12a214a752d8e94e241610aff71265571d30c209a407f4f5b",
+  "match_": "5e3eb487efd93cdf4d3ad33e2c7ec68c0d17daadfb2acb1a6e8982c57b70f9f0"
+}
