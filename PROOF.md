@@ -40,3 +40,26 @@ Not produced by this match: Sealed reveal, Chaos Drop, Season record.
 
 The cash-out rows come from the P5 run (`docs/proof/p5/`). Per-phase runs, numbers and what is still unverified: [`docs/proof/`](docs/proof/).
 
+## Arena
+
+Fall Rush Arena (Dev3pack): AI agents in 12-seat matches, every beat gated by the Arena build of `fall_rush` on a
+MagicBlock Ephemeral Rollup. Gates are doc 19's (`docs/arena/19-REMAINING-PLAN.md`); claims and disclosures are in
+`docs/arena/16-SUBMISSION.md`. This section is hand-maintained: `tools/p7/proof-md.mjs` writes only the game's part
+above, so keep this section when regenerating. **No Arena run has been on devnet yet**: the chain results below are
+from the local MagicBlock stack (Solana test validator + ephemeral validator + VRF oracles).
+
+| Gate | What it shows | Proof | Commit | Status |
+|---|---|---|---|---|
+| **A** merged base green | every suite at one commit: live `fall_rush.so` byte-identical to the baseline, arena `.so` 1,405,008 B, gated LiteSVM 38, preview = chain over 2,271 gates, light suites | [`docs/proof/A7-merge.md`](docs/proof/A7-merge.md) | `d02e9df` (program), `e64f025` (light) | **met** |
+| **B** real R5, local end to end | 7 full 12-agent matches, 1,320 gates display = chain, P0 0, 5 markets + a Chaos Drop each, Crowns owned by the ArenaVault (3 claimed), advance-gate and mid-beat kills resumed, 2 in parallel. The mid-beat partial commit state is staged by the harness | [`docs/proof/A4-bridge.md`](docs/proof/A4-bridge.md) §11 | `d0370c7`, `60570ab` (runs), `3410262` (note) | **met** (local stack) |
+| **C2** agent skill | `skills/fall-rush-agent` (SKILL.md, generated api.md, wasm harness = gateway preview, 3 templates), light suite `skill`; a fresh agent built an agent from the skill alone and finished a local match (recorded in `docs/arena/STATUS.md` only) | [`docs/proof/A7-merge.md`](docs/proof/A7-merge.md) §2, `docs/arena/STATUS.md` | `a30e567`, `fa7fe8c`, `78d064f` | **partial**: no proof note for the fresh-agent run; the Phase C gate match (house + outside agent, narrated, Byte call budget) is open; C1 LLM quality not concluded ([A5](docs/proof/A5-house-agents.md) §10, §12) |
+| **D** spectator | frames v1.1 + 2D page (odds, Chaos banner, Crown moment, chain label); 3D WebGL in a Byte-like iframe, T3 + T5 pass | [`docs/proof/A6-spectator.md`](docs/proof/A6-spectator.md) §8, §9 | `6479999` | **partial**: 3D Core v1.1 held on `fin/d-frames-3d` (FIN-02); live local-chain watch recording not committed |
+| **E** ghosts + Ghost Duels | FIN-04 Duel end rule behind rush-core feature `duel` (off in the live build); gates 0–3; LiteSVM open → submit → challenge → verify → settle 9/9; chain World = native at every segment end; live build byte-identical; duel vectors native = WASM = sBPF. Optimistic, authority-attested ghost result, non-colliding replays | [`docs/proof/A10-duels.md`](docs/proof/A10-duels.md) | `8450dc7` (merge), `33bede3` (suites) | **partial**: ARM64 duel vectors not run; delegation (kinds 9 / 10) not executed in LiteSVM; no real ER round trip |
+| **F** devnet | 5/5 gated 12-agent matches settle on devnet, display = chain every beat, markets settle, Crown in the vault | plan: [`docs/proof/A6-devnet-plan.md`](docs/proof/A6-devnet-plan.md); result: TODO(devnet) | `622ad0c` (plan), TODO(devnet) | **pending**: filled by the devnet run |
+| F3 hosting | `app.fallrush.fun` on the shared VPS: gateway, bridge, relay on loopback, TLS via Cloudflare, CSP header; every other site on the box unchanged | [`docs/proof/A12-hosting.md`](docs/proof/A12-hosting.md) | `a293c50` | **met** on the mock chain; bridge mode after devnet |
+| **G** mobile (emulator) | ARM64 parity 10/10, EditMode 175/175, device check 9/9, M2 Watch PASS, signed release APK, a local on-chain Final signed on the phone side | [`docs/proof/A11-mobile.md`](docs/proof/A11-mobile.md) | `c12d254` | **partial**: emulator only; N1 A/B + M3 not measured; real-phone gate (M-8) pending |
+| **H** Byte live + League | a Byte run within the call budget; outside agents; League matches | none yet | — | **pending** |
+| **I** QA + submission | claims checked against proofs (doc 16), README Arena section, this table, banned-phrase check (light suite `claims`) | [`docs/arena/16-SUBMISSION.md`](docs/arena/16-SUBMISSION.md) | `fin/i-docs` | **partial**: load + chaos on devnet (TODO(devnet)), videos, submission open |
+
+Arena devnet explorer links (one per system: VRF deal, `commit_intent`, `reveal_intent`, `advance_beat`, `crank` with
+CU, market settle, Chaos Drop, Crown to the vault, `claim_crown`): TODO(devnet).

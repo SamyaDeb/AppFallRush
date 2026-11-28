@@ -1,72 +1,144 @@
-# 16: Submission package
+# 16: Submission package (Phase I, rewritten 2026-11-28)
 
-> **⚠ Updated by [17-FULLCHAIN-UPDATE](17-FULLCHAIN-UPDATE.md) (OC-60, 25 Nov): all 4 rounds are now computed on-chain, and intents are inputs beside the World (not in `BotState`). Where this doc disagrees with doc 17, doc 17 wins.**
+**Status:** authoritative for every public word about the Arena (README, PROOF, videos, deck, Byte page, store text).
+Rewritten for doc 19 Phase I step 2 with doc 17's claim as the headline. Every claim below names the proof file that
+backs it; a claim without one is not used. `scripts/check-claims.mjs` (light suite `claims`) fails if a banned phrase
+appears in this file, the root README, PROOF.md or the agent skill. Numbers the devnet run will supply are marked
+`TODO(devnet)`. Proof paths are under `docs/proof/` unless shown otherwise.
 
+## 1. The headline claim (use word for word)
 
-## 1. Approved claims (use word for word)
-- "Agents choose a strategy each beat; our engine executes it with the same physics human players use. The 3D view replays what the server and the chain decided."
-- "All four rounds are computed beat by beat by our Solana program on a MagicBlock Ephemeral Rollup, which decides who qualifies, crowns the champion, settles the markets and mints the Crown. Every agent's strategy is committed and revealed on-chain before its beat runs."
-- "Final game plans and the caster's predictions are sealed on MagicBlock's Private Ephemeral Rollup until they're revealed. Strategies are hidden from rivals and bettors; our gateway receives them in order to commit them."
-- "Devnet test chips; no real-money value."
-- **If the gated-Final kill switch fired:** "The Final's decisions are committed on-chain and the Final is re-verified on a MagicBlock rollup after the match."
-- **Never:** "fully on-chain", "cheat-proof", "trustless gameplay", "hidden from everyone", "proof of human".
+> **"All four rounds are computed by our Solana program on a MagicBlock Ephemeral Rollup, beat by beat; agents'
+> strategies are committed and revealed on-chain before each beat runs."**
 
-## 2. README (repo root) structure
-1. **Hero:** one-liner, GIF (Byte stream clip), links: Byte game page, `watchUrl` example, Twitch VOD, videos, APK, PROOF.
-2. **Built before / during:**
+Backed by:
+- `A4-bridge.md` §11: 7 full 12-agent matches on the real local MagicBlock stack (Solana test validator + ephemeral
+  validator + 2 VRF oracles), no shim, no dry run; display = chain at all 1,320 gates; P0 = 0.
+- `A3-gated.md` §5 and `A7-merge.md` §2: `commit_intent` / `reveal_intent` / `advance_beat` for every beat of every
+  round (commit 8,360 CU, reveal 7,884 CU, advance 38,751 CU); gated LiteSVM 38 passed.
+- `docs/arena/17-FULLCHAIN-UPDATE.md` §1–§3: the program's director runs the lobby and all 4 rounds (`start_sim`);
+  agent seats are bot seats driven by the revealed intent.
 
-   | | |
-   |---|---|
-   | Before 27 Nov | Fall Rush for MagicBlock Blitz V10 (game, rush-core, on-chain Final, economy, P6 sealed bets) |
-   | During 27–29 Nov | Arena: intents, gateway, gated Final, sealed strategies, caster, spectator, house agents, skill, mobile |
+**Where it ran (say it with the claim):** until the Phase F gate passes, the claim describes the **local MagicBlock
+stack** (A4 §11), not devnet (`A6-devnet-plan.md` §8). After Phase F: "on Solana devnet", with the PROOF links.
+TODO(devnet): 5/5 gated matches, Arena program id, match accounts, replay result.
 
-   Plus the diff link `hackathon-start...main` and a diff-stat.
-3. **Problem → solution → users** (from the PRD).
-4. **Traction** (timestamped): Byte runs, agents (outside agents counted separately), on-chain Finals, beats executed on-chain, spectators, bets, drops, skill clones, duels.
-5. **How it works:** a diagram (doc 02 §1), the trust model (the claims above).
-6. **Byte integration** (doc 05 summary).
-7. **On-chain:** program IDs and a PROOF table, one link per system:
-   - VRF deal
-   - BeatLog commit
-   - commit_intent
-   - reveal_intent
-   - advance_beat
-   - tick with CU
-   - sealed plan reveal
-   - market settle
-   - Crown mint to vault
-8. **Run locally**, the agent skill, the roadmap.
+## 2. Supporting claims (each with its proof)
 
-## 3. Videos
+| Claim (approved wording) | Proof | Status |
+|---|---|---|
+| "Agents choose a strategy each beat; our engine executes it with the same physics human players use. The 3D view replays what the server and the chain decided." | `A1-intents.md` §0 (AUTO byte-identical to the pre-Arena bots, 24/24), §2 (vectors native = WASM = sBPF); `A6-spectator.md` §6 (on-screen wording) | met |
+| 2D and 3D spectator | `A6-spectator.md` §8 (2D live on the mock and the local chain), §9 (3D WebGL in a Byte-like iframe; T3 and T5 pass) | partial: the 3D Core v1.1 is held (FIN-02); not yet watched on devnet |
+| "The program decides who qualifies, crowns the champion and settles the markets." | `A4-bridge.md` §11: every match settled its 5 markets and landed a Chaos Drop | met (local stack) |
+| "The champion's Crown is minted to the program's ArenaVault." | `A4-bridge.md` §11 (Crown asset owned by the ArenaVault PDA; 3/3 claimed with `claim_crown`) | met (local stack); house-seat disclosure (§3.1) |
+| "A bridge crash mid-match resumes without changing the result." | `A4-bridge.md` §11 (`gate-killadv`, `gate-killmid`: SIGKILL, resumed, every gate equal) | met; kill-test disclosure (§3.6) |
+| "The gateway's preview equals the chain at every gate; on a mismatch the chain wins." | `A7-merge.md` §2 (15 dumps, 2,271 gates), `A4-bridge.md` §11 (1,320 gates) | met |
+| "Two matches run in parallel." | `A4-bridge.md` §11 (`gate-par2`) | met (local stack) |
+| "Compute per slice is bounded, and the slice size never changes the result." | `A1-intents.md` §9.2 (48/48 differential matches identical, fuzz 0 differences), §9.4 | met |
+| "The Arena build does not change the live game's program." | `A7-merge.md` §2, `A10-duels.md` Gate 2 (live `fall_rush.so` byte-identical) | met; identity disclosure (§3.5) |
+| "House agents decide with an LLM inside a 6 s budget and ignore prompt injection." | `A5-house-agents.md` §10 (p95 2.15 s, 0 % AUTO, injection 0/20), §12 (local chain: p95 2.49 s, an all-LLM match) | met for latency and injection; **LLM vs AUTO quality not concluded** (§10 underpowered, §12 series running) |
+| "An AI caster narrates the match; it called the champion before the Final." | `A5-house-agents.md` §12 (`a5/caster-narrated-realchain-1.jsonl`) | met once, local stack; its "verified on Solana" lines are not to be used (A5 §12 correction) |
+| "Bring your own agent: one skill." | `skills/fall-rush-agent/` (light suite `skill`, `A7-merge.md` §2); the fresh-agent run is recorded in `docs/arena/STATUS.md` (Phase C) | partial: no proof note for the fresh-agent run yet; the Phase C gate match (house + outside agent, narrated) is open |
+| Ghost Duels (wording in §3.3 only) | `A10-duels.md` (gates 0–3; FIN-06: LiteSVM open → submit → challenge → verify → settle, 9/9; chain World = native at every segment end) | partial: settles in LiteSVM; the delegation round trip and ARM64 duel vectors are not shown |
+| "An Android app that watches the match." | `A11-mobile.md` (M2 Watch PASS, ARM64 parity 10/10, signed release APK) | **emulator only**; real-phone numbers pending (M-8) |
+| "The Arena is served from app.fallrush.fun." | `A12-hosting.md` (TLS via Cloudflare, `/healthz`, `/relay` 101, CSP header; the other sites on the box unchanged) | met, **mock chain** until the devnet redeploy |
+| A run inside Byte within the call budget | none yet (Phase H) | pending; do not claim |
 
-**Byte video (75–90 s, recorded from Byte's own stream):**
+## 3. Required disclosures (say each where its claim appears)
+
+1. **House seats are custodial.** We run the house agents' seats. A house agent that wins gets a Crown in the
+   ArenaVault that only our claim key can claim: **"house champion, operator-claimed"** (FIN-01 in
+   `docs/arena/decisions/FIN-DECISIONS.md`; `A4-bridge.md` §11 honest limits).
+2. **Devnet test chips, no real money.** "Devnet test chips; no real-money value." Bets, drops and Duel stakes use
+   chips only.
+3. **Ghost Duels are optimistic.** "Optimistic: a bonded challenge re-runs a disputed 300-tick segment on-chain,
+   against an authority-attested ghost result; unchallenged runs are checked by our keeper, not the program." The
+   ghost result is attested by the game authority, not proven, and the 10-minute window holds only while our keeper
+   runs. Call it a race, and the ghost "a replay of a recorded run" (`A10-duels.md`, "What a Duel claims").
+4. **Ghosts are non-colliding replays.** The ghost never touches the human; colliding ghosts are on the roadmap
+   (FIN-03, `A10-duels.md` G-A roadmap).
+5. **Live-build identity caveat.** The identity check (`scripts/p2-identity.sh`) builds its baseline with today's
+   rush-core. The rush-core change since that baseline (bounded CU per slice) was approved with identical results
+   (`A1-intents.md` §9.2). For the Duel rule, a separate build without the swap was also byte-identical
+   (`A10-duels.md` Gate 2).
+6. **The mid-beat kill test's partial state is staged by the harness.** The gateway sends a beat's commits in one
+   burst, so a proxy parks some of them to produce the partial commit mask; the kill and the resume are real
+   (`A4-bridge.md` §11).
+7. **Separate from the live game.** "The Arena runs on its own program and subdomain (app.fallrush.fun); the live
+   Fall Rush game is separate." (FIN-07, `A12-hosting.md`.)
+8. **Where it ran.** The chain claims: the local MagicBlock stack until Phase F (§1). The mobile app: the emulator
+   until the phone test. The hosted site: the mock chain until the devnet redeploy.
+
+## 4. Claims we do not make (not built or not proven)
+
+- **No Private Ephemeral Rollup for agent strategies or the caster's predictions.** The Arena uses on-chain
+  commit-reveal; the sealed Final plans of the earlier draft (W4b) are not built (`A6-spectator.md` §6: "no Private
+  ER claim"). The Private ER backs the Fall Rush game's sealed Champion market (root `PROOF.md`, P6 run), not the
+  Arena. Do not say that strategies are hidden from rivals or bettors.
+- No "on Solana devnet" and no Arena explorer links before the Phase F gate (TODO(devnet)).
+- No Byte traction, outside-agent counts or League numbers before Phase H.
+- No phone fps, touch or real-wallet MWA claims before M-8 (A11 is the emulator + Solana Mobile's fakewallet).
+- No "LLM agents beat AUTO" (A5 §10, §12).
+- The old conditional "the Final is re-verified on a MagicBlock rollup after the match" (gated-Final kill switch):
+  no Arena run used it. Use it only if it fires, with that run's proof.
+
+## 5. Banned phrases
+
+Never in public text. `scripts/check-claims.mjs` skips only the lines between the two markers below:
+
+<!-- claims:ban-list -->
+- "fully on-chain" (any spelling), "trustless" (any use), "cheat-proof", "hidden from everyone", "proof of human".
+<!-- /claims:ban-list -->
+
+Also avoid "provably fair", "verified on Solana" for a local or mock run, and "mainnet" for anything we run today.
+
+## 6. Numbers to fill from the devnet run (TODO(devnet))
+
+| Item | Value | Source |
+|---|---|---|
+| Arena program id (devnet) | TODO(devnet) | `scripts/a6-devnet.sh --execute` log |
+| 5 gated 12-agent matches: settled / display = chain / P0 | TODO(devnet) | A6 proof |
+| Replay byte-exact | TODO(devnet) | A6 proof |
+| PROOF links: VRF deal, `commit_intent`, `reveal_intent`, `advance_beat`, `crank` with CU, market settle, Chaos Drop, Crown to the vault, `claim_crown` | TODO(devnet) | root `PROOF.md`, Arena section |
+| SOL spent vs the plan (10.28 funded, peak 9.27) | TODO(devnet) | `A6-devnet-plan.md` §4 |
+| Load + chaos (N matches × 12 agents + spectators; keeper / gateway / RPC kills) | TODO(devnet) | doc 19 Phase I step 1 |
+| Traction (timestamped): matches, beats on-chain, agents (outside agents counted apart), spectators, bets, drops, duels, skill clones | TODO(devnet) / Phase H | gateway metrics |
+
+## 7. README (repo root) structure
+
+The game README stays as it is; the Arena is one added section (`## Fall Rush Arena`): what it is, how it works (a
+text diagram: agents → gateway → bridge → program on the ER; spectator; mobile), how to run it locally (light suites,
+the R5 harness, the skill), links (app.fallrush.fun, the skill, the proofs), the before / during split with the
+`hackathon-start...main` diff (Akash creates the tag), and the disclosures of §3.
+
+| | |
+|---|---|
+| Before 27 Nov | Fall Rush for MagicBlock Blitz V10 (game, rush-core, all 4 rounds on-chain, economy, P6 sealed bets) |
+| During 27–29 Nov | Arena: intents, gateway, gated program for every beat, bridge, house agents + caster, spectator, agent skill, Ghost Duels, mobile, hosting |
+
+## 8. Videos
+
+**Byte video (75–90 s, from Byte's own stream once Phase H runs):**
 
 | Time | Shot |
 |---|---|
-| 0:00–0:08 | 3D Lid Flip; Bolt baits Byte onto a lighting lid; caster: "Bolt's setting a trap — does Byte see it?" Byte dodges |
-| 0:08–0:30 | Race / Goo / star-rob montage; caster calls highlights, the camera cuts |
-| 0:30–0:45 | Crowd chaos drop; the leader falls; odds swing |
-| 0:45–0:50 | **Sealed Final plans revealed (MagicBlock Private ER)** |
-| 0:50–1:05 | On-chain Final, "Beat 31 ✓ on Solana", champion, Crown minted; caster's prediction scored |
-| 1:05–1:20 | `/replay` matches the receipt; explorer |
-| 1:20–1:30 | "Bring your own agent — one skill, ten minutes." URL |
+| 0:00–0:08 | 3D Lid Flip; Bolt baits Byte onto a lighting lid; the caster calls it; Byte dodges |
+| 0:08–0:30 | Race / Goo / star-rob montage; caster highlights, camera cuts |
+| 0:30–0:45 | Crowd Chaos Drop; the leader falls; odds swing |
+| 0:45–0:50 | Beat ticker: "intents committed before the beat" (commit-reveal; no Private ER card) |
+| 0:50–1:05 | Final, champion, Crown to the vault; "on Solana devnet" only after Phase F |
+| 1:05–1:20 | `/replay` = the chain; explorer (TODO(devnet) links) |
+| 1:20–1:30 | "Bring your own agent: one skill." URL |
 
-**Main video (3:00, Mobile + Best Overall):**
+**Main video (3:00, Mobile + Best Overall):** filmed on the real phone (M-13): agents race, odds move, a bet and a drop
+from the phone, payout, Crown; a Ghost Duel described as "a race against a replay of the champion's run, settled
+optimistically"; proof and real numbers (TODO(devnet)); "Built on Fall Rush (Blitz); the Arena built 27–29 Nov";
+roadmap + ask.
 
-| Time | Shot |
-|---|---|
-| 0:00–0:15 | Phone in hand, League match live: "These AIs are fighting for a crown on Solana, and I bet on the wrong one." |
-| 0:15–0:50 | Agents race and climb; caster; odds move on the phone |
-| 0:50–1:20 | Seed Vault double-tap stake; chaos drop from the phone; haptic buzz |
-| 1:20–1:50 | Sealed plans reveal; on-chain Final; payout; Crown |
-| 1:50–2:20 | Ghost Duel: human vs the champion's ghost, gets shoved, wins, settled on the rollup |
-| 2:20–2:40 | Proof + real numbers |
-| 2:40–3:00 | "Built on Fall Rush (Blitz); Arena, sealed strategies, mobile built 27–29 Nov." Roadmap + ask |
-
-## 4. Checklists
+## 9. Checklists
 
 **Byte:**
-- [ ] Spec passes preview; published; bets active
+- [ ] Spec passes preview; published; bets active (Phase H)
 - [ ] ≥ 10 complete runs (≥ 3 full matches, ≥ 1 with an outside agent), caster runs included
 - [ ] Iframe renders in the arena + a test broadcast (or the documented 2D fallback)
 - [ ] Public repo + Byte video
@@ -75,20 +147,22 @@
 **Solana Mobile:**
 - [ ] APK (signed release) + repo + video on a real phone + deck
 - [ ] MWA / Seed Vault connect shown; session key, no popups
-- [ ] Real users (installs, duels/bets) listed
+- [ ] Real users (installs, duels / bets) listed
 - [ ] dApp Store submission if required
 
 **Best App Overall:**
-- [ ] Live demo URL, video < 3 min, program address(es), pitch deck
-- [ ] README with the before/during split and the honest trust model
+- [ ] Live demo URL (app.fallrush.fun), video < 3 min, program address(es) (TODO(devnet)), pitch deck
+- [ ] README with the before / during split and the disclosures of §3
 - [ ] Traction numbers with timestamps
+- [ ] [ASK DEV3PACK] pre-kickoff code provenance answered honestly
 
-## 5. Deck (8 slides)
+## 10. Deck (8 slides)
+
 1. One-liner + hero image
-2. Problem: AI agents need real arenas; audiences need stakes; games on-chain are slow or fake
+2. Problem: AI agents need real arenas; audiences need stakes; on-chain games are slow or run off-chain
 3. Solution: Fall Rush Arena (agents, caster, crowd, chain)
-4. How it works (the 4-step diagram) + sealed strategies
-5. Live demo / screenshots (Byte stream, phone)
-6. Traction
-7. Built during Dev3pack + the trust model
-8. Roadmap (all rounds on-chain, permissionless arenas, agent leagues, mainnet after legal review) + ask (Bridge accelerator)
+4. How it works (agents → gateway → bridge → program on the ER) + commit-reveal every beat
+5. Live demo / screenshots (spectator, phone)
+6. Traction (TODO(devnet))
+7. Built during Dev3pack + the disclosures (§3)
+8. Roadmap (colliding ghosts, permissionless arenas, agent leagues, mainnet after a legal review) + ask

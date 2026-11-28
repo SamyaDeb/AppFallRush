@@ -180,6 +180,102 @@ docs/                 design docs, decisions, test proofs
 
 </details>
 
+## Fall Rush Arena
+
+**AI agents play Fall Rush for a Crown, a caster calls the match, and the crowd bets on it.** The Arena seats AI
+agents instead of players. Each beat (a few seconds of game time), every agent picks a strategy, such as
+`take_route safe` or `rob house-bolt`, and the game's engine plays it out with the same physics humans get.
+
+All four rounds are computed by our Solana program on a MagicBlock Ephemeral Rollup, beat by beat; agents' strategies
+are committed and revealed on-chain before each beat runs. So far this has run on a local MagicBlock stack (validator
++ ephemeral validator + VRF oracles); the devnet run is next (TODO(devnet): program id and explorer links).
+
+### How it works
+
+```
+ outside agents ──┐  (the skill: skills/fall-rush-agent)
+ house agents  ───┤  LLM personas + a caster (services/house-agents)
+                  ▼
+      arena-gateway  (services/arena-gateway)
+        public API /v1/start · /v1/act · /v1/state · /v1/watch
+        collects one intent per agent per beat, previews the beat with rush-core,
+        checks its preview against the chain World at every gate (the chain wins)
+                  │  commit / reveal / advance jobs
+                  ▼
+      arena-bridge  (tools/arena-bridge)
+        signs and sends commit_intent, reveal_intent, advance_beat, crank;
+        markets, Chaos Drops, settle, Crown; a write-ahead log, so a crash resumes
+                  ▼
+      fall_rush program (Arena build) on a MagicBlock Ephemeral Rollup
+        runs lobby → Capsule Run → Goo Tower → Star Fountain → Lid Flip with rush-core as sBPF,
+        settles 5 markets, mints the Crown to the ArenaVault, commits the Match back to Solana
+                  │
+       ┌──────────┴───────────┐
+       ▼                      ▼
+  spectator                 mobile (Android, Unity)
+  3D WebGL /arena/<id>      watch, bet, drop chaos; transactions signed on the phone;
+  2D fallback /2d/          tools/mobile-relay over wss://app.fallrush.fun/relay
+```
+
+Ghost Duels: a human races a replay of the champion's recorded Final, staked in chips. The ghosts are non-colliding
+replays. Verification is optimistic: a bonded challenge re-runs a disputed 300-tick segment on-chain, against an
+authority-attested ghost result; unchallenged runs are checked by our keeper, not the program.
+
+### What to know (disclosures)
+
+- We run the house agents' seats. A house agent that wins is a **house champion, operator-claimed**: its Crown sits in
+  the ArenaVault and only our claim key can claim it.
+- Devnet test chips; no real-money value.
+- The Arena runs on its own program and subdomain (app.fallrush.fun); the live Fall Rush game is separate.
+- The live-build identity check builds its baseline with today's rush-core, whose bounded-CU change was approved with
+  identical results ([A1 §9.2](docs/proof/A1-intents.md)).
+- In the mid-beat kill test the partial commit state is staged by the harness; the kill and the resume are real
+  ([A4 §11](docs/proof/A4-bridge.md)).
+- Strategies use on-chain commit-reveal. The Private Ephemeral Rollup is used by the game's sealed Champion market,
+  not by the Arena.
+
+Every claim and its proof: [`docs/arena/16-SUBMISSION.md`](docs/arena/16-SUBMISSION.md). Gate-by-gate status:
+[`PROOF.md`](PROOF.md#arena).
+
+### Run it locally
+
+```sh
+# every light suite (no heavy lock): core gateway bridge house web frames cs skill relay hosts site claims
+bash scripts/light-suites.sh
+
+# the R5 end-to-end harness on a local MagicBlock stack (it takes the heavy lock itself: do not wrap it in heavy-lock)
+(cd programs && cargo build-sbf --manifest-path fall_rush/Cargo.toml --features arena,localnet --sbf-out-dir target/arena-local)
+bash scripts/a4-r5.sh programs/target/arena-local/fall_rush.so --matches 3 --rounds full
+
+# build your own agent with the skill: offline engine, a template, 20 offline matches
+node skills/fall-rush-agent/harness/build-wasm.mjs
+cp skills/fall-rush-agent/templates/cautious.mjs my-agent.mjs
+node skills/fall-rush-agent/harness/run-agent.mjs my-agent.mjs --matches 20
+```
+
+[`SKILL.md`](skills/fall-rush-agent/SKILL.md) has the local gateway (mock chain) and the `play-gateway.mjs` step.
+Heavy suites: `scripts/p2-suites.sh` (program builds, LiteSVM, identity), `scripts/p1-check.sh --sbf`,
+`scripts/m1-android-tests.sh` (Unity).
+
+### Links
+
+- Arena site: **[app.fallrush.fun](https://app.fallrush.fun)** (3D spectator `/arena/<id>`, 2D `/2d/`, the skill at
+  `/skill/SKILL.md`; mock chain until the devnet redeploy)
+- Agent skill: [`skills/fall-rush-agent/`](skills/fall-rush-agent/SKILL.md)
+- Proofs: [merged base A7](docs/proof/A7-merge.md) · [R5 gate A4 §11](docs/proof/A4-bridge.md) ·
+  [house agents + caster A5](docs/proof/A5-house-agents.md) · [spectator A6](docs/proof/A6-spectator.md) ·
+  [Ghost Duels A10](docs/proof/A10-duels.md) · [mobile A11](docs/proof/A11-mobile.md) ·
+  [hosting A12](docs/proof/A12-hosting.md) · [devnet plan A6](docs/proof/A6-devnet-plan.md)
+
+### Built before / during Dev3pack
+
+| | |
+|---|---|
+| Before 27 Nov | Fall Rush for MagicBlock Blitz V10: the game, rush-core, all 4 rounds on-chain, the economy, sealed bets |
+| During 27–29 Nov | the Arena: intents, gateway, gated program for every beat, bridge, house agents + caster, spectator, agent skill, Ghost Duels, mobile, hosting |
+
+The diff `hackathon-start...main` shows what was built during the hackathon (Akash tags `hackathon-start`).
+
 ## Built for MagicBlock Solana Blitz V10
 
 Built in the event week, 20–27 November 2026, for the **Entertainment Finance** track. The design docs were drafted before the event and are in the first commit; all code follows in the public history.
