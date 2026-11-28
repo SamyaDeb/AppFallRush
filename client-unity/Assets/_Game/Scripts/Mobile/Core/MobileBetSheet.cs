@@ -72,7 +72,7 @@ namespace FallRush.Mobile
                 _sheet.gameObject.SetActive(false);
             if (_armed >= 0 && Time.unscaledTime - _armedAt > 4f)
                 _armed = -1;
-            if (_pill.activeSelf && Time.unscaledTime >= _avoidAt)
+            if (show && Time.unscaledTime >= _avoidAt)
             {
                 _avoidAt = Time.unscaledTime + .5f;
                 AvoidHubBar();
@@ -92,12 +92,17 @@ namespace FallRush.Mobile
             new Rect(screenW + (PillX - PillW) * scale, screenH + (top - PillH) * scale, PillW * scale, PillH * scale);
 
         /// <summary>The pill's top (canvas units): its usual spot, moved down below every visible button it would cover.</summary>
-        public static float PillTopAvoiding(float screenW, float screenH, float scale, IReadOnlyList<Rect> avoid)
+        public static float PillTopAvoiding(float screenW, float screenH, float scale, IReadOnlyList<Rect> avoid) =>
+            TopAvoiding(t => PillRect(screenW, screenH, scale, t), PillTop, screenH, scale, avoid);
+
+        /// <summary>Pure: the top (canvas units, anchor top) of a top-anchored rect that starts at <paramref name="home"/>
+        /// and moves down below every rect of <paramref name="avoid"/> it overlaps (screen pixels).</summary>
+        public static float TopAvoiding(Func<float, Rect> rectAt, float home, float screenH, float scale, IReadOnlyList<Rect> avoid)
         {
-            var top = PillTop;
+            var top = home;
             for (var pass = 0; pass < 8; pass++)
             {
-                var r = PillRect(screenW, screenH, scale, top);
+                var r = rectAt(top);
                 var moved = false;
                 foreach (var a in avoid)
                 {
@@ -116,6 +121,35 @@ namespace FallRush.Mobile
             return top;
         }
 
+        // A11 G5: the shared EconomyHud chips ("⬡ chips…", UiKit canvas, anchor + pivot top-right) sat over the hub's
+        // Watch / Settings while PLAY waited. The phone moves them below the hub bar, then the pill avoids the chips too.
+        public static readonly Vector2 ChipsHome = new Vector2(-112f, -16f), ChipsSize = new Vector2(260f, 34f);
+
+        public static Rect ChipsRect(float screenW, float screenH, float scale, float top) =>
+            new Rect(screenW + (ChipsHome.x - ChipsSize.x) * scale, screenH + (top - ChipsSize.y) * scale, ChipsSize.x * scale, ChipsSize.y * scale);
+
+        public static float ChipsTopAvoiding(float screenW, float screenH, float scale, IReadOnlyList<Rect> avoid) =>
+            TopAvoiding(t => ChipsRect(screenW, screenH, scale, t), ChipsHome.y, screenH, scale, avoid);
+
+        /// <summary>Moves the chips below the visible hub-bar buttons (home again once the hub is gone); returns their
+        /// screen rect, or null when they are not shown.</summary>
+        private Rect? AvoidChips()
+        {
+#if UNITY_ANDROID
+            var hud = FallRush.OnChain.EconomyHud.Instance;
+            var rt = hud != null ? hud.PhoneChipsRect : null;
+            if (rt == null || !rt.gameObject.activeInHierarchy)
+                return null;
+            var scale = rt.lossyScale.x; // overlay canvas: the canvas scale factor
+            var top = ChipsTopAvoiding(Screen.width, Screen.height, scale, _avoid);
+            if (!Mathf.Approximately(rt.anchoredPosition.y, top))
+                rt.anchoredPosition = new Vector2(ChipsHome.x, top);
+            return ChipsRect(Screen.width, Screen.height, scale, top);
+#else
+            return null;
+#endif
+        }
+
         private void AvoidHubBar()
         {
             _avoid.Clear();
@@ -130,6 +164,11 @@ namespace FallRush.Mobile
                 ((RectTransform)b.transform).GetWorldCorners(c); // overlay canvases: world = screen pixels
                 _avoid.Add(Rect.MinMaxRect(c[0].x, c[0].y, c[2].x, c[2].y));
             }
+            var chips = AvoidChips();
+            if (chips.HasValue)
+                _avoid.Add(chips.Value);
+            if (!_pill.activeSelf)
+                return;
             var rt = (RectTransform)_pill.transform;
             var top = PillTopAvoiding(Screen.width, Screen.height, transform.lossyScale.x, _avoid);
             if (!Mathf.Approximately(rt.anchoredPosition.y, top))

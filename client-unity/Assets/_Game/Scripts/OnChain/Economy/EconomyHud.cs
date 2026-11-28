@@ -69,6 +69,13 @@ namespace FallRush.OnChain
         private bool _assetsShown, _closed;
         private string _receiptMatch;
 
+#if UNITY_ANDROID
+        /// <summary>A11 G5 (phone only): while PLAY waits for a lobby, the menu hub's top bar (Profile / Season / Watch /
+        /// Settings) is on screen under the chips; the phone moves the chips below it (Mobile/Core/MobileBetSheet). The
+        /// home spot and size are the ones Awake uses (a drift test reads both).</summary>
+        public RectTransform PhoneChipsRect => _chipsPill;
+        public static readonly Vector2 PhoneChipsHome = new Vector2(-112f, -16f), PhoneChipsSize = new Vector2(260f, 34f);
+#endif
         public static EconomyHud Ensure()
         {
             if (Instance != null)
