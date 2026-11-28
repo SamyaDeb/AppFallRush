@@ -192,6 +192,10 @@ namespace FallRush.Mobile
                 _card = null;
         }
 
+        /// <summary>Pure (EditMode-tested): the <c>-fallrushQuickPlay</c> hook presses PLAY on the menu, with no session
+        /// open, once the phone's chain config (the pinned relay) has settled: it is read by a boot coroutine.</summary>
+        public static bool AutoPlayReady(bool menuScene, bool sessionOpen, bool configSettled) => menuScene && !sessionOpen && configSettled;
+
         /// <summary>Scripts (local-arena.sh match-signed): <c>-fallrushQuickPlay</c> presses PLAY once the menu is up.</summary>
 #if UNITY_ANDROID && DEVELOPMENT_BUILD
         // S2: development players only (compiled out of release builds)
@@ -200,13 +204,29 @@ namespace FallRush.Mobile
         {
             if (!MobileDebug.Has("-fallrushQuickPlay"))
                 return;
-            UnityEngine.SceneManagement.SceneManager.sceneLoaded += (sc, m) =>
+            var go = new GameObject("MobileAutoPlay");
+            DontDestroyOnLoad(go);
+            go.AddComponent<AutoPlayer>();
+        }
+
+        /// <summary>Presses PLAY once per menu scene load, when <see cref="AutoPlayReady"/> holds.</summary>
+        private sealed class AutoPlayer : MonoBehaviour
+        {
+            private bool _armed = true;
+            private void OnEnable() => UnityEngine.SceneManagement.SceneManager.sceneLoaded += OnScene;
+            private void OnDisable() => UnityEngine.SceneManagement.SceneManager.sceneLoaded -= OnScene;
+            private void OnScene(UnityEngine.SceneManagement.Scene s, UnityEngine.SceneManagement.LoadSceneMode m) => _armed = true;
+
+            private void Update()
             {
-                if (sc.name.IndexOf("Menu", StringComparison.OrdinalIgnoreCase) >= 0 && OnChainSession.Instance == null)
-                    Begin();
-            };
-            if (UnityEngine.SceneManagement.SceneManager.GetActiveScene().name.IndexOf("Menu", StringComparison.OrdinalIgnoreCase) >= 0)
+                if (!_armed)
+                    return;
+                var menu = UnityEngine.SceneManagement.SceneManager.GetActiveScene().name.IndexOf("Menu", StringComparison.OrdinalIgnoreCase) >= 0;
+                if (!AutoPlayReady(menu, OnChainSession.Instance != null, MobileChainConfig.Settled))
+                    return;
+                _armed = false;
                 Begin();
+            }
         }
 #endif
 

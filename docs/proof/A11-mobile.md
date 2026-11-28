@@ -52,7 +52,10 @@ on `emulator-*` serials only. Rendering and fps numbers from the emulator are no
 | Step 2 input (N1–N4) + red-team round | in code; EditMode 141/141 (Android target); clock stall sim | Mac editor | MD-19, f6ec1a2, `a11/clock-stall-sim.cs` |
 | WebGL identity (B3) | IDENTICAL, 17 checks, clean HEAD | Mac | `a11/webgl-identity.txt` |
 | Dev APK at d1ba14e (sha 10c20dd1…) | ARM64 parity 10/10 files in full; boot; 5 hostile links ignored; clean link routed | **emulator** | `a11/arm64-parity.txt`, `a11/device-check-dev-emulator.txt` |
-| N1 A/B (asis → lead13 → read → read8) | pending (waiting on the heavy lock) | emulator | `local-arena.sh` + `world2-recorder.mjs` + input-health.py |
+| Branch `fin/g-mobile` (from `arena` ea70dc3), 28 Nov | EditMode **175/175** (Android target) + relay node 23/23; four new bugs found on the emulator, each fixed with a test that failed first (169/172, then 174/175 before) | Mac editor | commits 9a6a7d7, 1355de2, 851b12c, + the quick-play hook commit |
+| Dev APK at fd6cd98 (sha de594882…, **170 MB**; libil2cpp.so 229 MB uncompressed, was 109 MB APK at d1ba14e) | ARM64 parity 10/10 (core rebuilt from `arena`); boot; CREATE / JOIN hidden; 5 hostile links ignored; clean link routed: **9/9 PASS** | **emulator** | `a11/arm64-parity.txt`, `a11/device-check-dev-emulator.txt` |
+| M2 Watch, recorded Final through `serve.mjs` | **PASS** both runs: 797 msgs / 12 beats verified; with a socket drop at 30 s: reconnected (gen 3), 1008 msgs / 15 verified, 0 exceptions (script verdict re-run on the same logs after its parse fix) | **emulator** | `a11/m2-watch-emulator.txt` |
+| N1 A/B + M3 crowd match on the local stack | **not measured**: every phone-signed run since f8e4de2 was refused by the phone itself (the guard bug, 9a6a7d7), then the quick-play hook raced the config (fixed in code, needs a rebuild + rerun); stopped to free the lock for R5 | emulator | `.mobile-logs/m1-signed-local-*` |
 
 ## M5 pieces done early (27 Nov, emulator)
 | Item | Result | Evidence |

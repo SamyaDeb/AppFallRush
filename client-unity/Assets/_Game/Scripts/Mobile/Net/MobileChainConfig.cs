@@ -52,6 +52,23 @@ namespace FallRush.Mobile.Net
             }
         }
 
+        /// <summary>True once every target's config has loaded or failed to load (always in the editor). The boot read is
+        /// a coroutine, so a hook that runs at scene load must wait for this before it asks for a relay or gateway.</summary>
+        public static bool Settled
+        {
+            get
+            {
+#if UNITY_EDITOR
+                return true;
+#else
+                foreach (var t in Targets)
+                    if (!Cache.ContainsKey(t) && !Errors.ContainsKey(t))
+                        return false;
+                return true;
+#endif
+            }
+        }
+
         /// <summary>The config text, or null with <paramref name="error"/> set.</summary>
         public static string Load(string target, out string error)
         {

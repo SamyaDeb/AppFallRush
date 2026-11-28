@@ -1,0 +1,37 @@
+# A11 M2 watch on the EMULATOR (fra34, Android 14 arm64), recorded League Final 'final-seed2' through arena's tools/arena-frames/serve.mjs over adb reverse
+# dev APK de594882… built at fd6cd98 (clean). The script printed FAIL on both runs because its 'verified N' parse also matched 'unverified 0';
+# the verdict below is the same script's checks re-run on the same captured logs with the fixed parse (scripts/m2-android-watch.sh line 48).
+
+## m2-watch-final-seed2-20261128-072837
+# A11 M2 watch: recorded 'final-seed2' via arena serve.mjs on emulator (sdk_gphone64_arm64), 90 s
+# apk sha256 de594882a659388c341b6f2db0f6e78b9c43420bdbb8ef3d2207b6ec08db27cb · repo fd6cd98 · 
+[mwatch] beat 7 decide tick 331 play 281 msgs 383 verified 6 unverified 0 reloads 0 dup 0 skips 0 link Live gen 1 lastBeat 6
+[mwatch] beat 7 decide tick 331 play 331 msgs 383 verified 6 unverified 0 reloads 0 dup 0 skips 0 link Live gen 1 lastBeat 6
+[mwatch] beat 8 decide tick 391 play 384 msgs 452 verified 7 unverified 0 reloads 0 dup 0 skips 0 link Live gen 1 lastBeat 7
+[mwatch] beat 8 decide tick 391 play 391 msgs 452 verified 7 unverified 0 reloads 0 dup 0 skips 0 link Live gen 1 lastBeat 7
+[mwatch] beat 9 decide tick 451 play 451 msgs 521 verified 8 unverified 0 reloads 0 dup 0 skips 0 link Live gen 1 lastBeat 8
+[mwatch] beat 9 decide tick 451 play 451 msgs 521 verified 8 unverified 0 reloads 0 dup 0 skips 0 link Live gen 1 lastBeat 8
+[mwatch] beat 10 decide tick 511 play 511 msgs 590 verified 9 unverified 0 reloads 0 dup 0 skips 0 link Live gen 1 lastBeat 9
+[mwatch] beat 11 decide tick 571 play 557 msgs 659 verified 10 unverified 0 reloads 0 dup 0 skips 0 link Live gen 1 lastBeat 10
+[mwatch] beat 11 decide tick 571 play 571 msgs 659 verified 10 unverified 0 reloads 0 dup 0 skips 0 link Live gen 1 lastBeat 10
+[mwatch] beat 12 decide tick 631 play 631 msgs 728 verified 11 unverified 0 reloads 0 dup 0 skips 0 link Live gen 1 lastBeat 11
+[mwatch] beat 12 decide tick 631 play 631 msgs 728 verified 11 unverified 0 reloads 0 dup 0 skips 0 link Live gen 1 lastBeat 11
+[mwatch] beat 13 decide tick 691 play 691 msgs 797 verified 12 unverified 0 reloads 0 dup 0 skips 0 link Live gen 1 lastBeat 12
+re-evaluated: connected 1 · msgs 797 · verified 12 · socket generation 1 · exceptions 0 → PASS
+
+## m2-watch-final-seed2-20261128-073010
+# A11 M2 watch: recorded 'final-seed2' via arena serve.mjs on emulator (sdk_gphone64_arm64), 90 s
+# apk sha256 de594882a659388c341b6f2db0f6e78b9c43420bdbb8ef3d2207b6ec08db27cb · repo fd6cd98 · drop at 30s
+[mwatch] beat 7 decide tick 331 play 281 msgs 383 verified 6 unverified 0 reloads 0 dup 0 skips 0 link Live gen 1 lastBeat 6
+[mwatch] beat 8 decide tick 391 play 391 msgs 523 verified 8 unverified 0 reloads 0 dup 60 skips 0 link Live gen 2 lastBeat 7
+[mwatch] beat 9 decide tick 451 play 421 msgs 592 verified 9 unverified 0 reloads 0 dup 60 skips 0 link Live gen 2 lastBeat 8
+[mwatch] beat 9 decide tick 451 play 451 msgs 592 verified 9 unverified 0 reloads 0 dup 60 skips 0 link Live gen 2 lastBeat 8
+[mwatch] beat 10 decide tick 511 play 511 msgs 661 verified 10 unverified 0 reloads 0 dup 60 skips 0 link Live gen 2 lastBeat 9
+[mwatch] beat 10 decide tick 511 play 511 msgs 661 verified 10 unverified 0 reloads 0 dup 60 skips 0 link Live gen 2 lastBeat 9
+[mwatch] beat 11 decide tick 571 play 571 msgs 730 verified 11 unverified 0 reloads 0 dup 60 skips 0 link Live gen 2 lastBeat 10
+[mwatch] beat 12 decide tick 631 play 631 msgs 870 verified 13 unverified 0 reloads 0 dup 120 skips 0 link Live gen 3 lastBeat 11
+[mwatch] beat 13 decide tick 691 play 653 msgs 939 verified 14 unverified 0 reloads 0 dup 120 skips 0 link Live gen 3 lastBeat 12
+[mwatch] beat 13 decide tick 691 play 691 msgs 939 verified 14 unverified 0 reloads 0 dup 120 skips 0 link Live gen 3 lastBeat 12
+[mwatch] beat 14 decide tick 751 play 751 msgs 1008 verified 15 unverified 0 reloads 0 dup 120 skips 0 link Live gen 3 lastBeat 13
+[mwatch] beat 14 decide tick 751 play 751 msgs 1008 verified 15 unverified 0 reloads 0 dup 120 skips 0 link Live gen 3 lastBeat 13
+re-evaluated: connected 1 · msgs 1008 · verified 15 · socket generation 3 · exceptions 0 → PASS

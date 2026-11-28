@@ -98,6 +98,8 @@ match() {
     for p in $all; do kill -TERM "$p" 2>/dev/null; done; sleep 3; for p in $all; do kill -9 "$p" 2>/dev/null; done
     "$ADB" ${SERIAL:+-s "$SERIAL"} reverse --remove tcp:8788 2>/dev/null
     "$ADB" ${SERIAL:+-s "$SERIAL"} reverse --remove tcp:8899 2>/dev/null
+    "$ADB" ${SERIAL:+-s "$SERIAL"} reverse --remove tcp:7799 2>/dev/null
+    "$ADB" ${SERIAL:+-s "$SERIAL"} reverse --remove tcp:7800 2>/dev/null
     rm -rf "$STAGE/programs/test-ledger" "$STAGE/programs/magicblock-test-storage" # ~3 GB of throwaway chain data per run
     echo "[local-arena] stack stopped"
   }
@@ -122,7 +124,14 @@ match() {
 
   cd "$STAGE"
   export P2_NET=local
-  ECON=$ECONV ARENA=0 PARTS=${PARTS:-3} node_modules/.bin/tsx tools/keeper/setup.ts > "$LOGS/setup.log" 2>&1 || { tail -20 "$LOGS/setup.log"; die "setup failed"; }
+  # setup.ts is idempotent; the keeper's waitSig returns at "processed" while the base connection preflights at
+  # "confirmed", so init_arena can miss the config it just created (3012 AccountNotInitialized): retry, bounded
+  local try_
+  for try_ in 1 2 3; do
+    ECON=$ECONV ARENA=0 PARTS=${PARTS:-3} node_modules/.bin/tsx tools/keeper/setup.ts > "$LOGS/setup.log" 2>&1 && break
+    grep -q "AccountNotInitialized" "$LOGS/setup.log" && [ "$try_" -lt 3 ] || { tail -20 "$LOGS/setup.log"; die "setup failed"; }
+    echo "[local-arena] setup: config not yet visible at confirmed (try $try_), retrying"; sleep 3
+  done
   echo "[local-arena] setup ok: $(tail -1 "$LOGS/setup.log" | cut -c1-200)"
 
   # the A/B arms need the phone's own signing transport (M0's -fallrushRelayKeys path has none of the phone rules)
@@ -148,6 +157,9 @@ match() {
   "${A[@]}" reverse tcp:8788 tcp:8788 || die "adb reverse failed (no device?)"
   # MD-04: the phone asks the base RPC for its own create_session blockhash (never the relay's)
   [ "${SIGNED:-0}" = 1 ] && { "${A[@]}" reverse tcp:8899 tcp:8899 || die "adb reverse 8899 failed"; }
+  # the phone's own rollup RPC (B1 gate_mode, N1 input_lead, S6 cross-check, A1 blockhash): without it the gate read
+  # fails closed and the phone refuses to join
+  [ "${SIGNED:-0}" = 1 ] && { "${A[@]}" reverse tcp:7799 tcp:7799 && "${A[@]}" reverse tcp:7800 tcp:7800 || die "adb reverse 7799/7800 failed"; }
   "${A[@]}" logcat -c
   "${A[@]}" shell am force-stop com.fallrusharena.app
   local UARGS="-fallrushOnchain local -fallrushOnchainAuto 600 -fallrushHud -fallrushName A11 $([ "${SIGNED:-0}" = 1 ] || echo -fallrushRelayKeys)"

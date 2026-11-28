@@ -45,7 +45,7 @@ OUT="$LOGS/$RUN.txt"
   grep -E "\[mwatch\]" "$LOGS/$RUN-phone.log" | sed 's/^.*\[mwatch\]/[mwatch]/' | tail -12
 } > "$OUT"
 LAST="$(grep -E '\[mwatch\] beat' "$LOGS/$RUN-phone.log" | tail -1)"
-VER=$(echo "$LAST" | grep -oE 'verified [0-9]+' | grep -oE '[0-9]+'); VER=${VER:-0}
+VER=$(echo "$LAST" | grep -oE ' verified [0-9]+' | grep -oE '[0-9]+'); VER=${VER:-0} # leading space: never "unverified N"
 MSGS=$(echo "$LAST" | grep -oE 'msgs [0-9]+' | grep -oE '[0-9]+'); MSGS=${MSGS:-0}
 FAIL=0
 grep -q "\[mwatch\] watching world" "$LOGS/$RUN-phone.log" || { echo "FAIL board did not connect" >> "$OUT"; FAIL=1; }

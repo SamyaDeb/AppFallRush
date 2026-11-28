@@ -232,6 +232,10 @@ namespace FallRush.Mobile.Net
             $"{{\"t\":\"hello\",\"v\":2,\"wallet\":\"{Base58.Encode(wallet)}\",\"session\":\"{session.Address}\"," +
             $"\"sig\":\"{Base58.Encode(session.Sign(HelloMessage(nonce, wallet, session.PublicKey)))}\"}}";
 
+        /// <summary>S1: the guard's verdict for a socket: null = allowed, else why not. No guard installed = refused.</summary>
+        public static string GuardVerdict(Func<ChainConfig, string> guard, ChainConfig cfg) =>
+            guard == null ? "refused: no live guard" : guard(cfg); // null from the guard = allowed (never "no guard")
+
         private async Task Run(CancellationToken ct)
         {
             var backoff = 250;
@@ -240,7 +244,7 @@ namespace FallRush.Mobile.Net
                 try
                 {
                     // S1: re-checked before every socket, whatever set the URL (the pin comes from the shipped config)
-                    var refused = ChainConfig.ConnectGuard?.Invoke(_cfg) ?? "refused: no live guard";
+                    var refused = GuardVerdict(ChainConfig.ConnectGuard, _cfg);
                     if (refused != null)
                     {
                         Error = refused;

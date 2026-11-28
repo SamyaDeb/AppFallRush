@@ -213,9 +213,14 @@ namespace FallRush.Mobile
         }
 
         /// <summary>The menu's Watch button → in-app Watch (its web listener opens /live).</summary>
+        /// <summary>The menu's buttons to rewire, inactive ones included: the hub (PLAY, Watch, the mode cards) is built
+        /// in Start but stays hidden until TAP TO PLAY, after the rewire window has closed.</summary>
+        public static Button[] MenuButtons() =>
+            UnityEngine.Object.FindObjectsByType<Button>(FindObjectsInactive.Include, FindObjectsSortMode.None);
+
         private static void RewireMenu()
         {
-            foreach (var b in UnityEngine.Object.FindObjectsByType<Button>(FindObjectsSortMode.None))
+            foreach (var b in MenuButtons())
             {
                 var t = b.GetComponentInChildren<TMP_Text>(true);
                 if (t != null && t.text == "PLAY" && b.GetComponent<Rewired>() == null)
