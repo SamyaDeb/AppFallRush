@@ -1,0 +1,21 @@
+# infra/arena/vps: the phone's key-less relay (tools/mobile-relay/relay.mjs, wire v2) on the shared Hostinger VPS (A12).
+# Same file set as tools/mobile-relay/Dockerfile (that one pairs with a Caddy sidecar for a box of its own); here nginx
+# on the host terminates TLS for wss://app.fallrush.fun/relay and proxies to 127.0.0.1:8788 (host network, so the
+# relay's --trust-proxy sees nginx as a loopback peer). Built ON the VPS, context = /opt/arena/releases/<commit>.
+#   docker build -f infra/arena/vps/Dockerfile.relay -t arena-relay:<commit> .
+# The chain config is public data, mounted read-only at /etc/arena/relay-chain.json (infra/arena/vps/relay-chain.json).
+FROM node:24.21.0-bookworm-slim AS deps
+WORKDIR /app/packages/chain
+COPY packages/chain/package.json ./
+RUN nice -n 19 npm install --omit=dev --no-audit --no-fund @solana/web3.js@1.99.0
+
+FROM node:24.21.0-bookworm-slim
+WORKDIR /app
+COPY --from=deps /app/packages/chain packages/chain
+COPY packages/chain/src/p2.ts packages/chain/src/session.ts packages/chain/src/wire.ts packages/chain/src/b58.ts packages/chain/src/config.ts packages/chain/src/
+COPY tools/chain-emulator/src/ws.mjs tools/chain-emulator/src/
+COPY tools/p3/chain-relay.mjs tools/p3/
+COPY client-unity/Assets/StreamingAssets/fallrush-chain.js client-unity/Assets/StreamingAssets/
+COPY tools/mobile-relay/relay.mjs tools/mobile-relay/
+# compose sets `user:` to the host's arena uid:gid; the relay holds no keys
+ENTRYPOINT ["node", "--experimental-strip-types", "--no-warnings", "tools/mobile-relay/relay.mjs", "--config", "/etc/arena/relay-chain.json", "--host", "127.0.0.1", "--port", "8788", "--trust-proxy", "--max-conns", "200", "--max-conns-per-ip", "4"]

@@ -1,0 +1,123 @@
+# A12: Arena server side on the shared Hostinger VPS (app.fallrush.fun)
+
+Date: 2026-11-28. Branch `fin/vps` (worktree `../fin-vps`), deployed commit `96714fefdd3b`. Host chosen by Akash
+(FIN-07). The box also runs other live services (nginx for cardflex / cfarena / finity, the live Fall Rush game on
+`play.` / `gs1.` / `gs2.` sslip.io, the `fallrush-*` and `ovelo-*` containers, the next servers). The rule was **add
+only**: nothing that was already there was edited, restarted, stopped, upgraded or removed. No apt, no prune, nothing
+box-wide. nginx was **reloaded** (never restarted), and only after `nginx -t` passed.
+
+Chain mode: **MOCK** (`ARENA_CHAIN=mock`, bridge `--emulator`), because the Arena devnet program is not deployed yet.
+`ARENA_PUBLIC_URL=https://app.fallrush.fun`.
+
+## What was added on the box
+
+| Path / object | Owner, mode | What |
+|---|---|---|
+| user `arena` (system, nologin, home `/var/lib/arena`) | | the containers run as its uid:gid |
+| `/opt/arena/releases/<commit>/` | root 0755 | only the sources the 3 images need (no target/, state/, node_modules, secrets) |
+| `/opt/arena/current` → the release | | symlink |
+| `/opt/arena/compose.env` | root 0644 | `ARENA_UID`, `ARENA_GID`, `ARENA_TAG`, `ARENA_BRIDGE_MODE=--emulator` (not secret) |
+| `/opt/arena/check-{before,after}.txt`, `nginx-pre-certbot.conf` | root | the status-code checks, the nginx file before certbot |
+| `/etc/arena/` | root 0700 | |
+| `/etc/arena/gateway.env`, `/etc/arena/bridge.env` | root 0600 | generated on the box (`openssl rand`), never printed; compose `env_file` |
+| `/etc/arena/keys/` | arena 0700 | empty (mock); mounted read-only into gateway + bridge |
+| `/etc/arena/relay-chain.json` | root 0644 | public chain config (`infra/arena/vps/relay-chain.json`), mounted read-only |
+| `/var/lib/arena/{gateway,bridge}` | arena 0700 | state / WAL |
+| `/var/www/arena-app/` | root 0755 | the static site (`infra/arena/site/build-site.mjs`; 3D + 2D from the W6 builds, no APK yet) |
+| images `arena-gateway`, `arena-bridge`, `arena-relay` `:96714fefdd3b` | | built on the box, one at a time, `nice -n 19` (cargo `-j 1`) |
+| containers `arena-gateway`, `arena-bridge`, `arena-relay` (compose project `arena`) | | see below |
+| `/etc/nginx/sites-available/arena-app.fallrush.fun.conf` | root 0644 | one server block, exactly `app.fallrush.fun` (TLS lines added by certbot) |
+| `/etc/nginx/sites-enabled/zz-arena-app.fallrush.fun.conf` → the above | | `zz-` sorts after `cardflex`, so it never becomes the implicit default server |
+| `/etc/letsencrypt/live/app.fallrush.fun/` | | certificate for app.fallrush.fun only (expires 2027-02-26; the existing certbot.timer renews it) |
+| `/var/log/nginx/arena-app.{access,error}.log` | | covered by the existing nginx logrotate |
+
+## Containers, ports, limits
+
+All use `network_mode: host` and bind **127.0.0.1** themselves: no published ports, no new docker network, no iptables
+rules. nginx reaches them over loopback, so the relay's `--trust-proxy` sees a loopback peer. `restart: unless-stopped`,
+`read_only`, `cap_drop: ALL`, `no-new-privileges`, `cpus: 1.0`, `pids_limit: 256`, json-file logs `max-size 10m` × 5.
+
+| Container | Port | Memory limit | Public route | At deploy |
+|---|---|---|---|---|
+| arena-gateway | 127.0.0.1:8790 | 512m | `/v1/` (incl. `/v1/watch/` WS), `/replay/`, `/healthz` | 2.3 MiB, `{"chain":"mock","ok":true}` |
+| arena-bridge | 127.0.0.1:8791 | 768m | none (never proxied) | 53 MiB, healthy |
+| arena-relay | 127.0.0.1:8788 | 256m | `/relay` (WebSocket) | 58 MiB, healthy |
+
+`/internal`, `/metrics` answer 404. CSP `frame-ancestors https://app.bytearena.fun https://bytearena.fun; connect-src
+'self' blob: data: wss://app.fallrush.fun` is an HTTP header on the spectator paths; HSTS `max-age=31536000` (no
+includeSubDomains); the APK path has `application/vnd.android.package-archive` (no APK uploaded yet: 404, landing says
+"not published yet"; redeploy with `ARENA_APK=<file>` to add it).
+
+## Files in the repo
+
+- `infra/arena/vps/Dockerfile.gateway` (rust 1.96.1 multi-stage → debian slim), `Dockerfile.bridge`, `Dockerfile.relay` (node 24.21.0)
+- `infra/arena/vps/docker-compose.yml`, `infra/arena/vps/nginx-app.fallrush.fun.conf`, `infra/arena/vps/relay-chain.json`
+- `scripts/arena-vps-deploy.sh` (`--dry-run`, `--check`, `--rollback [--purge]`)
+
+## Before / after checks (from the box, `curl -sI` via 127.0.0.1, Host / SNI per server_name)
+
+| server_name | before http / https | after nginx (HTTP only) | after certbot |
+|---|---|---|---|
+| cardflex.189-72-154-215.sslip.io | 301 / 200 | 301 / 200 | 301 / 200 |
+| dev3pack.189-72-154-215.sslip.io | 301 / 200 | 301 / 200 | 301 / 200 |
+| gs1.189-72-154-215.sslip.io | 301 / 400 | 301 / 400 | 301 / 400 |
+| gs2.189-72-154-215.sslip.io | 301 / 400 | 301 / 400 | 301 / 400 |
+| play.189-72-154-215.sslip.io | 301 / 200 | 301 / 200 | 301 / 200 |
+| srv2163833.hstgr.cloud | 301 / 200 | 301 / 200 | 301 / 200 |
+| default (no Host) | 404 / 200 | 404 / 200 | 404 / 200 |
+| app.fallrush.fun | 404 / 200 (fell to the default site) | **200** / 200 | **301 → https** / 200 |
+
+Every other server_name answered exactly as before. (`gs1` / `gs2` 400 on a plain HEAD is their normal answer: they
+are WebSocket game servers.)
+
+From the box: `curl -s 127.0.0.1:8790/healthz` → `{"chain":"mock","ok":true,"stalled":[],"worlds":0}`;
+`curl -sI -H 'Host: app.fallrush.fun' http://127.0.0.1/` → `HTTP/1.1 200 OK` (before certbot), 301 after.
+
+## DNS + TLS
+
+Akash added `app.fallrush.fun` in Cloudflare, **proxied** (resolves to 104.21.78.226 / 172.67.137.224). HTTP-01 reached
+the origin through Cloudflare on port 80, so `certbot --nginx -d app.fallrush.fun --redirect` worked first time;
+it edited only our file. Through Cloudflare, from the Mac:
+
+| URL | Result |
+|---|---|
+| `https://app.fallrush.fun/` | 200 text/html, HSTS, site CSP |
+| `/healthz` | 200 `{"chain":"mock","ok":true,...}` |
+| `/arena/w-test`, `/2d/x` | 200 text/html, spectator CSP header |
+| `/internal`, `/metrics` | 404 |
+| `/skill/SKILL.md` | 200 text/markdown |
+| `/relay` (WebSocket upgrade) | 101 |
+| `http://app.fallrush.fun/` | 301 → https |
+
+**Cloudflare SSL mode:** before the certificate, Cloudflare already went to the origin on 443 (it got the default
+site's content), so the zone is on "Full". Set it to **Full (strict)** now: the origin has a valid Let's Encrypt
+certificate for app.fallrush.fun. Do not use "Flexible".
+
+**Real client IP (follow-up, same day):** our server block only (not `http{}`, not another site) now has
+`real_ip_header CF-Connecting-IP;` and `set_real_ip_from` for Cloudflare's 15 IPv4 + 7 IPv6 ranges (fetched from
+https://www.cloudflare.com/ips-v4 and /ips-v6 on 2026-11-28; refresh them if Cloudflare changes the list). The header is
+honoured only when the TCP peer is a Cloudflare edge. `$remote_addr` is then the player. nginx **sets** (replaces)
+`X-Forwarded-For` and, on `/relay`, `X-Real-IP` to it, so client-sent values never get through. The relay reads only the
+right-most `X-Forwarded-For` entry, and only from a loopback peer (`clientIp`, `--trust-proxy`), so no relay change was
+needed. Applied to the installed certbot-managed file, with a backup in `/opt/arena/nginx-pre-realip.conf`. Then
+`nginx -t` passed and nginx was reloaded.
+- Before/after `--check`: identical for every server_name (cardflex, dev3pack, play, srv2163833 301/200; gs1/gs2
+  301/400; default 404/200; app 301/200).
+- Probe through Cloudflare with spoofed `X-Forwarded-For: 6.6.6.6` / `X-Real-IP: 6.6.6.6`: the access log shows the
+  Mac's real public IP. It shows neither a Cloudflare IP nor 6.6.6.6.
+
+## Rollback
+
+`scripts/arena-vps-deploy.sh --rollback` removes, and touches nothing else: the 3 containers (exact names), the
+`arena-{gateway,bridge,relay}` images, our nginx file + symlink (`nginx -t`, then reload; if `-t` fails it restores
+ours and does not reload), `/var/www/arena-app`, `/opt/arena`. `--purge` also removes `/etc/arena`, `/var/lib/arena`,
+our nginx logs, the `app.fallrush.fun` certificate (`certbot delete --cert-name app.fallrush.fun`) and the `arena`
+user. The pulled base images (`rust:1.96.1-slim-bookworm`, `debian:bookworm-slim`, `node:24.21.0-bookworm-slim`) and
+the BuildKit cache are left alone, because pruning is box-wide. Remove them by name if you want them gone.
+
+## Next (devnet)
+
+After the devnet deploy: `/etc/arena/gateway.env` gets `ARENA_CHAIN=bridge` + the FIN-01 claim key/pin, and
+`/etc/arena/bridge.env` gets the `infra/arena/env/bridge.env.example` values. Key files go in `/etc/arena/keys` (0600
+arena). Set `ARENA_BRIDGE_MODE=` (empty) in `/opt/arena/compose.env`, then redeploy **between matches**. A redeploy
+never overwrites the certbot-managed nginx file; it prints a note if the repo copy differs.

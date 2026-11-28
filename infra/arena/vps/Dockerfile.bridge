@@ -1,0 +1,23 @@
+# infra/arena/vps: the chain bridge (tools/arena-bridge, Node 24) as a container on the shared Hostinger VPS (A12).
+# Built ON the VPS by scripts/arena-vps-deploy.sh, context = /opt/arena/releases/<commit>.
+#   docker build -f infra/arena/vps/Dockerfile.bridge -t arena-bridge:<commit> .
+# MOCK phase (the Arena devnet program is not deployed): compose runs `node src/main.ts --emulator` (the in-process
+# chain emulator, no keys, no RPC). After the devnet deploy: drop --emulator and put ARENA_NET=devnet + the key PATHS in
+# /etc/arena/bridge.env (keys mounted read-only from /etc/arena/keys). Loopback only: 127.0.0.1:8791, never proxied.
+FROM node:24.21.0-bookworm-slim AS deps
+WORKDIR /app/tools/arena-bridge
+COPY tools/arena-bridge/package.json tools/arena-bridge/pnpm-lock.yaml ./
+# the lock file's pnpm (root package.json packageManager), production deps only
+RUN npm install -g --no-audit --no-fund pnpm@10.18.3 \
+ && nice -n 19 pnpm install --frozen-lockfile --prod
+
+FROM node:24.21.0-bookworm-slim
+WORKDIR /app/tools/arena-bridge
+COPY --from=deps /app/tools/arena-bridge/node_modules node_modules
+COPY tools/arena-bridge/package.json ./
+COPY tools/arena-bridge/src src
+# the emulator's recorded chain fixture (public test data; read by src/emulator/fixture.ts in --emulator mode)
+COPY tools/arena-bridge/test/fixtures/r4-local-m1-24.bin test/fixtures/
+ENV NODE_ENV=production ARENA_BRIDGE_PORT=8791 ARENA_BRIDGE_DATA=/var/lib/arena/bridge
+# compose sets `user:` to the host's arena uid:gid (owner of /var/lib/arena/bridge and, later, of the key files)
+ENTRYPOINT ["node", "src/main.ts"]

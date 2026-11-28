@@ -1,0 +1,26 @@
+# infra/arena/vps: the Arena gateway (services/arena-gateway, Rust) as a container on the shared Hostinger VPS (A12).
+# Built ON the VPS by scripts/arena-vps-deploy.sh (`nice -n 19 docker build`, one image at a time), context = the
+# release dir /opt/arena/releases/<commit> (only the sources rsynced there; no secrets, no state, no target/).
+#   docker build -f infra/arena/vps/Dockerfile.gateway -t arena-gateway:<commit> .
+# Runtime: loopback only (host network, ARENA_BIND=127.0.0.1:8790), user arena (compose `user:`), env from
+# /etc/arena/gateway.env (compose env_file), state in /var/lib/arena/gateway. Nothing secret is in this image.
+FROM rust:1.96.1-slim-bookworm AS build
+# one rustc at a time and the lowest CPU priority: the box also runs the live game and other services
+ARG CARGO_JOBS=1
+WORKDIR /src
+# rush-core is a path dependency that inherits crates/Cargo.toml's workspace.package, so the whole crates/ tree comes along
+COPY crates crates
+COPY services/arena-gateway/Cargo.toml services/arena-gateway/Cargo.lock services/arena-gateway/
+COPY services/arena-gateway/src services/arena-gateway/src
+RUN cd services/arena-gateway \
+ && nice -n 19 cargo build --release --locked --bin arena-gateway -j "$CARGO_JOBS" \
+ && strip target/release/arena-gateway
+
+FROM debian:bookworm-slim
+COPY --from=build /src/services/arena-gateway/target/release/arena-gateway /usr/local/bin/arena-gateway
+COPY maps /app/maps
+WORKDIR /app
+ENV ARENA_MAPS_DIR=/app/maps ARENA_STATE_DIR=/var/lib/arena/gateway ARENA_BIND=127.0.0.1:8790
+# no USER here on purpose: compose runs it as the host's `arena` uid:gid (it owns /var/lib/arena/gateway, and the
+# gateway's key-file checks want the file owner = its own uid)
+ENTRYPOINT ["/usr/local/bin/arena-gateway"]

@@ -1,0 +1,83 @@
+# infra/arena/vps/docker-compose.yml: Fall Rush Arena's server side on Akash's shared Hostinger VPS (A12, FIN-07).
+# The box also runs other live services (nginx sites, the live game's containers): this project only ADDS three
+# containers, all on loopback, and touches nothing else. Run by scripts/arena-vps-deploy.sh:
+#   docker compose -p arena --env-file /opt/arena/compose.env -f /opt/arena/current/infra/arena/vps/docker-compose.yml up -d
+# /opt/arena/compose.env (not secret): ARENA_UID, ARENA_GID (the host user `arena`), ARENA_TAG (the release commit).
+# Images are built beforehand with `docker build` (one at a time, nice 19); compose never builds.
+#
+# network_mode: host: every service binds 127.0.0.1 itself (no published ports, no new docker network, no iptables
+# rules), and nginx reaches them over loopback, so the relay's --trust-proxy sees a loopback peer.
+#   arena-gateway  127.0.0.1:8790  public via nginx: /v1/ /replay/ /healthz      (/internal, /metrics never)
+#   arena-bridge   127.0.0.1:8791  never proxied (the gateway is its only client)
+#   arena-relay    127.0.0.1:8788  public via nginx: /relay (WebSocket)
+# Secrets: only in /etc/arena/*.env (0600 root, read by compose); key files are referenced there by PATH and mounted
+# read-only from /etc/arena/keys. Nothing secret is in an image, this file or the repo.
+name: arena
+
+x-arena: &arena
+  restart: unless-stopped
+  network_mode: host
+  user: "${ARENA_UID:?run via scripts/arena-vps-deploy.sh}:${ARENA_GID:?}"
+  read_only: true
+  tmpfs: ["/tmp:size=64m"]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  pids_limit: 256
+  cpus: 1.0
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "5" }
+
+services:
+  arena-gateway:
+    <<: *arena
+    image: arena-gateway:${ARENA_TAG:?}
+    container_name: arena-gateway
+    env_file: [/etc/arena/gateway.env]
+    environment:
+      ARENA_BIND: 127.0.0.1:8790
+      ARENA_MAPS_DIR: /app/maps
+      ARENA_STATE_DIR: /var/lib/arena/gateway
+      ARENA_BRIDGE_URL: http://127.0.0.1:8791
+    volumes:
+      - /var/lib/arena/gateway:/var/lib/arena/gateway
+      - /etc/arena/keys:/etc/arena/keys:ro
+    mem_limit: 512m
+    memswap_limit: 512m
+
+  arena-bridge:
+    <<: *arena
+    image: arena-bridge:${ARENA_TAG:?}
+    container_name: arena-bridge
+    env_file: [/etc/arena/bridge.env]
+    environment:
+      ARENA_BRIDGE_PORT: "8791"
+      ARENA_BRIDGE_DATA: /var/lib/arena/bridge
+      ARENA_GATEWAY_URL: http://127.0.0.1:8790
+    # MOCK phase: the in-process chain emulator (no keys, no RPC). Devnet: set ARENA_BRIDGE_MODE= (empty) in compose.env.
+    command: ["${ARENA_BRIDGE_MODE---emulator}"]
+    volumes:
+      - /var/lib/arena/bridge:/var/lib/arena/bridge
+      - /etc/arena/keys:/etc/arena/keys:ro
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8791/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    mem_limit: 768m
+    memswap_limit: 768m
+
+  arena-relay:
+    <<: *arena
+    image: arena-relay:${ARENA_TAG:?}
+    container_name: arena-relay
+    volumes:
+      - /etc/arena/relay-chain.json:/etc/arena/relay-chain.json:ro
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8788/status').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+    mem_limit: 256m
+    memswap_limit: 256m
