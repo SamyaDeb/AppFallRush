@@ -133,3 +133,16 @@ Branch `fin/g3-release` = `arena` + `fin/g2-mobile` (merged, no conflicts). Ever
 | EditMode / relay | **245/245** (Android target), relay node **27/27** | `scripts/m1-android-tests.sh` |
 | Release APK | **51,605,790 B, sha256 `5648c13a7903a6d771a62ea71dbef54059377d3cf7c3f265c9253e3e696de7c3`**, same keystore (cert `70d567e8…`), built at cdb8f9b. Release check **18/18 PASS**. Copied to `infra/arena/site/dist-apk/` (replaces `11695d79…`) | `a11/device-check-release-emulator-g5.txt` |
 | Devnet PLAY (release APK) | the device wallet signs the hello, but the relay still answers "This arena is running an AI-agent match" for arena 1 (00:32 IST, after the arena split). No session was created and no gas was spent | same screenshot |
+
+## G6 (29 Nov, `fin/g6-mobile` = `arena` 5bbb2db + this work). Emulator only: **not tested on a Seeker or any phone**
+| Item | Result | Evidence |
+|---|---|---|
+| Wallet pick (MD-25) | an installed MWA wallet app is the default and the device wallet is the fallback. Order: the player chose device → device; linked or installed → wallet app; else device. A decline, a failure or no wallet → device, with one plain line. The choice is kept across restarts, and the menu line switches either way | `PhoneWalletTests` (pick table, decline → device + line + remembered, choice persisted, Seeker wording, MWA devnet/identity source check) |
+| MWA request | `solana:devnet` (CHAIN_SOLANA_DEVNET); identity "Fall Rush Arena", https://app.fallrush.fun, favicon.png (200 OK); `solana-wallet:` detection through the manifest `<queries>` | `FallRushMwa.java`, `MwaAsksForDevnetAsFallRushArena` |
+| Seeker wording | "Seed Vault wallet" only when Build.MODEL is "Seeker" and the manufacturer is "Solana Mobile…" or the brand is "solanamobile" (Solana Mobile docs). Elsewhere it says "wallet app". The emulator reads `seeker: no` | `SeekerWordingOnlyOnASeeker` |
+| fakewallet installed → MWA | fresh install, PLAY → 2 × AUTHORIZE in fakewallet → `wallet mwa:` → relay gas 0.006 SOL **to the MWA wallet** → create_session → lobbyJoined slot 0 (local stack) | **emulator**: `a11/g6-wallet-pick-emulator.txt` |
+| No wallet app → device wallet | fakewallet disabled (0 MWA handlers; disabled rather than uninstalled, since there is no copy to reinstall), fresh install → device wallet → gas → session → joined | same file |
+| Release APK menu (fakewallet on) | "Wallet app · tap to use the device wallet instead"; log `wallet app installed: yes · seeker: no` | `a11/g6-release-menu-emulator.png` |
+| Tests | EditMode **249/249** (Android target), relay node 27/27, WebGL identity **IDENTICAL** | — |
+| Release APK | **sha256 `2948f0ef146b46c07cded1483ed43f2ea3bf1be050108438ce8c728d1339b96b`**, same keystore (cert `70d567e8…`), built at 6f5bb30. Release check **18/18 PASS**. Copied to `infra/arena/site/dist-apk/` (replaces `5648c13a…`) | `a11/device-check-release-emulator-g6.txt` |
+| Not done | no devnet match with a wallet app; no decline tapped in fakewallet (EditMode only); M3 still waits on Akash (RUSH mint key) | — |

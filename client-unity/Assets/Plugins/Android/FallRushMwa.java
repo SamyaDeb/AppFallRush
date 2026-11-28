@@ -3,7 +3,9 @@ package com.fallrusharena.mobile;
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.net.Uri;
+import android.os.Build;
 import android.util.Base64;
 
 import com.solana.mobilewalletadapter.clientlib.protocol.MobileWalletAdapterClient;
@@ -28,8 +30,9 @@ import java.util.concurrent.TimeoutException;
  */
 public final class FallRushMwa {
     private static final int B64 = Base64.NO_WRAP;
-    private static final Uri IDENTITY = Uri.parse("https://github.com/fall-rush-arena");
-    private static final Uri ICON = Uri.parse("favicon.ico");
+    // A11 G6: the wallet shows "Fall Rush Arena" from our own host (icon = https://app.fallrush.fun/favicon.png, 200 OK)
+    private static final Uri IDENTITY = Uri.parse("https://app.fallrush.fun");
+    private static final Uri ICON = Uri.parse("favicon.png");
     private static final String NAME = "Fall Rush Arena";
     private static final ExecutorService WORKER = Executors.newSingleThreadExecutor();
 
@@ -84,6 +87,23 @@ public final class FallRushMwa {
                 try { sc.close().get(5, TimeUnit.SECONDS); } catch (Exception ignored) { }
             }
         });
+    }
+
+    /** A11 G6: is an MWA wallet installed? (an activity for solana-wallet: VIEW; the manifest's <queries> makes wallet
+     *  apps visible on Android 11+). Never opens anything. */
+    public static boolean walletInstalled(Activity a) {
+        try {
+            Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse("solana-wallet:/v1/associate/local?association=x&port=1"));
+            i.addCategory(Intent.CATEGORY_BROWSABLE);
+            return !a.getPackageManager().queryIntentActivities(i, PackageManager.MATCH_DEFAULT_ONLY).isEmpty();
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /** A11 G6: "manufacturer|model|brand" (Build constants; for the Seed Vault wording only, never a security check). */
+    public static String deviceInfo() {
+        return Build.MANUFACTURER + "|" + Build.MODEL + "|" + Build.BRAND;
     }
 
     /** authorize + get_capabilities (kill test step 1). */

@@ -460,3 +460,23 @@ The red team's other findings are fixed as well:
   - Without `--fund-from` the phone's session fails with "insufficient funds" (plain words), never silently.
 - **Needs the lead / Akash:** run the VPS relay with `--fund-from` (a public deploy, and a devnet payer with budget).
   Until then a device wallet can't open a devnet session on app.fallrush.fun.
+
+### MD-25: an installed wallet app is the default; the device wallet is the fallback (A11 G6, Akash: "on a Seeker, use the Seeker's own wallet")
+- **Pick** (`PhoneWallet.Pick`, tested):
+  1. The player chose the device wallet → device.
+  2. A wallet app is linked or installed → the wallet app. This is MWA authorize, `solana:devnet`, identity "Fall Rush
+     Arena" / https://app.fallrush.fun / favicon.png. On a Seeker it is the Seed Vault wallet.
+  3. Otherwise → the device wallet.
+- **"Installed":** an activity resolves `solana-wallet:` VIEW. The manifest's `<queries>` makes wallet apps visible on
+  Android 11+.
+- **Fallback:** a decline, a failure or no wallet → the device wallet, with one line: "No wallet app found — playing with
+  the device wallet" or "Wallet app declined — …".
+- **What is remembered:** a decline and the menu-line switch are saved as the player's choice, Keystore-wrapped and
+  kept across restarts. "Not found" and time-outs are not saved.
+- **Seeker wording:** "Seed Vault wallet" when Build.MODEL is "Seeker" and the manufacturer starts with "Solana Mobile"
+  or the brand is "solanamobile" (docs.solanamobile.com, "Detecting Seeker users"). It is wording only, since these
+  values can be spoofed. Everywhere else the text says "wallet app". **Not tested on a Seeker.**
+- **SOL:** the relay gas tank funds any new wallet (`k.wallet`, whichever kind), so an MWA wallet on devnet gets its
+  session SOL too.
+- **Red team's best objection:** every PLAY now switches apps on phones that have Phantom installed only for other uses.
+  **Answer:** a decline is remembered, and the menu line switches back in one tap. The authorize asks for devnet only.

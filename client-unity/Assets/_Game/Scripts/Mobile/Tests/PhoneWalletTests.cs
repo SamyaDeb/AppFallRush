@@ -1,4 +1,5 @@
 using System.IO;
+using System.Threading.Tasks;
 using System.Linq;
 using System.Text.RegularExpressions;
 using FallRush.Mobile.Chain;
@@ -52,14 +53,104 @@ namespace FallRush.Tests.Mobile
         }
 
         [Test]
-        public void WithNoWalletAppTheDevnetPickIsTheDeviceWallet()
+        public void ThePickPrefersAnInstalledWalletAppAndFallsBackToTheDeviceWallet()
         {
-            Assert.AreEqual(PhoneWallet.Kind.Device, PhoneWallet.Pick("devnet", false, false, false), "release, no wallet app");
-            Assert.AreEqual(PhoneWallet.Kind.Device, PhoneWallet.Pick("devnet", true, false, false));
-            Assert.AreEqual(PhoneWallet.Kind.WalletApp, PhoneWallet.Pick("devnet", false, true, false), "only after the player linked one");
-            Assert.AreEqual(PhoneWallet.Kind.Dev, PhoneWallet.Pick("local", true, false, false), "the local stack keeps its dev wallet");
-            Assert.AreEqual(PhoneWallet.Kind.Device, PhoneWallet.Pick("local", true, false, true), "-fallrushDeviceWallet: the device path on the local stack");
-            Assert.AreEqual(PhoneWallet.Kind.Device, PhoneWallet.Pick("local", false, false, false), "release never uses the dev wallet");
+            const PhoneWallet.Choice none = PhoneWallet.Choice.None, dev = PhoneWallet.Choice.Device, app = PhoneWallet.Choice.WalletApp;
+            // A11 G6: installed + not chosen → the wallet app (on a Seeker: Seed Vault)
+            Assert.AreEqual(PhoneWallet.Kind.WalletApp, PhoneWallet.Pick("devnet", false, false, false, true, none));
+            // installed + the player chose the device wallet → device
+            Assert.AreEqual(PhoneWallet.Kind.Device, PhoneWallet.Pick("devnet", false, false, false, true, dev));
+            Assert.AreEqual(PhoneWallet.Kind.Device, PhoneWallet.Pick("devnet", false, true, false, true, dev), "the choice beats a stored token");
+            // none installed → device (even if the player once chose a wallet app)
+            Assert.AreEqual(PhoneWallet.Kind.Device, PhoneWallet.Pick("devnet", false, false, false, false, none));
+            Assert.AreEqual(PhoneWallet.Kind.Device, PhoneWallet.Pick("devnet", false, false, false, false, app));
+            // linked → wallet app
+            Assert.AreEqual(PhoneWallet.Kind.WalletApp, PhoneWallet.Pick("devnet", false, true, false, false, none));
+            // the local stack keeps its dev wallet in development builds, unless the release pick is asked for
+            Assert.AreEqual(PhoneWallet.Kind.Dev, PhoneWallet.Pick("local", true, false, false, true, none));
+            Assert.AreEqual(PhoneWallet.Kind.WalletApp, PhoneWallet.Pick("local", true, false, true, true, none));
+            Assert.AreEqual(PhoneWallet.Kind.Device, PhoneWallet.Pick("local", false, false, false, false, none), "release never uses the dev wallet");
+        }
+
+        [Test]
+        public void ADeclineFallsBackToTheDeviceWalletWithOneLineAndIsRemembered()
+        {
+            Fresh();
+            SessionKeyStore.DeleteBlob(MwaWalletSigner.TokenFile);
+            PhoneWallet.SaveChoice(PhoneWallet.Choice.None);
+            var probe = PhoneWallet.InstalledProbe;
+            var connect = PhoneWallet.ConnectWalletApp;
+            try
+            {
+                PhoneWallet.InstalledProbe = () => true;
+                var asked = 0;
+                PhoneWallet.ConnectWalletApp = () => { asked++; return Task.FromResult(((IWalletSigner)null, "failure: AuthorizationFailedException: user declined")); };
+                Assert.AreEqual(PhoneWallet.Kind.WalletApp, PhoneWallet.For("devnet"), "installed, nothing chosen: the wallet app first");
+                var (w, err) = PhoneWallet.Open("devnet").Result;
+                Assert.IsNull(err);
+                Assert.IsInstanceOf<DeviceWalletSigner>(w, "declined → the device wallet");
+                Assert.AreEqual("Wallet app declined — playing with the device wallet", PhoneWallet.Notice);
+                Assert.AreEqual(PhoneWallet.Choice.Device, PhoneWallet.SavedChoice, "a decline is remembered");
+                Assert.AreEqual(PhoneWallet.Kind.Device, PhoneWallet.For("devnet"), "the next PLAY does not ask again");
+                PhoneWallet.Open("devnet").Wait();
+                Assert.AreEqual(1, asked);
+
+                // the player switches back on the menu line: the wallet app is asked again, and it signs
+                PhoneWallet.SaveChoice(PhoneWallet.Choice.WalletApp);
+                var key = Ed25519Key.Generate();
+                PhoneWallet.ConnectWalletApp = () => Task.FromResult(((IWalletSigner)new DevWalletSigner(key), (string)null));
+                var (w2, _) = PhoneWallet.Open("devnet").Result;
+                CollectionAssert.AreEqual(key.PublicKey, w2.PublicKey, "the wallet app's key plays");
+            }
+            finally
+            {
+                PhoneWallet.InstalledProbe = probe;
+                PhoneWallet.ConnectWalletApp = connect;
+                PhoneWallet.SaveChoice(PhoneWallet.Choice.None);
+            }
+        }
+
+        [Test]
+        public void TheChoiceSurvivesARestartAndNotFoundIsNotAChoice()
+        {
+            PhoneWallet.SaveChoice(PhoneWallet.Choice.Device);
+            Assert.AreEqual(PhoneWallet.Choice.Device, PhoneWallet.SavedChoice, "stored (Keystore-wrapped blob on Android)");
+            PhoneWallet.SaveChoice(PhoneWallet.Choice.WalletApp);
+            Assert.AreEqual(PhoneWallet.Choice.WalletApp, PhoneWallet.SavedChoice);
+            PhoneWallet.SaveChoice(PhoneWallet.Choice.None);
+            Assert.AreEqual(PhoneWallet.Choice.None, PhoneWallet.SavedChoice);
+            Assert.AreEqual("No wallet app found — playing with the device wallet", PhoneWallet.FallbackLine("no_wallet", "wallet app"));
+            Assert.IsFalse(PhoneWallet.IsDecline("no_wallet"));
+            Assert.IsFalse(PhoneWallet.IsDecline("timeout"));
+            StringAssert.StartsWith("Seed Vault wallet did not answer", PhoneWallet.FallbackLine("timeout", "Seed Vault wallet"));
+        }
+
+        [Test]
+        public void SeekerWordingOnlyOnASeeker()
+        {
+            // docs.solanamobile.com "Detecting Seeker users": Model "Seeker", Manufacturer "Solana Mobile Inc.", Brand "solanamobile"
+            Assert.IsTrue(PhoneWallet.IsSeeker("Solana Mobile Inc.|Seeker|solanamobile"));
+            Assert.IsTrue(PhoneWallet.IsSeeker("unknown|Seeker|solanamobile"));
+            Assert.IsFalse(PhoneWallet.IsSeeker("Google|sdk_gphone64_arm64|google"), "the emulator");
+            Assert.IsFalse(PhoneWallet.IsSeeker("Samsung|Seeker|samsung"), "a model name alone is not enough");
+            Assert.IsFalse(PhoneWallet.IsSeeker(""));
+            StringAssert.Contains("Seed Vault wallet", PhoneWallet.Describe(PhoneWallet.Kind.WalletApp, null, true));
+            StringAssert.Contains("Wallet app", PhoneWallet.Describe(PhoneWallet.Kind.WalletApp, null, false));
+            StringAssert.Contains("the Seed Vault wallet", PhoneWallet.Describe(PhoneWallet.Kind.Device, "E77C6rCDPchrTZFmEo4QJTv3VdCD5JVRFakqAkqaiYhG", true));
+            StringAssert.Contains("no wallet app found", PhoneWallet.Describe(PhoneWallet.Kind.Device, null, false, false));
+        }
+
+        [Test]
+        public void MwaAsksForDevnetAsFallRushArena()
+        {
+            var java = File.ReadAllText("Assets/Plugins/Android/FallRushMwa.java");
+            StringAssert.Contains("ProtocolContract.CHAIN_SOLANA_DEVNET", java, "Seed Vault signs for devnet");
+            StringAssert.Contains("Uri.parse(\"https://app.fallrush.fun\")", java);
+            StringAssert.Contains("NAME = \"Fall Rush Arena\"", java);
+            StringAssert.Contains("walletInstalled", java);
+            var manifest = File.ReadAllText("Assets/Plugins/Android/AndroidManifest.xml");
+            StringAssert.Contains("<queries>", manifest);
+            StringAssert.Contains("android:scheme=\"solana-wallet\"", manifest);
         }
 
         [Test]

@@ -114,43 +114,75 @@ namespace FallRush.Mobile
             ShowWallet();
         }
 
+        private float _walletAt;
+        private string _devAddr;
+
+        private void Update()
+        {
+            if (_walletBusy || _walletLabel == null || Time.unscaledTime < _walletAt)
+                return;
+            _walletAt = Time.unscaledTime + 2f;
+            ShowWallet();
+        }
+
         private void ShowWallet()
         {
             if (_walletLabel == null)
                 return;
             var cfg = MobileProfile.Build();
             var k = PhoneWallet.For(cfg.target);
-            var dev = k == PhoneWallet.Kind.Device ? PhoneWallet.DeviceKey() : null;
-            _walletLabel.text = PhoneWallet.Describe(k, dev == null ? null : Base58.Encode(dev.PublicKey));
+            if (_devAddr == null && k == PhoneWallet.Kind.Device)
+            {
+                var dev = PhoneWallet.DeviceKey();
+                _devAddr = dev == null ? null : Base58.Encode(dev.PublicKey);
+            }
+
+            var line = PhoneWallet.Describe(k, _devAddr, PhoneWallet.OnSeeker, PhoneWallet.InstalledProbe());
+            _walletLabel.text = PhoneWallet.Notice != null && k == PhoneWallet.Kind.Device ? PhoneWallet.Notice + "\n" + line : line;
         }
 
+        /// <summary>A11 G6: the menu wallet line switches either way and the choice is kept across restarts.</summary>
         private async void OnWalletTap()
         {
             if (_walletBusy || _busy)
                 return;
             _walletBusy = true;
+            var app = PhoneWallet.AppName(PhoneWallet.OnSeeker);
             try
             {
-                if (PhoneWallet.WalletAppLinked)
+                var cfg = MobileProfile.Build();
+                if (PhoneWallet.For(cfg.target) == PhoneWallet.Kind.WalletApp)
                 {
-                    // back to the device wallet: forget the wallet app (its session, if any, goes with SIGN OUT)
-                    var e = await new MwaWalletSigner().SignOut();
-                    _walletLabel.text = e == null ? "Wallet app unlinked: playing with the device wallet" : "Wallet app unlinked here (" + e + ")";
+                    PhoneWallet.SaveChoice(PhoneWallet.Choice.Device);
+                    if (PhoneWallet.WalletAppLinked)
+                        await new MwaWalletSigner().SignOut();
+                    _walletLabel.text = "Playing with the device wallet (your choice is kept)";
+                }
+                else if (!PhoneWallet.InstalledProbe())
+                {
+                    PhoneWallet.SaveChoice(PhoneWallet.Choice.None);
+                    _walletLabel.text = "No wallet app found — playing with the device wallet";
                 }
                 else
                 {
-                    _walletLabel.text = "Opening your wallet app…";
-                    var e = await new MwaWalletSigner().Connect();
-                    _walletLabel.text = e == null ? "Wallet app linked: it signs your next match" : "No wallet app answered: you keep the device wallet";
+                    PhoneWallet.SaveChoice(PhoneWallet.Choice.WalletApp);
+                    _walletLabel.text = "Opening your " + app + "…";
+                    var (w, e) = await PhoneWallet.ConnectWalletApp();
+                    if (w != null)
+                        _walletLabel.text = char.ToUpperInvariant(app[0]) + app.Substring(1) + " linked: it signs your next match";
+                    else
+                    {
+                        _walletLabel.text = PhoneWallet.FallbackLine(e, app);
+                        if (PhoneWallet.IsDecline(e))
+                            PhoneWallet.SaveChoice(PhoneWallet.Choice.Device);
+                    }
                 }
             }
             finally
             {
                 _walletBusy = false;
+                _walletAt = Time.unscaledTime + 3f;
             }
-
-            await Task.Delay(2500);
-            ShowWallet();
         }
 
         private void OnTap()

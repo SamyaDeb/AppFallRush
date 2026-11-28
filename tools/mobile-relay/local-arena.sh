@@ -14,7 +14,8 @@
 #      default window 8, the "as is" arm of the N1 A/B) · PARTS (default 3) · INTERVAL_MS (default 50)
 #      ARM (Step 2 A/B, MD-19; sets LEAD unless given): asis = LEAD unset + the phone's input fixes off (-fallrushInputAsIs) ·
 #      lead13 = LEAD=13 + fixes off · read = LEAD=13 + fixes on (the phone reads input_lead) · read8 = LEAD unset + fixes on.
-#      DEVICE_WALLET=1 (A11 G4): the phone's device wallet + the relay gas tank (--fund-from), no dev wallet, no airdrop to the phone.
+#      DEVICE_WALLET=1 (A11 G4/G6): the phone's release wallet pick (an installed MWA wallet app, else the device wallet) + the relay
+#      gas tank (--fund-from), no dev wallet, no airdrop to the phone.
 #      host (A12): like quickplay with DEVICE_WALLET=1, but the lobby host (tools/keeper/host.ts) opens the lobby on demand:
 #      an idle phase (IDLE_S, default 45 s) with no phone must open nothing, then the phone's wait opens one match.
 #      Every match records chain truth (tools/mobile-relay/world2-recorder.mjs) and runs tools/fullchain/input-health.py on it.
@@ -185,7 +186,7 @@ match() {
   ( cd "$ROOT" && exec node tools/mobile-relay/world2-recorder.mjs --ws ws://localhost:7800 --program "$ARENA_ID" \
       --http http://localhost:7799 --out "$LOGS/$RUN-world2" ) > "$LOGS/$RUN-world2.log" 2>&1 &
   PIDS="$PIDS $!"
-  # A11 G4 (DEVICE_WALLET=1): the phone plays with its device wallet (-fallrushDeviceWallet) and the relay's gas tank
+  # A11 G4 (DEVICE_WALLET=1): the phone uses the release wallet pick (-fallrushReleaseWallet) and the relay's gas tank
   # funds it from the local stack's payer (--fund-from, the release path), instead of the dev wallet + --airdrop-local
   local GAS_ARGS="--airdrop-local"
   [ "${DEVICE_WALLET:-0}" = 1 ] && GAS_ARGS="--fund-from $HOME/.config/solana/id.json"
@@ -235,8 +236,8 @@ match() {
   [ "${QUICKPLAY:-0}" = 1 ] && UARGS="$QUICKPLAY_ARGS"
   [ "${HOST:-0}" = 1 ] && UARGS="$UARGS -fallrushName A12host"
   UARGS="$UARGS $ASIS_ARG"
-  [ "${CROWD:-0}" = 1 ] && UARGS="$UARGS -fallrushCrowdTest"
-  [ "${DEVICE_WALLET:-0}" = 1 ] && UARGS="$UARGS -fallrushDeviceWallet" # M3: the phone bets and buys a drop (MobileCrowdTest)
+  [ "${CROWD:-0}" = 1 ] && UARGS="$UARGS -fallrushCrowdTest" # M3: the phone bets and buys a drop (MobileCrowdTest)
+  [ "${DEVICE_WALLET:-0}" = 1 ] && UARGS="$UARGS -fallrushReleaseWallet" # A11 G6: the release pick (wallet app if installed, else device)
   echo "[local-arena] arm ${ARM:-none}: keeper LEAD=${LEAD:-unset} phone ${ASIS_ARG:-input fixes on}"
   "${A[@]}" get-serialno | grep -q '^emulator-' && UARGS="-force-gles $UARGS"   # MD-11
   "${A[@]}" shell "am start -n com.fallrusharena.app/com.fallrusharena.mobile.FallRushActivity -e unity '$UARGS'" >/dev/null

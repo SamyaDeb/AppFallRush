@@ -54,6 +54,45 @@ namespace FallRush.Mobile.Wallet
         /// <summary>A11 S8 / S9: the wallet forgets this app's authorization.</summary>
         public Task<Result> Deauthorize(string authToken) => Call("deauthorize", authToken, null);
 
+        /// <summary>A11 G6: an MWA wallet is installed (FallRushMwa.walletInstalled: resolves solana-wallet: VIEW). False
+        /// off Android.</summary>
+        public static bool WalletInstalled()
+        {
+#if UNITY_ANDROID && !UNITY_EDITOR
+            try
+            {
+                using var player = new AndroidJavaClass("com.unity3d.player.UnityPlayer");
+                var activity = player.GetStatic<AndroidJavaObject>("currentActivity");
+                using var mwa = new AndroidJavaClass("com.fallrusharena.mobile.FallRushMwa");
+                return mwa.CallStatic<bool>("walletInstalled", activity);
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+#else
+            return false;
+#endif
+        }
+
+        /// <summary>A11 G6: "manufacturer|model|brand" (Build constants), or "" off Android.</summary>
+        public static string DeviceInfo()
+        {
+#if UNITY_ANDROID && !UNITY_EDITOR
+            try
+            {
+                using var mwa = new AndroidJavaClass("com.fallrusharena.mobile.FallRushMwa");
+                return mwa.CallStatic<string>("deviceInfo") ?? "";
+            }
+            catch (Exception)
+            {
+                return "";
+            }
+#else
+            return "";
+#endif
+        }
+
         private Task<Result> Call(string method, string authToken, string payloadB64)
         {
             var tcs = new TaskCompletionSource<Result>();

@@ -1,9 +1,8 @@
-# A11 B3: client-unity at HEAD 0d21c31 vs merge-base d668664 (base 'arena'), as a WebGL player compiles / ships it
+# A11 B3: client-unity at HEAD cc5dfc9 vs merge-base 5bbb2db (base 'arena'), as a WebGL player compiles / ships it
 OK   asm   client-unity/Assets/_Game/Scripts/Mobile/FallRush.Mobile.asmdef: includePlatforms ['Android', 'Editor']
 OK   asm   client-unity/Assets/_Game/Scripts/Mobile/Editor/FallRush.Mobile.Editor.asmdef: includePlatforms ['Editor']
 OK   asm   client-unity/Assets/_Game/Scripts/Mobile/Tests/FallRush.Tests.Mobile.asmdef: includePlatforms ['Editor']
-OK   edit  client-unity/Assets/_Game/Scripts/OnChain/Economy/EconomyHud.cs: identical to the merge-base without the Android blocks
 OK   pkgs  client-unity/Packages: no diff
 OK   disk  client-unity/Assets/StreamingAssets/mobile-chain: absent
 OK   disk  client-unity/Assets/StreamingAssets/m0vectors: absent
-# result: IDENTICAL (7 checks)
+# result: IDENTICAL (6 checks)

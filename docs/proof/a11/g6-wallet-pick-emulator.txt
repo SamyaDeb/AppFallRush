@@ -1,0 +1,51 @@
+# A11 G6 wallet pick on the EMULATOR (fra34, Android 14 arm64; not a Seeker, not a phone), local MagicBlock stack
+# dev APK 68fd8aea63b1336fa34c6d071b2c1de132d31e3919d5e52e1cab25822ee63591 built at cc5dfc9 (clean); DEVICE_WALLET=1 = -fallrushReleaseWallet (the release pick) + relay --fund-from
+# both runs were stopped after the join (the full match is not the point here); ledgers removed
+
+## 1. fakewallet installed (Solana Mobile's MWA test wallet), fresh install, nothing chosen → PLAY goes through MWA
+driver: 03:13:46 [fw-driver] tapped text="AUTHORIZE"
+driver: 03:13:51 [fw-driver] tapped text="AUTHORIZE"
+11-29 03:13:40.927 24990 25019 I Unity   : [mwallet] device wallet ready 8UPH…eMCF
+11-29 03:13:40.933 24990 25019 I Unity   : [mwallet] wallet app installed: yes · seeker: no · choice: None
+11-29 03:13:47.528 24990 25019 I Unity   : [mwallet] playing with the wallet app
+11-29 03:13:47.531 24990 25019 I Unity   : [mobile-tx] wallet mwa: qwBxG55jnze9BoyCoE9s9FYLVz73W6NWXaotBeCgoHG session 2xQB7AE9vkEMakjrrz2YtnPGgsUrnDJHiwBzMSnySArG
+11-29 03:13:48.396 24990 25019 I Unity   : [mobile-tx] join: gas
+11-29 03:13:48.396 24990 25019 I Unity   : [mobile-tx] join: session creating
+11-29 03:13:52.151 24990 25019 I Unity   : [mobile-tx] signed create_session (395 B)
+11-29 03:13:52.802 24990 25019 I Unity   : [mobile-tx] join: session active
+11-29 03:13:52.802 24990 25019 I Unity   : [mobile-tx] join: waitingLobby
+11-29 03:13:56.897 24990 25019 I Unity   : [mobile-tx] join: lobbyOpen
+11-29 03:13:56.897 24990 25019 I Unity   : [mobile-tx] join: finalists
+11-29 03:13:56.944 24990 25019 I Unity   : [mobile-tx] signed join_lobby (311 B)
+11-29 03:13:56.952 24990 25019 I Unity   : [mobile-tx] join: lobbyJoined
+11-29 03:13:57.212 24990 25019 I Unity   : [onchain] joined 4numtxHxGvnp68SEBYfcyTeJ7a2w9S9dP4EfLNm7qw3z slot 0 (whole match)
+[mrelay] p1 connected
+[mrelay] p1 hello v2 wallet qwBxG55jnze9BoyCoE9s9FYLVz73W6NWXaotBeCgoHG session 2xQB7AE9vkEMakjrrz2YtnPGgsUrnDJHiwBzMSnySArG
+[mrelay] p1 gas {"lamports":6000000}
+[mrelay] p1 session {"state":"creating"}
+[mrelay] p1 session {"state":"active","token":"2pkt6sNKftDLU52CwjyiqJddsFNjitUh91oqRjXLRMos","sig":"c8t68Rrs35mtT6LdmnwAdxefZts5sCF1emS4M9GtywuxKyBzJ8yDKnXAitjLnzG84ykKFSoi4VDt26GQ99ahVQH"}
+[mrelay] p1 lobbyJoined {"slot":0,"sig":"4GPEL3eqH2kDjEdyZRXEv3V4exNeQAv23aRqtMctZu9xr2qD9o54qMSykxsTthxoAARArQU8oMKXtFMYzJAoN1Vh"}
+[mrelay] p1 joined slot 0 match Gheq99e5CQBSmRscaMJKzx7noNmwtH3kjvtLeGpo27vP (4 s)
+
+## 2. fakewallet disabled (pm disable-user: the emulator has no copy of its APK to reinstall, so it was disabled, not uninstalled), fresh install → device wallet
+MWA handlers: 0
+11-29 03:18:34.732 26135 26157 I Unity   : [mwallet] device wallet ready 5nWn…CA7S
+11-29 03:18:34.739 26135 26157 I Unity   : [mwallet] wallet app installed: no · seeker: no · choice: None
+11-29 03:18:36.074 26135 26157 I Unity   : [mobile-tx] wallet device-wallet 5nWnemfKxkmGCzV1PH4QcDzNu4cb3ykZuCAwzuu8CA7S session ECUiLVJqKuhURrVVek8BF72pHaEUyBRYPBXHQV6XHEw6
+11-29 03:18:37.494 26135 26157 I Unity   : [mobile-tx] signed create_session (395 B)
+11-29 03:18:40.419 26135 26157 I Unity   : [mobile-tx] signed join_lobby (311 B)
+11-29 03:18:40.684 26135 26157 I Unity   : [onchain] joined 4numtxHxGvnp68SEBYfcyTeJ7a2w9S9dP4EfLNm7qw3z slot 0 (whole match)
+[mrelay] p1 connected
+[mrelay] p1 hello v2 wallet 5nWnemfKxkmGCzV1PH4QcDzNu4cb3ykZuCAwzuu8CA7S session ECUiLVJqKuhURrVVek8BF72pHaEUyBRYPBXHQV6XHEw6
+[mrelay] p1 gas {"lamports":6000000}
+[mrelay] p1 lobbyJoined {"slot":0,"sig":"31FHZSxmKRLNYBjLDLVsmu2YWEfWhvo5wDckXyhKSMrobfDpjVdAzjY4cqKUGTmpoFkS6rYLxEgZwdhzxRy7Mm9F"}
+[mrelay] p1 joined slot 0 match 98rXizH1KhTUFjdxquNgXjzH6sAd7RzaTguHCofmE2Mn (3 s)
+
+## not shown on the emulator: a decline in the wallet app (covered by PhoneWalletTests.ADeclineFallsBack…); a Seeker / Seed Vault (no device)
+
+sha256:
+9b6f86e0b14855bfdb3f64e010443c343ce7c68addd94538a1536b498e9e4124  .mobile-logs/m1-signed-local-read-20261129-031330-relay.log
+9509c23461511d24da823f9dacd782b44f246c48cac8f2f10930201c65a06de5  .mobile-logs/m1-signed-local-read-20261129-031330-phone.log
+e5cc93ce17dfd60aee127f8a96ab23e7315d8c100bd5bc9f39672fab00530610  .mobile-logs/m1-signed-local-read-20261129-031825-relay.log
+38d1a953b0ae27f799065f558ea03437263f183ea034e399601c9d5725494b81  .mobile-logs/m1-signed-local-read-20261129-031825-phone.log
+5268c4d92e321e0906d78764e93193a42f5ad94983a0cf3031ba98e327e3fe75  .mobile-logs/g6-fw-driver.log
