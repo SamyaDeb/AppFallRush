@@ -151,7 +151,7 @@ test('nginx: the landing documents get their own CSP (fonts, wasm, blob textures
   for (const p of landing) {
     assert.match(p, /script-src 'self' 'wasm-unsafe-eval' 'unsafe-hashes' 'sha256-[A-Za-z0-9+\/=]+' https:\/\/challenges\.cloudflare\.com;/);
     assert.match(p, /font-src 'self' https:\/\/fonts\.gstatic\.com/);
-    assert.match(p, /connect-src 'self' blob: data: https:\/\/fallrush\.fun/);
+    assert.match(p, /connect-src 'self' blob: data:;/, 'the landing connects only to its own origin (3707776)');
     assert.match(p, /frame-ancestors 'none'/);
     assert.doesNotMatch(p, /script-src[^;]*'unsafe-inline'/);
   }
