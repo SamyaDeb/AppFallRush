@@ -927,9 +927,18 @@ export async function startMobileRelay({ cfg, chain, er = null, base = null, por
   };
 }
 
+/** The gas tank's payer file: `--fund-from <file>`, else `ARENA_RELAY_FUND_FROM` (the VPS container sets it from
+ * compose.env; empty = off). Null = no gas tank. */
+export function fundFromOf(argv, env = {}) {
+  const i = argv.indexOf('--fund-from');
+  const v = (i >= 0 ? argv[i + 1] : env.ARENA_RELAY_FUND_FROM)?.trim();
+  return v ? v : null;
+}
+
 async function main() {
   const a = process.argv.slice(2);
   const opt = (f, d) => { const i = a.indexOf(f); return i >= 0 ? a[i + 1] : d; };
+  const fundFrom = fundFromOf(a, process.env);
   const cfgPath = opt('--config');
   if (!cfgPath) { console.error('relay.mjs --config <json> [--port 8788] [--host 127.0.0.1] [--airdrop-local | --fund-from <payer.json> [--fund-lamports N] [--fund-budget-sol S]] [--trust-proxy] [--max-conns N] [--max-conns-per-ip N]'); process.exit(2); }
   const raw = readFileSync(cfgPath, 'utf8');
@@ -939,9 +948,9 @@ async function main() {
   const airdropLocal = a.includes('--airdrop-local');
   if (airdropLocal && !/^http:\/\/(localhost|127\.0\.0\.1)/.test(cfg.rollup.baseHttp)) { console.error('[mrelay] --airdrop-local needs a local base RPC'); process.exit(2); }
   let gas = null;
-  if (opt('--fund-from')) {
+  if (fundFrom) {
     if (airdropLocal) { console.error('[mrelay] --fund-from and --airdrop-local are exclusive'); process.exit(2); }
-    const payer = Keypair.fromSecretKey(Uint8Array.from(JSON.parse(readFileSync(opt('--fund-from'), 'utf8')))); // never logged
+    const payer = Keypair.fromSecretKey(Uint8Array.from(JSON.parse(readFileSync(fundFrom, 'utf8')))); // never logged
     const baseConn = new Connection(cfg.rollup.baseHttp, { commitment: 'confirmed' });
     const lamports = Number(opt("--fund-lamports", 6_000_000));
     const budget = Math.round(Number(opt('--fund-budget-sol', 0.25)) * 1e9);

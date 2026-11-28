@@ -8,7 +8,7 @@ import { createRequire } from 'node:module';
 import {
   refuseConfig, statusOf, checkInputTx, checkJoinTx, checkCreateTx, verifyHello, helloMessage, errorText, gateModeOf,
   clientIp, startMobileRelay, bs58, backpressure, ipBucket, DEFAULT_LIMITS, b58decode, LIVE_PROGRAM, IX_SUBMIT_INPUT, IX_JOIN_LOBBY, SUBMIT_INPUT_LEN, JOIN_LOBBY_LEN,
-  GATE_MODE_OFFSET, GATED_WHY, ST_BUSY, ST_REFUSED, makeGasTank,
+  GATE_MODE_OFFSET, GATED_WHY, ST_BUSY, ST_REFUSED, makeGasTank, fundFromOf,
 } from './relay.mjs';
 const { PublicKey, Keypair, Transaction, TransactionInstruction, ComputeBudgetProgram } = createRequire(new URL('../../packages/chain/package.json', import.meta.url))('@solana/web3.js');
 const S = await import(new URL('../../packages/chain/src/session.ts', import.meta.url).href);
@@ -724,4 +724,12 @@ test('G4 gas tank CLI: --fund-from with --airdrop-local is refused before any ne
     'client-unity/Assets/_Game/Scripts/Mobile/Config/chain-local-arena.json', '--airdrop-local', '--fund-from', '/nonexistent.json'], { encoding: 'utf8', timeout: 20000 });
   assert.equal(r.status, 2);
   assert.match(r.stderr, /exclusive/);
+});
+
+test('G4 gas tank payer: --fund-from wins, else ARENA_RELAY_FUND_FROM (the VPS container), empty = off', () => {
+  assert.equal(fundFromOf(['--config', 'c.json']), null);
+  assert.equal(fundFromOf(['--config', 'c.json'], { ARENA_RELAY_FUND_FROM: '' }), null);
+  assert.equal(fundFromOf(['--config', 'c.json'], { ARENA_RELAY_FUND_FROM: '  ' }), null);
+  assert.equal(fundFromOf(['--config', 'c.json'], { ARENA_RELAY_FUND_FROM: '/etc/arena/relay-keys/relay-gas.json' }), '/etc/arena/relay-keys/relay-gas.json');
+  assert.equal(fundFromOf(['--fund-from', '/a.json'], { ARENA_RELAY_FUND_FROM: '/b.json' }), '/a.json');
 });

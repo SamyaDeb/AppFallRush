@@ -150,6 +150,9 @@ fi
 # >>> install
 if [ "$PHASE" = install ]; then
   ln -sfn "$REL" /opt/arena/current
+  # G4: the relay's env (ARENA_RELAY_FUND_FROM, empty = gas tank off) and its own key folder (relay-gas.json only)
+  install -d -o arena -g arena -m 0700 /etc/arena/relay-keys
+  [ -f /etc/arena/relay.env ] || install -o root -g root -m 0600 /dev/null /etc/arena/relay.env
   install -o root -g root -m 0644 "$REL/infra/arena/vps/relay-chain.json" /etc/arena/relay-chain.json
   # compose.env: not secret. Keep an operator's ARENA_BRIDGE_MODE (empty = the real bridge after the devnet deploy).
   MODE_LINE="ARENA_BRIDGE_MODE=--emulator"
@@ -202,6 +205,9 @@ fi
 if [ "$PHASE" = install-one ]; then
   svc=$ONLY; U=$(echo "$svc" | tr a-z A-Z)
   ln -sfn "$REL" /opt/arena/current
+  # G4: the relay's env (ARENA_RELAY_FUND_FROM, empty = gas tank off) and its own key folder (relay-gas.json only)
+  install -d -o arena -g arena -m 0700 /etc/arena/relay-keys
+  [ -f /etc/arena/relay.env ] || install -o root -g root -m 0600 /dev/null /etc/arena/relay.env
   # compose.env: keep ARENA_TAG (the other services' release) and every other line; pin this service to $TAG
   cp -p /opt/arena/compose.env /opt/arena/compose.env.bak
   { grep -v "^ARENA_${U}_TAG=" /opt/arena/compose.env.bak; echo "ARENA_${U}_TAG=$TAG"; } > /opt/arena/compose.env

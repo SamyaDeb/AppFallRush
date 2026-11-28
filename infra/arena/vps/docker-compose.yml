@@ -72,8 +72,12 @@ services:
     <<: *arena
     image: arena-relay:${ARENA_RELAY_TAG:-${ARENA_TAG:?}}
     container_name: arena-relay
+    # G4 gas tank: ARENA_RELAY_FUND_FROM=/etc/arena/relay-keys/relay-gas.json (empty = off). Only this one devnet payer
+    # key is mounted here (its own folder), never /etc/arena/keys.
+    env_file: [/etc/arena/relay.env]
     volumes:
       - /etc/arena/relay-chain.json:/etc/arena/relay-chain.json:ro
+      - /etc/arena/relay-keys:/etc/arena/relay-keys:ro
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8788/status').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
       interval: 30s
