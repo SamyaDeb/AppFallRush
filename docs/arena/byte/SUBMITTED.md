@@ -25,4 +25,18 @@ Akash's instruction: "do submit and publish from your side, dont have to ask me"
 
 ## Private run result
 
-(pending)
+- **T2 pass:** our 3D spectator rendered inside Byte's arena iframe (Round 1, Capsule Run, beat 28; beat / commit /
+  chain status visible), with Rushling's avatar and narration over it. The 3D load took ~9 min on this Mac's slow link
+  (~21 MB brotli); the 2D fallback was not needed.
+- **Run ended by Byte, not by us:** at ~16 min Byte's page showed "This run is over — the server no longer has this
+  session. It usually means byte was restarted". Our gateway kept running; every world on it reached `ended`
+  (`/v1/worlds`, `/healthz` ok, `stalled: []`). So no win / loss reached Byte's board from this run; T3 (broadcast)
+  and T4 (10 min unattended) are still to do on a run Byte keeps alive.
+- Byte's review is pending for both entries; Byte reviews by hand, so a reviewer runs it too.
+
+## World budget (after the run)
+
+Public `/v1/start` spends devnet SOL (~0.015 SOL a match from the game authority, 0.145 SOL left on 28 Nov). The
+gateway now caps new worlds (`ARENA_MAX_LIVE_WORLDS=2`, `ARENA_MAX_NEW_WORLDS_PER_DAY=6` on the VPS, commit 96abb67):
+a start over the cap gets a finished state saying "the arena is at capacity … try again"; joins and casters are never
+refused. Raise the caps once the game authority is topped up.
