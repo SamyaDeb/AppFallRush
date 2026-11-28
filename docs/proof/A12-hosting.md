@@ -26,8 +26,8 @@ Chain mode: **MOCK** (`ARENA_CHAIN=mock`, bridge `--emulator`), because the Aren
 | `/var/www/arena-app/` | root 0755 | the static site (`infra/arena/site/build-site.mjs`; 3D + 2D from the W6 builds, no APK yet) |
 | images `arena-gateway`, `arena-bridge`, `arena-relay` `:96714fefdd3b` | | built on the box, one at a time, `nice -n 19` (cargo `-j 1`) |
 | containers `arena-gateway`, `arena-bridge`, `arena-relay` (compose project `arena`) | | see below |
-| `/etc/nginx/sites-available/arena-app.fallrush.fun.conf` | root 0644 | one server block, exactly `app.fallrush.fun` (TLS lines added by certbot) |
-| `/etc/nginx/sites-enabled/zz-arena-app.fallrush.fun.conf` → the above | | `zz-` sorts after `cardflex`, so it never becomes the implicit default server |
+| `/etc/nginx/sites-available/arena-<app host>.conf` | root 0644 | one server block, exactly `app.fallrush.fun` (TLS lines added by certbot) |
+| `/etc/nginx/sites-enabled/zz-arena-<app host>.conf` → the above | | `zz-` sorts after `cardflex`, so it never becomes the implicit default server |
 | `/etc/letsencrypt/live/app.fallrush.fun/` | | certificate for app.fallrush.fun only (expires 2027-02-26; the existing certbot.timer renews it) |
 | `/var/log/nginx/arena-app.{access,error}.log` | | covered by the existing nginx logrotate |
 
@@ -51,7 +51,7 @@ includeSubDomains); the APK path has `application/vnd.android.package-archive` (
 ## Files in the repo
 
 - `infra/arena/vps/Dockerfile.gateway` (rust 1.96.1 multi-stage → debian slim), `Dockerfile.bridge`, `Dockerfile.relay` (node 24.21.0)
-- `infra/arena/vps/docker-compose.yml`, `infra/arena/vps/nginx-app.fallrush.fun.conf`, `infra/arena/vps/relay-chain.json`
+- `infra/arena/vps/docker-compose.yml`, `infra/arena/vps/nginx-arena-app.conf`, `infra/arena/vps/relay-chain.json`
 - `scripts/arena-vps-deploy.sh` (`--dry-run`, `--check`, `--rollback [--purge]`)
 
 ## Before / after checks (from the box, `curl -sI` via 127.0.0.1, Host / SNI per server_name)

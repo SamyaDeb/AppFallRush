@@ -3,7 +3,7 @@
 # The box also runs other live services (nginx sites, the live game's containers, next servers). This script only ADDS:
 #   user `arena` · /opt/arena (sources + compose.env) · /etc/arena (0700 root: env files, keys/, relay-chain.json)
 #   /var/lib/arena/{gateway,bridge} · /var/www/arena-app (the static site) · images + containers arena-{gateway,bridge,relay}
-#   /etc/nginx/sites-available/arena-app.fallrush.fun.conf + sites-enabled/zz-arena-app.fallrush.fun.conf
+#   /etc/nginx/sites-available/arena-<APP_HOST>.conf + sites-enabled/zz-arena-<APP_HOST>.conf (APP_HOST below)
 # It never edits, restarts, stops, upgrades or removes anything else (no apt, no prune, nginx reload only after nginx -t).
 #
 #   scripts/arena-vps-deploy.sh [--dry-run]              deploy the current commit (MOCK chain until the devnet deploy)
@@ -58,8 +58,9 @@ remote() {
 cat > "$WORK/remote.sh" <<'REMOTE'
 set -euo pipefail
 REL=/opt/arena/releases/$TAG
-AV=/etc/nginx/sites-available/arena-app.fallrush.fun.conf
-EN=/etc/nginx/sites-enabled/zz-arena-app.fallrush.fun.conf
+APP_HOST=app.fallrush.fun
+AV=/etc/nginx/sites-available/arena-${APP_HOST}.conf
+EN=/etc/nginx/sites-enabled/zz-arena-${APP_HOST}.conf
 CONTAINERS="arena-gateway arena-bridge arena-relay"
 say() { printf '[arena-vps] %s\n' "$*"; }
 
@@ -97,7 +98,7 @@ if [ "$PHASE" = prep ]; then
   done
   # refuse if another enabled site already claims app.fallrush.fun
   if grep -ls 'server_name[^;]*\bapp\.fallrush\.fun\b' /etc/nginx/sites-enabled/* /etc/nginx/conf.d/*.conf 2>/dev/null | grep -vx "$EN" | grep -q .; then
-    say "another nginx site already names app.fallrush.fun: stopping"; exit 3
+    say "another nginx site already names $APP_HOST - stopping"; exit 3
   fi
   id arena >/dev/null 2>&1 || useradd --system --home-dir /var/lib/arena --no-create-home --shell /usr/sbin/nologin arena
   install -d -o root -g root -m 0755 /opt/arena /opt/arena/releases /var/lib/arena
@@ -157,12 +158,12 @@ if [ "$PHASE" = install ]; then
   # nginx: our one file + one symlink. A certbot-managed copy (TLS lines added) is never overwritten.
   NEW_AV=0 NEW_EN=0 BAK=""
   if [ -f "$AV" ] && grep -q 'managed by Certbot' "$AV"; then
-    if ! diff -q <(grep -v 'managed by Certbot' "$AV") "$REL/infra/arena/vps/nginx-app.fallrush.fun.conf" >/dev/null 2>&1; then
+    if ! diff -q <(grep -v 'managed by Certbot' "$AV") "$REL/infra/arena/vps/nginx-arena-app.conf" >/dev/null 2>&1; then
       say "NOTE: $AV is certbot-managed and differs from the repo copy; left as is (merge by hand)"
     fi
   else
     if [ -f "$AV" ]; then BAK=$(mktemp); cp -p "$AV" "$BAK"; else NEW_AV=1; fi
-    install -o root -g root -m 0644 "$REL/infra/arena/vps/nginx-app.fallrush.fun.conf" "$AV"
+    install -o root -g root -m 0644 "$REL/infra/arena/vps/nginx-arena-app.conf" "$AV"
   fi
   [ -L "$EN" ] || { ln -s "$AV" "$EN"; NEW_EN=1; }
   if ! nginx -t 2>&1; then
