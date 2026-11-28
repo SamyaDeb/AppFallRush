@@ -56,7 +56,8 @@ export class Crowd {
     // review M6: the previous match's fee-vault commits must land before open_markets resets these accounts. The WAL
     // decides (any other match of this arena with econPending and no econDone), not the in-memory loop map: a loop
     // that ended because the bridge stopped, or one not started yet after a restart, still holds the arena.
-    const owing = () => [...this.b.d.wal.matches.values()].filter((r) => r.m !== c.mb && Number(r.arenaId) === c.keys.id && r.econPending && !r.econDone).map((r) => String(r.m));
+    // a record of another chain or one whose econ step was abandoned (its Match does not exist any more) holds nothing
+    const owing = () => [...this.b.d.wal.matches.values()].filter((r) => r.m !== c.mb && Number(r.arenaId) === c.keys.id && r.econPending && !r.econDone && !r.econAbandoned && !this.b.otherChain(r)).map((r) => String(r.m));
     if (owing().length) {
       const running = owing().map((mb) => this.pending.get(c.keys.id)?.mb === mb ? this.pending.get(c.keys.id)!.p : null).filter((p): p is Promise<void> => !!p);
       if (running.length) await Promise.race([Promise.all(running), sleep(20_000)]);
@@ -133,10 +134,31 @@ export class Crowd {
     for (let i = 0; !this.b.stopped; i++) {
       try { await this.afterFinal(c); this.b.d.wal.match(c.mb, { econDone: true }); return; }
       catch (e) {
+        // not resumable: the Match exists neither on Solana nor on the rollup (a legacy record of a reset chain)
+        // (confirmed reads, twice, `econAbandonConfirmMs` apart: one transient null read never abandons)
+        if (await this.goneEverywhere(c) && (await sleep(this.b.cfg.econAbandonConfirmMs), !this.b.stopped && await this.goneEverywhere(c))) {
+          this.b.d.wal.match(c.mb, { econAbandoned: "no_match_account" });
+          this.b.alert("econ_abandoned", { m: c.mb, why: "the Match account exists nowhere (another chain?): econ commits abandoned, the arena is not held" });
+          return;
+        }
         this.b.d.log(i >= 5 ? "ALERT_commit_econ_retry" : "commit_econ_retry", { m: c.mb, attempt: i + 1, err: String((e as Error)?.message ?? e).slice(0, 200) });
         await sleep(Math.min(10_000, 250 * 2 ** Math.min(i, 6)));
       }
     }
+  }
+
+  /** The Match account is absent on Solana and on the rollup (confirmed reads; a read failure is "not gone"). */
+  private async goneEverywhere(c: MatchCtx): Promise<boolean> {
+    try {
+      const [bm, em] = await Promise.all([withRetry(() => this.b.d.base.getMultipleAccounts([c.mb], "confirmed")), withRetry(() => this.b.d.er.getMultipleAccounts([c.mb], "confirmed"))]);
+      return !bm.value[0] && !em.value[0];
+    } catch { return false; }
+  }
+  /** ALERT_dropq_runway: the DropQueue holds less than its rent + 6M lamports (about two matches of commit fees). */
+  private async runwayCheck(c: MatchCtx, d?: { lamports: number; data: Uint8Array } | null, payerLamports?: number | null) {
+    if (d === undefined) d = (await withRetry(() => this.b.d.er.getMultipleAccounts([c.keys.drops.toBase58()]))).value[0];
+    const rent = rentExempt(d?.data.length ?? DQ.LEN);
+    if (!d || d.lamports < rent + 6_000_000) this.b.alert("dropq_runway", { m: c.mb, dq: d?.lamports ?? null, payer: payerLamports ?? null });
   }
 
   /** One pass: the DropQueue top-up (when its runway is short), then the fee-vault commits of the 5 Markets + the
@@ -145,7 +167,9 @@ export class Crowd {
   async afterFinal(c: MatchCtx) {
     const accounts = [...this.ix.e.markets(c.keys.id), c.keys.drops];
     let topup = "";
-    if (this.b.cfg.topup) {
+    const rec = this.b.d.wal.matches.get(c.mb);
+    if (this.b.cfg.topup && rec?.topupSkipped) await this.runwayCheck(c); // skipped: the runway still alerts
+    else if (this.b.cfg.topup) {
       const prev = await this.landed(c, "dropq_topup", this.b.d.base);
       if (prev === "unknown") {
         const k = `${c.mb}:topup`, t = this.unknownSince.get(k) ?? Date.now();
@@ -160,8 +184,22 @@ export class Crowd {
         // rent on the account's real data length (as tools/keeper/daemon.ts), never a constant
         const rent = rentExempt(d?.data.length ?? DQ.LEN);
         const want = dropqTopup(d?.lamports ?? 0, rent, pa.value[0]?.lamports ?? 0);
-        if (want > 0) topup = await this.b.decide(c, "dropq_topup", [lamportsDelegatedTransferIx(payer, c.keys.drops, BigInt(want))], [], this.b.d.baseLane);
-        else if (!d || d.lamports < rent + 6_000_000) this.b.d.log("ALERT_dropq_runway", { m: c.mb, dq: d?.lamports ?? null, payer: pa.value[0]?.lamports ?? null });
+        // W5 R-9: the top-up is an optimisation (the DropQueue's runway); a top-up that keeps failing (e.g. the ephemeral
+        // SPL token's rent pool unfunded: Custom 1) is skipped after `topupAttempts` with one alert, the commits go on
+        if (want > 0) {
+          try { topup = await this.b.decide(c, "dropq_topup", [lamportsDelegatedTransferIx(payer, c.keys.drops, BigInt(want))], [], this.b.d.baseLane); }
+          catch (e) {
+            // only a deterministic program result counts (InstructionError); transport / RPC trouble is just retried
+            if (!(e as any)?.outcome?.err?.InstructionError) throw e;
+            const n = Number(this.b.d.wal.matches.get(c.mb)?.topupFails ?? 0) + 1;
+            this.b.d.wal.match(c.mb, { topupFails: n });
+            if (n < this.b.cfg.topupAttempts) throw e;
+            this.b.d.wal.match(c.mb, { topupSkipped: true });
+            this.b.alert("dropq_topup_failed", { m: c.mb, attempts: n, err: String((e as Error)?.message ?? e).slice(0, 160), why: "DropQueue top-up skipped; the econ commits go on (W5 R-9: fund the ephemeral SPL token rent pool)" });
+            await this.runwayCheck(c, d, pa.value[0]?.lamports ?? null);
+          }
+        }
+        else await this.runwayCheck(c, d, pa.value[0]?.lamports ?? null);
       }
     }
     const txs: string[] = [];

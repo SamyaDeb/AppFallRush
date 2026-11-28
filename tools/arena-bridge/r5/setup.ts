@@ -10,6 +10,8 @@
 // (measured), R5_TREASURY_LAMPORTS, R5_VALIDATOR, R5_BASE_RPC / R5_ER_RPC. The account list and its order come from
 // plan.ts (the dry run prints the same list).
 import { Keypair, PublicKey, SystemProgram } from "@solana/web3.js";
+import { EPHEMERAL_SPL_TOKEN } from "../src/markets.ts";
+import { RENT_POOL, RENT_POOL_FUND, RENT_POOL_MIN, topupPrereqFailures } from "./prereqs.ts";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -126,6 +128,16 @@ if (await waitFor(() => info(er, chips), 30_000)) {
 }
 // 6. SOL for the bridge's payers
 for (const k of (process.env.R5_PAYERS ?? "").split(",").filter(Boolean)) await airdrop(new PublicKey(k), 20);
+// 7. W5 R-9: the DropQueue top-up's rent pool (the ephemeral SPL token's ["rent"] PDA, absent on a fresh chain), and a
+// check of everything the top-up needs before any match starts (prereqs.ts)
+const bal = async (k: PublicKey) => (await base.t("getBalance", [k.toBase58(), { commitment: "confirmed" }])).value as number;
+if ((await bal(RENT_POOL)) < RENT_POOL_MIN) await airdrop(RENT_POOL, RENT_POOL_FUND / 1e9);
+const spl = await info(base, EPHEMERAL_SPL_TOKEN);
+const payers: Record<string, number> = {};
+for (const k of (process.env.R5_PAYERS ?? "").split(",").filter(Boolean)) payers[k] = await bal(new PublicKey(k));
+out.topup = { rentPool: RENT_POOL.toBase58(), rentPoolLamports: await bal(RENT_POOL), payers };
+const missing = topupPrereqFailures({ rentPool: out.topup.rentPoolLamports, splProgram: spl ? { executable: !!(spl as any).executable || spl.data.length > 0 } : null, payers });
+if (missing.length) { console.error(`set-up: the DropQueue top-up cannot land: ${missing.join("; ")}`); out.topup.missing = missing; writeFileSync(join(STATE, "setup.json"), JSON.stringify(out, null, 1)); console.log(JSON.stringify(out)); process.exit(1); }
 // what the local base layer has (the committor / Core programs: finalize's commit and the Crown need them)
 out.basePrograms = {};
 for (const [n, k] of [["committor", "ComtrB2KEaWgXsW1dhr1xYL4Ht4Bjj3gXnnL6KMdABq"], ["mplCore", "CoREENxT6tW1HoK8ypY1SxRMZTcVPm7R94rH4PZNhX7d"], ["delegation", "DELeGGvXpWV2fqJUhqcF5ZSYMS4JTLjteaAMARRSaeSh"]]) {

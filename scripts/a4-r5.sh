@@ -105,7 +105,9 @@ cleanup() {
 }
 trap cleanup EXIT INT TERM
 WORK="$STATE/stack"; rm -rf "$WORK"; mkdir -p "$WORK"; cd "$WORK"
-rm -rf "$STATE/bridge-data" "$STATE/gw-state" "$STATE/setup.json"
+# the bridge and gateway state of this run only: fresh per run, kept across the harness kills, other runs untouched
+RUN_STATE="$STATE/runs/$(basename "$RUN")"; mkdir -p "$RUN_STATE"; chmod 700 "$STATE/runs" "$RUN_STATE"
+rm -f "$STATE/setup.json"
 WALLET=$(solana-keygen pubkey "$HOME/.config/solana/id.json")
 T0=$(date +%s)
 RUST_LOG=info mb-stack --reset \
@@ -134,7 +136,7 @@ echo "stack up in $(( $(date +%s) - T0 ))s; set-up…"
 PAYERS="$(solana-keygen pubkey "$CFG/crank-payer.json"),$(solana-keygen pubkey "$CFG/decide-payer.json"),$CLAIM_PK"
 R5_STATE="$STATE" R5_PAYERS="$PAYERS" node --no-warnings "$ROOT/tools/arena-bridge/r5/setup.ts" > "$RUN/setup.json" 2> "$RUN/setup.err" || { echo "set-up failed"; tail -20 "$RUN/setup.err"; exit 1; }
 echo "set-up done: $(node -e "const o=require(process.argv[1]);console.log(Object.keys(o.arenas).join(\",\"), o.ms+\" ms\")" "$RUN/setup.json")"
-R5_RUN_DIR="$RUN" R5_STATE="$STATE" R5_ENV_DIR="$CFG" R5_GATEWAY_BIN="$GWB" R5_MATCHES="$MATCHES" R5_PARALLEL="$PARALLEL" R5_KILL="$KILL" \
+R5_RUN_DIR="$RUN" R5_STATE="$STATE" R5_RUN_STATE="$RUN_STATE" R5_ENV_DIR="$CFG" R5_GATEWAY_BIN="$GWB" R5_MATCHES="$MATCHES" R5_PARALLEL="$PARALLEL" R5_KILL="$KILL" \
   R5_ROUNDS="$ROUNDS" R5_SEED="$SEED" R5_ECON="$ECON" R5_PACE="$PACE" R5_CLAIM="$CLAIM" \
   R5_HOUSE_CLAIM_PUBKEY_FILE="$SCR/house-claim.pub" R5_HOUSE_CLAIM_PUBKEY="$CLAIM_PK" R5_HOUSE_CLAIM_KEYPAIR="$SCR/house-claim-keypair.json" node --no-warnings "$ROOT/tools/arena-bridge/r5/driver.ts"
 RC=$?

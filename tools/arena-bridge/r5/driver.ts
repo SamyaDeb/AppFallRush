@@ -33,6 +33,7 @@ import { loadEnvFile } from "../src/app.ts";
 import { b58, sleep } from "../src/util.ts";
 import { claimCrownOnChain } from "./claim.ts";
 import { crownGate, runVerdict } from "./gates.ts";
+import { runStateDirs } from "./statedir.ts";
 import { killBeat, killWindow, splitForKill, waitPartial } from "./kill.ts";
 import { BASE_URL, E, P, ROOT, X, base, decodeDrops, decodeMarket, decodeReceipt, er, fnv64, info, loadKp, send, waitFor, ONE_RUSH, MARKETS } from "./lib.ts";
 
@@ -40,6 +41,8 @@ import { BASE_URL, E, P, ROOT, X, base, decodeDrops, decodeMarket, decodeReceipt
 const env = process.env;
 const RUN_DIR = env.R5_RUN_DIR!;
 const STATE = env.R5_STATE ?? join(homedir(), ".local/state/fall-rush/arena-r5");
+// this run's own bridge / gateway state (statedir.ts): fresh per run, kept across the harness's kills and restarts
+const RUN_STATE = runStateDirs(STATE, env.R5_RUN_DIR ?? "", env.R5_RUN_STATE);
 const MATCHES = Number(env.R5_MATCHES ?? 1);
 const PARALLEL = Number(env.R5_PARALLEL ?? 1);
 const KILL = (env.R5_KILL ?? "none") as "none" | "mid-beat" | "advance-gate";
@@ -109,11 +112,11 @@ async function healthy(url: string, ms = 60_000) { return !!(await waitFor(async
 
 const bridge = new Proc("bridge", process.execPath, ["--no-warnings", join(ROOT, "tools/arena-bridge/src/main.ts")], {
   ARENA_W3C: "1", ARENA_BRIDGE_ENV_FILE: join(ENV_DIR, "bridge.env"), ARENA_IDS: ARENAS.join(","), ARENA_PROGRAM_VERSION: env.R5_PROGRAM_VERSION ?? "1.2",
-  ARENA_BRIDGE_DATA: join(STATE, "bridge-data"), ARENA_BRIDGE_PORT: String(BR_PORT), ARENA_GATEWAY_URL: GW, ARENA_NET: "local",
+  ARENA_BRIDGE_DATA: RUN_STATE.bridgeData, ARENA_BRIDGE_PORT: String(BR_PORT), ARENA_GATEWAY_URL: GW, ARENA_NET: "local",
 });
 const gateway = new Proc("gateway", GW_BIN, [], {
   ...gwSecrets, ARENA_CHAIN: "bridge", ARENA_BRIDGE_URL: BR, ARENA_ER_RPC_URL: "http://127.0.0.1:7799", ARENA_MAPS_DIR: join(ROOT, "maps"),
-  ARENA_STATE_DIR: join(STATE, "gw-state"), ARENA_BIND: `127.0.0.1:${GW_PORT}`, ARENA_PUBLIC_URL: GW, ARENA_PACE: PACE, ARENA_SEAT_FILL: "house",
+  ARENA_STATE_DIR: RUN_STATE.gatewayState, ARENA_BIND: `127.0.0.1:${GW_PORT}`, ARENA_PUBLIC_URL: GW, ARENA_PACE: PACE, ARENA_SEAT_FILL: "house",
   ...(CLAIM_PUB_FILE ? { ARENA_HOUSE_CLAIM_PUBKEY_FILE: CLAIM_PUB_FILE, ARENA_HOUSE_CLAIM_PIN: CLAIM_PUB } : {}),
 });
 // bridge log lines (JSON on stderr): per match lifecycle and stats

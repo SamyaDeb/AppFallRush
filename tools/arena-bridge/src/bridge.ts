@@ -61,12 +61,16 @@ export interface BridgeConfig {
   /** fee-vault commits of the 5 Markets + DropQueue after each match (p6 COMMIT_ECON a = 1), and the DropQueue top-up */
   econCommit: boolean;
   topup: boolean;
+  /** W5 R-9: failed DropQueue top-ups of one match before it is skipped (ALERT_dropq_topup_failed) */
+  topupAttempts: number;
+  /** an econ step whose Match reads absent on both chains is abandoned only if a second read this much later agrees */
+  econAbandonConfirmMs: number;
 }
 
 export const CONFIG_DEFAULTS: Omit<BridgeConfig, "program" | "validator" | "vrfQueue"> = {
   version: "1.2", arenaIds: [5], createHoldMs: 25_000, revealHoldMs: 1_500, lingerMs: 30, commitsPerTx: 5, revealsPerTx: 12,
   crankGapMs: 12, pollMs: 150, stuckConfirm1000: 2, vrfTimeoutMs: 90_000, createTtlMs: 300_000, actionAttempts: 3, crownWaitMs: 2_000, crownBackoffMaxMs: 30_000, treasuryMin: 10_000_000, undelegationAlertMs: 300_000, ownerPollMs: 250, w3c: true, allowSeed: false,
-  markets: true, betHoldMs: 0, econCommit: true, topup: true,
+  markets: true, betHoldMs: 0, econCommit: true, topup: true, topupAttempts: 3, econAbandonConfirmMs: 5_000,
 };
 
 export interface Deps {
@@ -75,6 +79,8 @@ export interface Deps {
   lanes: Lanes;
   baseLane: Lane;
   authority: Keypair;
+  /** the rollup's genesis hash (b58): a WAL record of another chain (a reset local stack) is never resumed or waited for */
+  genesis?: string;
   seats: SeatKeys;
   wal: Wal;
   events: EventSink;
@@ -267,7 +273,7 @@ export class Bridge {
       c.seats = spec.seats;
       // review H1: the seats (claim key, callsign) are in the WAL, so a create resumed after a crash joins with them
       const seats = seatList(spec.seats);
-      this.d.wal.match(mb, { key, arenaId: id, matchId: matchId.toString("hex"), agentMask: spec.agentMask, windowMs: spec.windowMs, finalAlive: spec.finalAlive, seats, state: "creating" });
+      this.d.wal.match(mb, { genesis: this.d.genesis, key, arenaId: id, matchId: matchId.toString("hex"), agentMask: spec.agentMask, windowMs: spec.windowMs, finalAlive: spec.finalAlive, seats, state: "creating" });
     }
     if (spec.seed && this.cfg.allowSeed) this.cfg.onSeed?.(spec.seed);
     else if (spec.seed) this.d.log("seed_ignored", { m: mb, why: "seed is local / mock only; the chain's VRF deals" });
@@ -760,6 +766,8 @@ export class Bridge {
     const i = st.findIndex((x) => x && !x.err);
     return i >= 0 ? sigs[i] : "";
   }
+  /** A WAL record written against another chain (genesis), or marked abandoned: never resumed, never holds an arena. */
+  otherChain(rec: Record<string, unknown>): boolean { return !!rec.abandoned || (!!rec.genesis && !!this.d.genesis && rec.genesis !== this.d.genesis); }
   /** Alerts: a log line `ALERT_<what>` and a record (tests, metrics). */
   readonly alerts: { what: string; m?: string; at: number }[] = [];
   alert(what: string, o: Record<string, unknown>) {
@@ -919,6 +927,12 @@ export class Bridge {
   async resume(): Promise<Record<string, string>> {
     const out: Record<string, string> = {};
     for (const rec of this.d.wal.matches.values()) {
+      // a record of another chain (the local stack was reset under a kept data dir): nothing of it exists here
+      if (this.otherChain(rec)) {
+        if (!rec.abandoned) { this.d.wal.match(String(rec.m), { abandoned: "other_chain" }); this.alert("wal_other_chain", { m: rec.m, genesis: rec.genesis, current: this.d.genesis, why: "a WAL record of another chain: not resumed, holds nothing" }); }
+        out[String(rec.m)] = "other_chain";
+        continue;
+      }
       if (FINAL.includes(rec.state as State)) {
         // review M6: a finished match whose econ commits had not completed: run them again (WAL-checked, idempotent)
         if (rec.crownPending && !rec.crownDone) {

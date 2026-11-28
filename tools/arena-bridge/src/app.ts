@@ -14,7 +14,7 @@ import { SeatKeys } from "./seats.ts";
 import { Lane, Lanes, SlotClock, type LaneOpts } from "./sender.ts";
 import { JobServer } from "./server.ts";
 import { NONCES } from "./ladder.ts";
-import { makeLogger, unb58, type Logger } from "./util.ts";
+import { b58, makeLogger, unb58, type Logger } from "./util.ts";
 import { Wal } from "./wal.ts";
 
 export const CONFIG_DIR = join(homedir(), ".config/fall-rush/arena-bridge");
@@ -67,7 +67,7 @@ async function assemble(o: {
   const baseLane = new Lane("base", o.base, o.decidePayer, new SlotClock(), { ...o.laneOpts, maxAgeSlots: 60 });
   const wal = new Wal(o.dataDir, { sync: o.walSync ?? true });
   const pusher = new Pusher(wal, o.gateway, o.token, o.log);
-  const bridge = new Bridge(o.cfg, { base: o.base, er: o.er, lanes, baseLane, authority: o.authority, seats, wal, events: pusher, log: o.log });
+  const bridge = new Bridge(o.cfg, { genesis: b58(genesis), base: o.base, er: o.er, lanes, baseLane, authority: o.authority, seats, wal, events: pusher, log: o.log });
   // keys of finished matches outlived their match: compact them away at start (review: compaction in production)
   // a finished match whose econ commits are not done yet stays (resume runs them; review M6)
   const finished = new Set([...wal.matches.values()].filter((m) => (m.state === "settled" || m.state === "aborted") && !(m.econPending && !m.econDone)).map((m) => m.m));
