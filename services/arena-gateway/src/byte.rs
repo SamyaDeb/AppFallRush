@@ -75,6 +75,31 @@ pub struct ByteState {
     pub lobbies: Mutex<HashMap<String, Lobby>>,
     /// Calls per run (GS §4 budget), for metrics and the 80 % warning.
     pub calls: Mutex<HashMap<String, u32>>,
+    /// F-budget: when each new lobby was opened (the last 24 h), for `ARENA_MAX_NEW_WORLDS_PER_DAY`.
+    pub opened: Mutex<std::collections::VecDeque<Instant>>,
+}
+
+const DAY: Duration = Duration::from_secs(24 * 3600);
+
+/// F-budget: why a new world may not open now, or `None`. `running` = ids of worlds not yet ended; `lobbies` = the
+/// open lobbies (a closing lobby whose world already exists is counted once).
+fn budget_refusal(cfg: &ByteCfg, running: &[String], lobbies: &HashMap<String, Lobby>, opened: &mut std::collections::VecDeque<Instant>) -> Option<String> {
+    while opened.front().is_some_and(|t| t.elapsed() >= DAY) {
+        opened.pop_front();
+    }
+    if let Some(max) = cfg.max_live_worlds {
+        let live = running.len() + lobbies.keys().filter(|id| !running.contains(id)).count();
+        if live >= max as usize {
+            return Some(format!("the arena is at capacity ({live} matches running); try again in a few minutes, or join an open world"));
+        }
+    }
+    if let Some(max) = cfg.max_new_worlds_per_day {
+        if opened.len() >= max as usize {
+            let wait_min = opened.front().map_or(60, |t| (DAY.saturating_sub(t.elapsed()).as_secs() / 60).max(1));
+            return Some(format!("the arena is at capacity for today ({max} matches in 24 h); try again in about {wait_min} minutes"));
+        }
+    }
+    None
 }
 
 pub const TOKEN_TTL_S: u64 = 3 * 3600;
@@ -269,12 +294,26 @@ pub async fn start(State(app): State<AppRef>, Json(b): Json<StartBody>) -> Respo
         };
         return Json(json!({"apiKey": key, "rid": rid, "world": {"id": wid}, "state": state})).into_response();
     }
-    // players: join a lobby, or open one
+    // players: join a lobby, or open one (within the world budget)
+    let running: Vec<String> = if world.is_none() {
+        app.worlds.read().unwrap().values().filter(|w| w.shared.lock().unwrap().phase != Phase::Ended).map(|w| w.id.clone()).collect()
+    } else {
+        Vec::new()
+    };
     let (wid, slot, view, full) = {
         let mut lb = app.byte.lobbies.lock().unwrap();
         let wid = match &world {
             Some(id) => id.clone(),
             None => {
+                let mut opened = app.byte.opened.lock().unwrap();
+                if let Some(why) = budget_refusal(&app.cfg.byte, &running, &lb, &mut opened) {
+                    drop((opened, lb));
+                    eprintln!("{}", json!({"level": "warn", "what": "world_budget_refused", "why": why}));
+                    let rid = format!("{}-x", new_id("r"));
+                    let key = auth::issue(&app.token, &Grant { rid: rid.clone(), world: "none".into(), exp });
+                    return Json(json!({"apiKey": key, "rid": rid, "world": {"id": "none"}, "state": late_view("none", &why)})).into_response();
+                }
+                opened.push_back(Instant::now());
                 let id = new_id("w");
                 let format = arg_text(&b.format).filter(|s| !unrendered(s) && (s == "league" || s == "classic")).unwrap_or_else(|| "league".into());
                 let rounds = arg_text(&b.rounds).filter(|s| !unrendered(s) && (s == "full" || s == "final_only")).unwrap_or_else(|| "full".into());

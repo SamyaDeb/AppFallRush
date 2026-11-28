@@ -70,11 +70,16 @@ pub struct ByteCfg {
     /// A Byte agent's intent is held for this many decision beats (re-committed by the gateway while still valid);
     /// 1 = every beat is a fresh decision (default). 2 roughly halves a run's calls. A product decision (Q5).
     pub hold_beats: u8,
+    /// F-budget: worlds running or in a lobby at once (`ARENA_MAX_LIVE_WORLDS`); a start that would open one more is
+    /// refused in words. `None` = no cap. On a real chain every world costs devnet SOL (A6: ~0.015 SOL a match).
+    pub max_live_worlds: Option<u32>,
+    /// F-budget: worlds opened in any 24 h (`ARENA_MAX_NEW_WORLDS_PER_DAY`). `None` = no cap.
+    pub max_new_worlds_per_day: Option<u32>,
 }
 
 impl Default for ByteCfg {
     fn default() -> Self {
-        ByteCfg { caster: "entry".into(), spectate: "watch".into(), watch_url: format!("{APP_URL}/arena/{{{{rid}}}}"), chaos_default: true, sealed: "gateway".into(), max_calls: 400, hold_beats: 1 }
+        ByteCfg { caster: "entry".into(), spectate: "watch".into(), watch_url: format!("{APP_URL}/arena/{{{{rid}}}}"), chaos_default: true, sealed: "gateway".into(), max_calls: 400, hold_beats: 1, max_live_worlds: None, max_new_worlds_per_day: None }
     }
 }
 
@@ -331,6 +336,11 @@ impl Config {
         }
         if let Some(v) = env("ARENA_BYTE_HOLD_BEATS") {
             c.byte.hold_beats = v.parse().ok().filter(|h| (1..=4).contains(h)).ok_or("ARENA_BYTE_HOLD_BEATS must be 1..=4")?;
+        }
+        for (k, slot) in [("ARENA_MAX_LIVE_WORLDS", &mut c.byte.max_live_worlds), ("ARENA_MAX_NEW_WORLDS_PER_DAY", &mut c.byte.max_new_worlds_per_day)] {
+            if let Some(v) = env(k) {
+                *slot = Some(v.parse().ok().filter(|n| *n >= 1).ok_or(format!("{k} must be a number >= 1"))?);
+            }
         }
         if c.chain == "bridge" && c.bridge_url.is_none() {
             return Err("ARENA_CHAIN=bridge needs ARENA_BRIDGE_URL".into());
