@@ -243,6 +243,59 @@ Screenshots: `docs/proof/a6s/live-2026-11-28/3d-d3-*` (`devnet-live`, `devnet-fi
   `#if UNITY_ANDROID`); the Unity runs here hid that folder for the run and restored it (nothing committed).
 - Screenshots: `docs/proof/a6s/d4-2026-11-29/` (`web-before-join138-*`, `web-after-join138-*`, `editor-{before,after}-*`).
 
+### 7d. GFX: sharp HiDPI image, 4× MSAA, a step-down quality ladder, 29 Nov (branch `fin/gfx`; not deployed)
+- **Cause** (measured live on `app.fallrush.fun/arena/<rid>`, 2× retina Mac: canvas 1280×720 CSS, drawing buffer
+  1280×720, DPR 2): the template passed `devicePixelRatio: 1` to `createUnityInstance`, so HiDPI screens upscaled a
+  half-resolution image (soft); `ArenaQuality` Broadcast rendered ≈ 720p with MSAA 1 (jagged edges) and, after 3 s under
+  25 fps, jumped straight to Low (0.75 scale, no shadows) for the rest of the stream: likely inside Byte's page, which runs
+  its own 3D avatar next to the iframe.
+- **Fix** (Arena-only: the ArenaSpectate template and `FallRush.Arena.Views`):
+  - template: `devicePixelRatio: Math.min(window.devicePixelRatio || 1, 2)`;
+  - Broadcast targets a ≈ 1080 px drawing height (render scale = clamp(1080 / Screen.height, 0.5, 1): 0.75 at
+    2560×1440, 1.0 at Byte's 1280×720 capture) with **4× MSAA** (High: native scale, 4× MSAA; Low unchanged);
+  - the one-way cliff is now a ladder (`ArenaQualityLadder`, pure, EditMode-tested): each 3 s of sustained < 25 fps
+    takes ONE step: MSAA 4 → 2 → 1, then render scale × 0.85 (0.85, 0.72, 0.61, 0.52, 0.5 of the target), then shadows
+    off; at most 8 steps, never back up mid-stream (no flicker); stall frames (dt > 0.5 s, hidden tab) neither count nor
+    reset. A resize re-applies the same step. `?gfx=low|high` still forces a preset with no ladder. The shared URP asset
+    is still written only in a player (`#if !UNITY_EDITOR`). Each change logs `[arena-gfx] preset=… step=… msaa=…
+    scale=… shadows=… screen=WxH draw≈WxH` to the browser console.
+- **Tests:** `ArenaQualityLadderTests` (FallRush.Arena.PlayTests, editor-only): **16 / 16** (1080 target per buffer
+  height, ladder order MSAA → scale → shadows, every step cheaper, never up, the 3 s trigger and its reset / stall rules,
+  `ArenaQuality` at 20 fps for 60 s = 8 steps ≥ 3 s apart and still Broadcast, 30 fps = no step, `?gfx` forces).
+  All Arena tests (`-testFilter FallRush.Arena`, WebGL editor target, **with graphics**): **97 / 97** (81 before + 16).
+  `ArenaFinalFramingTests` re-run alone: 2 / 2 PASS. Notes: with `-nographics` the three capture tests fail on
+  `RenderTexture.Create failed` (as their doc says, they need a graphics device); one full run under heavy machine load
+  (this check's WebGL tab still open + other sessions' ffmpeg / Android emulator, load ≈ 13) missed 2 / 186 JoinMidFinal
+  frames at the beat-138 cut, and a second loaded run 1 / 63; the test is real-time driven, and the editor never writes
+  the URP asset, so the ladder cannot move the camera; the quiet re-run passed.
+- **Build:** `ArenaSpectateBuild.WebGLSpectate -fallrushRelease` → `client-unity/Builds/WebGLSpectate` (Build/ 18.51 MB
+  Brotli; loader `e1817338212e757ad5806c1c0548046f.loader.js`; `index.html` loads `/arena-bridge.js?v=e1817338…loader.js`).
+  "Before" = the same build from `arena` HEAD 43eea30 (loader `e6ff5913…`, the deployed one).
+- **Browser** (Playwright Chromium, CDP 1280×720 at deviceScaleFactor 2, local static serve of the build with
+  `Content-Encoding: br`, `serve.mjs rec-v11/devnet-league-live.jsonl` from the match start, 60 s, Unity fps = C# drains / s):
+
+  | | before (43eea30) | after (fin/gfx) |
+  |---|---|---|
+  | drawing buffer | 1280×720 (DPR ignored) | **2560×1440** |
+  | drawn (URP) | ≈ 720p (scale 1.0 of 720), MSAA off | **1920×1080** (scale 0.75), **MSAA 4×** (`[arena-gfx] step=0 msaa=4`) |
+  | Unity fps (12 × 5 s) | 30.0–31.4 | 29.2–31.8 |
+  | halted / alerts / fallback | no / 0 / none | no / 0 / none |
+
+  Under 8× CPU throttling (75 s) the after build still ran 29.6–31.6 fps (first 5 s: 23) and the ladder correctly took
+  no step (the trigger needs 3 s under 25 fps). WebGL default framebuffer `antialias: false` in both (URP resolves its
+  own MSAA target). Screenshots `docs/proof/a6s/gfx-2026-11-29/`: `web-{before,after}-full.png` (2560×1440) and
+  `web-{before,after}-zoom.png` (centre 320×180 CSS px at 2×): before soft with stair-stepped outlines, after crisp and
+  smooth.
+- **Identity:** `m0-android-webgl-identity.sh arena` → CHANGED: `ArenaSpectate/index.html` (template), `Arena/Views/ArenaQuality.cs`
+  (edit), the new `ArenaQualityLadderTests.cs` (editor-only PlayTests assembly the script does not model).
+  `w6-identity.mjs arena` → FAIL (2): the template and the Views edit ("W6 may only add files"); the test file is ok
+  (editor only); `Build.cs`, `ProjectSettings.asset`, `EditorBuildSettings.asset` unchanged, `Packages/` no diff = the
+  main game's build inputs are unchanged. Arena-only edits: pending decision FIN-02. (`docs/proof/a11/webgl-identity.txt`
+  restored after the run.)
+- **Not verified:** inside Byte's page (T2 / T4); the ladder stepping in a real browser (this Mac never dropped under
+  25 fps); 2.25× the pixels at DPR 2 on weaker GPUs is what the ladder is for.
+- **Note:** as in §7c, `Mobile/Tests` was hidden for the Unity runs and restored (nothing committed).
+
 ## 8. Live matches (29 Nov 02:00 kill-switch check, 2D part)
 - **Live, mock chain, end to end (28 Nov 01:15):** a new `final_only` world on the local gateway (seed 4), watched by the
   2D page inside the cross-origin iframe from beat 1 to the end: the ticker stayed `✓ on the mock chain (test)`, the end
