@@ -31,6 +31,23 @@ namespace FallRush.Mobile.Net
         /// the web; 8 → T+4, not T+5: that left only 3 ticks).</summary>
         public static int LeadFor(int window) => Math.Min(5, Math.Max(1, window - LeadMargin));
 
+        /// <summary>
+        /// Rubber-band fix (2026-11-29): ticks the phone may lead beyond the web's cap (window − lead − LeadMargin). The
+        /// phone's clock counts from the freshest World it saw, so on a slow link (phone → relay → rollup over mobile
+        /// data, often &gt; 300 ms round trip) a batch stamped inside the web's cap landed after its ticks ran: the arena
+        /// repeated the last command and the next World pulled the Rushling back. The arena's limit is start ≤ its tick
+        /// + window at landing, so a link that takes at least <see cref="MinLinkTicks"/> can lead this much further;
+        /// ahead refusals step the lead back down (OnChainSession.PhoneNextExtraLead).
+        /// </summary>
+        public const int LateHeadroom = 7;
+
+        /// <summary>The smallest real phone → arena delay (World delay + input delay) assumed by the cap, in ticks
+        /// (3 = 100 ms at 30 ticks/s).</summary>
+        public const int MinLinkTicks = 3;
+
+        /// <summary>The phone's extra-lead cap for a window and first-stamp lead (OnChainSession.PhoneMaxExtraLead).</summary>
+        public static int MaxExtraFor(int window, int lead) => Math.Max(0, window - lead - LeadMargin) + LateHeadroom;
+
         /// <summary>The snap threshold in ticks at a tick rate.</summary>
         public static double SnapTicksAt(double rate) => SnapSeconds * Math.Max(1.0, rate);
     }

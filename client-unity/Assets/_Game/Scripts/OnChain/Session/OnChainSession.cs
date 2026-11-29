@@ -847,6 +847,10 @@ namespace FallRush.OnChain
             if (now - _leadAt < 1.0)
                 return;
             _leadAt = now;
+#if UNITY_ANDROID
+            if (PhoneAdaptLead(now))
+                return;
+#endif
             if (_aheadWindow > 0)
             {
                 // input run 2: batches refused as too far ahead = our clock runs early: step the lead down, never up
@@ -1188,11 +1192,11 @@ namespace FallRush.OnChain
             PhoneSetWindow(w.Value);
             if (_phoneWantExtra > 0)
             {
-                _extraLead = Math.Min(Math.Max(_extraLead, _phoneWantExtra), MaxExtraLead);
+                _extraLead = Math.Min(Math.Max(_extraLead, _phoneWantExtra), PhoneMaxExtraLead);
                 _phoneWantExtra = 0;
             }
             if (was != Cfg.inputWindow)
-                Debug.Log($"[onchain] phone input: the arena's window is {Cfg.inputWindow} (was {was}): lead T+{Cfg.inputLead}, extra ≤ +{MaxExtraLead}");
+                Debug.Log($"[onchain] phone input: the arena's window is {Cfg.inputWindow} (was {was}): lead T+{Cfg.inputLead}, extra ≤ +{PhoneMaxExtraLead}");
         }
 
         private void PhoneSetWindow(int w)
@@ -1200,7 +1204,61 @@ namespace FallRush.OnChain
             Cfg.inputWindow = Math.Max(8, Math.Min(13, w));
             if (!Cfg.leadSet)
                 Cfg.inputLead = Math.Min(5, Math.Max(1, Cfg.inputWindow - LeadMargin)); // = PhoneInputPolicy.LeadFor
-            _extraLead = Math.Min(_extraLead, MaxExtraLead);
+            _extraLead = Math.Min(_extraLead, PhoneMaxExtraLead);
+        }
+
+        // ---------- rubber-band fix (2026-11-29, user: "the player goes forward and gets back, like teleporting") ----------
+        // The phone's input path is phone → relay (VPS) → rollup, and its clock counts from the freshest World it saw
+        // (credited ≤ 60 ms of delay). A batch's first tick leaves lead + extra ticks ahead of that clock, so with the
+        // web's cap (window − lead − LeadMargin = +4: 9 ticks = 300 ms) any round trip (World delay + input delay) over
+        // ~300 ms lands the batch after its ticks ran: the arena repeats the last command, the next World undoes the
+        // predicted step, and the Rushling snaps back. A phone on mobile data is often past 300 ms. The arena's real
+        // limit is start ≤ its tick + window at LANDING, so a slow link can lead by window + the link's own delay. The
+        // phone may therefore lead PhoneLateHeadroom ticks further; ahead refusals (status 2) still step it down.
+        private const int FallRushPhoneLateHeadroom = 7; // = PhoneInputPolicy.LateHeadroom
+
+        private bool PhoneLeadFixActive => ChainConfig.PhoneInputFixes && Cfg.target != "emu" && !Cfg.windowSet;
+
+        /// <summary>The phone's extra-lead cap: the web's plus <see cref="FallRushPhoneLateHeadroom"/> (window 13, T+5 → +11).</summary>
+        public int PhoneMaxExtraLead => MaxExtraLead + (PhoneLeadFixActive ? FallRushPhoneLateHeadroom : 0);
+
+        /// <summary>
+        /// One second of the phone's lead control (pure): an ahead refusal steps down 1; late inputs step up 1, or 2 when
+        /// at least a quarter of the sampled ticks were late (a slow link reached the right lead in ~4 s, not ~9 s of
+        /// snapping back); never above <paramref name="cap"/>.
+        /// </summary>
+        public static int PhoneNextExtraLead(int extra, int cap, int late, int onTime, int ahead)
+        {
+            if (ahead > 0)
+                return Math.Max(0, extra - 1);
+            if (late > 0)
+                return Math.Min(cap, extra + (late * 4 >= late + onTime ? 2 : 1));
+            return extra;
+        }
+
+        /// <summary>AdaptLead on the phone (the web's rule with the phone's cap and ramp). False = the web's rule runs.</summary>
+        private bool PhoneAdaptLead(double now)
+        {
+            if (!PhoneLeadFixActive)
+                return false;
+            if (_aheadWindow > 0 || _lateWindow > 0)
+            {
+                var was = _extraLead;
+                _extraLead = PhoneNextExtraLead(_extraLead, PhoneMaxExtraLead, _lateWindow, _onTimeWindow, _aheadWindow);
+                _lastLateAt = now;
+                if (_extraLead != was)
+                    Debug.Log($"[onchain] phone lead +{was} → +{_extraLead} (late {_lateWindow} on time {_onTimeWindow} ahead {_aheadWindow}, cap +{PhoneMaxExtraLead})");
+            }
+            else if (_extraLead > (_lastLateAt >= 0 ? 1 : 0) && _lastLateAt >= 0 && now - _lastLateAt > LeadHoldSeconds)
+            {
+                _extraLead--;
+                _lastLateAt = now;
+            }
+
+            _lateWindow = _onTimeWindow = _aheadWindow = 0;
+            if (_sentTicks.Count > 600)
+                _sentTicks.Clear();
+            return true;
         }
 
         private void PhoneCountStatus(byte status)

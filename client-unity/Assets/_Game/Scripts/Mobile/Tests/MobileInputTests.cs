@@ -47,7 +47,98 @@ namespace FallRush.Tests.Mobile
             StringAssert.Contains("PhoneSnapSeconds = " + PhoneInputPolicy.SnapSeconds.ToString("F1", inv) + ";", src);
             StringAssert.Contains("PhoneSetWindow(" + PhoneInputPolicy.StartWindow.ToString(inv) + ");", src);
             StringAssert.Contains("Math.Min(5, Math.Max(1, Cfg.inputWindow - LeadMargin)); // = PhoneInputPolicy.LeadFor", src);
+            StringAssert.Contains("FallRushPhoneLateHeadroom = " + PhoneInputPolicy.LateHeadroom.ToString(inv) + ";", src);
         }
+
+        // ---------- rubber-band fix: the phone's lead follows a slow link instead of stopping at +4 ----------
+
+        /// <summary>The highest lead still lands inside the arena's window once the link takes its minimum real delay.</summary>
+        [Test]
+        public void TheRaisedCapStillLandsInsideTheWindow()
+        {
+            for (var w = 8; w <= 13; w++)
+            {
+                var lead = PhoneInputPolicy.LeadFor(w);
+                var cap = PhoneInputPolicy.MaxExtraFor(w, lead);
+                Assert.AreEqual(Math.Max(0, w - lead - OnChainSession.LeadMargin) + PhoneInputPolicy.LateHeadroom, cap);
+                Assert.LessOrEqual(lead + cap - PhoneInputPolicy.MinLinkTicks, w, $"window {w}: start ≤ tick + window at landing");
+            }
+            Assert.AreEqual(11, PhoneInputPolicy.MaxExtraFor(13, 5), "window 13, T+5: +11 (the web: +4)");
+        }
+
+        [Test]
+        public void LeadStepsFollowLateAndAheadInputs()
+        {
+#if UNITY_ANDROID
+            Assert.AreEqual(4, OnChainSession.PhoneNextExtraLead(5, 11, 3, 0, 1), "an ahead refusal wins: down 1");
+            Assert.AreEqual(0, OnChainSession.PhoneNextExtraLead(0, 11, 0, 0, 2), "never below 0");
+            Assert.AreEqual(7, OnChainSession.PhoneNextExtraLead(5, 11, 3, 7, 0), "30 % late: up 2");
+            Assert.AreEqual(6, OnChainSession.PhoneNextExtraLead(5, 11, 1, 9, 0), "10 % late: up 1");
+            Assert.AreEqual(11, OnChainSession.PhoneNextExtraLead(10, 11, 9, 0, 0), "capped");
+            Assert.AreEqual(5, OnChainSession.PhoneNextExtraLead(5, 11, 0, 9, 0), "all on time: kept (the 45 s hold steps down)");
+#else
+            Assert.Inconclusive("needs the Android target");
+#endif
+        }
+
+        /// <summary>
+        /// A link of <paramref name="linkTicks"/> ± 2 ticks (clock lag + input delay): 10 batches a second land late when
+        /// their first tick is not ahead of the arena's tick at landing (lead ≤ delay), ahead when lead − delay &gt; window
+        /// (the program's rule). The phone's rule reaches a lead with no late and no ahead batch within 8 s for links up
+        /// to 433 ms; the web's cap (+4) stays late on every link over 300 ms.
+        /// </summary>
+        [TestCase(3)]
+        [TestCase(7)]
+        [TestCase(10)]
+        [TestCase(13)]
+        public void PhoneLeadSettlesOnASlowLink(int linkTicks)
+        {
+#if UNITY_ANDROID
+            const int window = 13;
+            var lead = PhoneInputPolicy.LeadFor(window);
+            var phone = Settle(linkTicks, window, lead, PhoneInputPolicy.MaxExtraFor(window, lead), out var lateTail, out var aheadTail);
+            Assert.AreEqual(0, lateTail, $"link {linkTicks}: no late batch after 8 s (extra +{phone})");
+            Assert.AreEqual(0, aheadTail, $"link {linkTicks}: no ahead refusal after 8 s (extra +{phone})");
+            var webCap = window - lead - OnChainSession.LeadMargin;
+            Settle(linkTicks, window, lead, webCap, out var webLate, out _);
+            TestContext.WriteLine($"link {linkTicks} ticks: phone extra +{phone}, late after 8 s {lateTail}; web cap late after 8 s {webLate}");
+            if (linkTicks + 2 >= lead + webCap) // the slowest batch of the link needs more than the web's highest lead
+                Assert.Greater(webLate, 0, "the old cap was late on this link (the rubber band)");
+#else
+            Assert.Inconclusive("needs the Android target");
+#endif
+        }
+
+#if UNITY_ANDROID
+        private static int Settle(int linkTicks, int window, int lead, int cap, out int lateTail, out int aheadTail)
+        {
+            var extra = 2; // the session's starting extra lead
+            lateTail = aheadTail = 0;
+            var jitter = new[] { 0, 2, -1, 1, -2, 0, 1, 2, -1, 0 };
+            for (var sec = 0; sec < 12; sec++)
+            {
+                int late = 0, onTime = 0, ahead = 0;
+                foreach (var j in jitter)
+                {
+                    var d = Math.Max(0, linkTicks + j);
+                    var l = lead + extra;
+                    if (l - d > window)
+                        ahead++;
+                    else if (l <= d)
+                        late++;
+                    else
+                        onTime++;
+                }
+                if (sec >= 8)
+                {
+                    lateTail += late;
+                    aheadTail += ahead;
+                }
+                extra = OnChainSession.PhoneNextExtraLead(extra, cap, late, onTime, ahead);
+            }
+            return extra;
+        }
+#endif
 
         [Test]
         public void SignatureKeyIsTheFirstSignature()
