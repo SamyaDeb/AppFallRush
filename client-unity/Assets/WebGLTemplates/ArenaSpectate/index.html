@@ -75,7 +75,8 @@
           productName: 'Arena Spectate',
           productVersion: {{{ JSON.stringify(PRODUCT_VERSION) }}},
           matchWebGLToCanvasSize: true,
-          devicePixelRatio: 1,
+          // HiDPI: the drawing buffer follows the screen's pixels (capped at 2×); ArenaQuality keeps the drawn height ≈ 1080
+          devicePixelRatio: Math.min(window.devicePixelRatio || 1, 2),
           // an uncaught error after start (Unity halts the instance): 2D instead of an alert() box over a dead canvas
           errorHandler: q.get('guard') !== '0' ? guard.onUnityError : undefined,
         }, function (p) { guard.onProgress(p); document.getElementById('status').textContent = 'loading ' + Math.round(p * 100) + '%'; })
