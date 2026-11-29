@@ -12,7 +12,7 @@ nothing pushed to GitHub. Older history: `git log -p -- docs/arena/STATUS.md` an
 | **A** stabilise | **met** | `docs/proof/A7-merge.md` |
 | **B** real R5 (local) | **met**: 7 full 12-agent matches, 1,320 gates equal, P0 0 | `docs/proof/A4-bridge.md` §11 |
 | **C** agents, caster, skill | **met with an honest fail**: C2 skill + fresh-agent proof; C1 quality bar FAILS (LLM no edge over AUTO), injection 20/20 contained, caster 0 chain claims, load ok at 24 seats | `docs/proof/A5-*.md` |
-| **D** spectator | **met**: 2D and 3D verified on live devnet matches; 3D in Byte's iframe; crash → `/2d/` | `A6-spectator.md` §7b; Final wide-shot framing fix in progress (`fin/d4-cam`) |
+| **D** spectator | **met**: 2D and 3D verified on live devnet matches; 3D in Byte's iframe; crash → `/2d/` | `A6-spectator.md` §7b; Final wide-shot framing fixed (83ee89d, deployed; recorded-stream tests 295/295 + 186/186) |
 | **E** Ghost Duel | **partial**: merged, LiteSVM-tested, live build identical. On `fin/duel2` (a3fe034, not merged): dedicated pool PDA + FIN-08 split (forger gets half), 14 tests, real local MagicBlock base↔ER run PASS (28 checks), all identity gates pass; **size bar FAILS by 928 B** (1,450,936 B vs 1,450,008) | `A10-duels.md`; Akash: raise the bar to ≈1,451,000 B or ship without it; devnet upgrade needs ≈7.39 SOL on the deployer |
 | **F** devnet | **met**: 5/5 gated matches, 901/901 gates, P0 0, markets PAID, drops, Crowns → vault, replay byte-exact | `A6-devnet.md` |
 | **F3** hosting | **met** on devnet: world budget 1 live / 6 a day; arena 1 phones (on-demand host), arena 2 agents; relay gas tank; gateway HTTPS client deployed (22ce5dd) | `A12-hosting.md` |

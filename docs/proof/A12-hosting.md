@@ -321,3 +321,8 @@ is not yet recorded (needs a real phone or the emulator against devnet).
 ### 29 Nov deploys
 - Site: release APK 51,611,706 B sha256 `2948f0ef146b46c07cded1483ed43f2ea3bf1be050108438ce8c728d1339b96b` (G6: an installed wallet app is the default, device wallet the fallback); 3D/2D builds unchanged.
 - Gateway `22ce5dd` (HTTPS client, 81a6c23), deployed with no live world; relay, host and bridge unchanged; every other container the same set. `ARENA_ER_RPC_URL` stays unset (the gateway reads the World through the bridge).
+
+## 29 Nov: 3D Final framing deployed
+- Site redeployed with the WebGLSpectate build from `fin/d4-cam` (merged 83ee89d): loader `e6ff5913e870caf3bb6855b64bda2004.loader.js`, versioned in `/arena/` as `arena-bridge.js?v=e6ff5913…`; APK unchanged (2948f0ef…).
+- Checked live: `/arena/`, `/2d/`, `/download`, `/healthz` 200; the four `Build/` files 200; spectator CSP header unchanged.
+- The framing itself was verified on the recorded devnet stream (A6-spectator §7c); a live devnet Final has not been watched on this build yet.
