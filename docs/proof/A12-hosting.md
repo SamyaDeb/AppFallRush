@@ -327,3 +327,8 @@ is not yet recorded (needs a real phone or the emulator against devnet).
 - Checked live: `/arena/`, `/2d/`, `/download`, `/healthz` 200; the four `Build/` files 200; spectator CSP header unchanged.
 - The framing itself was verified on the recorded devnet stream (A6-spectator §7c); a live devnet Final has not been watched on this build yet.
 - Site (05:50 IST): release APK 51,611,870 B sha256 `a2eefc11a72e5562309a39b14b7d65bf705d3ada133ef51fa7c9271819ad373e` (phone rubber-band fix: phone extra-lead cap +4 → +11, +2/s ramp when ≥ 25 % late; same keystore, cert `70d567e8…`), release check 18/18 on the emulator, not yet played on a phone. Only `/download/{fall-rush-arena.apk,.sha256,index.html}` replaced in place (no `--site` rebuild: the 3D/2D builds were not on the Mac); the previous three files are in `/var/lib/arena/apk-backup-2948f0ef/`. A public download matched the sha256.
+
+## 29 Nov: 3D sharpness build deployed
+- Site redeployed with the WebGLSpectate build from `fin/gfx` (merged cdb2c40): loader `e1817338212e757ad5806c1c0548046f.loader.js`; APK unchanged (2948f0ef…).
+- Checked live on devnet world `w-4fb33dd2a56f4dca` (Round 4 Final, beat 132) in a 1280×720 tab at 2× pixel density: drawing buffer 2560×1440 (was 1280×720), console `[arena-gfx] preset=Broadcast step=0 msaa=4 scale=0.75 draw≈1920x1080`; the Final's wide shot frames the lid grid (the D4 fix, first seen on a live Final).
+- Not yet seen inside Byte's iframe on this build; the quality ladder has only been exercised by its unit tests (16/16).
