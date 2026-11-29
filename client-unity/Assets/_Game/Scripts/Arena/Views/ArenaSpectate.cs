@@ -45,7 +45,6 @@ namespace FallRush.Arena.Views
         private ArenaLidGridView _lids;
         private HazardSet _hz, _lidGeometry;
         private uint _roundStart;
-        private Bounds? _lidBounds; // the Final's lid shelf (static per map)
         private ChampionPodium _podium;
 
         private void Awake()
@@ -87,7 +86,8 @@ namespace FallRush.Arena.Views
                 if (path != null && File.Exists(path))
                 {
                     var sp = ArgValue("-arenaReplaySpeed");
-                    var speed = double.TryParse(sp, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v) && v > 0 ? v : replaySpeed;
+                    var speed = ReplaySpeedOverride > 0 ? ReplaySpeedOverride
+                        : double.TryParse(sp, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v) && v > 0 ? v : replaySpeed;
                     var r = new ReplayFrameSource(File.ReadAllBytes(path), clock) { Speed = speed };
                     r.Connect(path, -1);
                     _source = r;
@@ -102,8 +102,14 @@ namespace FallRush.Arena.Views
             Session.OnDiagnostic = d => Debug.LogWarning("[arena] " + d);
         }
 
+        /// <summary>Tests: the recorded stream (and its speed) the next ArenaSpectate opens in the editor.</summary>
+        public static string ReplayOverride;
+        public static double ReplaySpeedOverride;
+
         private static string DefaultReplay()
         {
+            if (!string.IsNullOrEmpty(ReplayOverride))
+                return ReplayOverride;
             var arg = ArgValue("-arenaReplay");
             if (!string.IsNullOrEmpty(arg))
                 return arg;
@@ -226,17 +232,27 @@ namespace FallRush.Arena.Views
             RebuildHazards(force: true);
         }
 
-        /// <summary>What a wide shot frames: the Final's lid shelf (+ the live players), elsewhere the live players
-        /// (the map scenes' renderer bounds include far cloud backdrops, which framed the Final from 200 m up).</summary>
+        /// <summary>What a wide shot frames. The Final: its main lid grid + the live players on a grid
+        /// (<see cref="ArenaCameraRig.FinalFrame"/>; D4). Elsewhere the live players (the map scenes' renderer bounds
+        /// include far cloud backdrops, which framed the Final from 200 m up).</summary>
         private Bounds WideBounds()
         {
-            Bounds? b = _lidBounds;
             var poses = Session.Poses;
+            _live.Clear();
             for (var i = 0; i < poses.Length; i++)
             {
-                if (!poses[i].Present || Session.Overlay.Agents[i].Out)
+                if (!poses[i].Present || Session.Overlay.Agents[i].Out || (poses[i].Anim & AnimFlags.Out) != 0)
                     continue;
-                var p = new Vector3((float)poses[i].Position.X, (float)poses[i].Position.Y, (float)poses[i].Position.Z);
+                _live.Add(new Vector3((float)poses[i].Position.X, (float)poses[i].Position.Y, (float)poses[i].Position.Z));
+            }
+
+            var grids = LidGridBounds();
+            if (grids.Length > 0)
+                return ArenaCameraRig.FinalFrame(grids, _live);
+
+            Bounds? b = null;
+            foreach (var p in _live)
+            {
                 if (b is Bounds bb) { bb.Encapsulate(p); b = bb; }
                 else b = new Bounds(p, Vector3.one);
             }
@@ -249,6 +265,7 @@ namespace FallRush.Arena.Views
             return r;
         }
 
+        private readonly System.Collections.Generic.List<Vector3> _live = new System.Collections.Generic.List<Vector3>(ArenaLimits.MaxPlayers);
         private Bounds _mapBounds = new Bounds(Vector3.zero, new Vector3(30, 10, 30));
 
         private static Bounds MapBounds(Scene s)
@@ -282,6 +299,7 @@ namespace FallRush.Arena.Views
             _hazards = null;
             _lids = null;
             _hz = _lidGeometry = null;
+            _gridBounds = null;
             if (_podium != null)
                 Destroy(_podium.gameObject);
             _podium = null;
@@ -358,19 +376,7 @@ namespace FallRush.Arena.Views
                 _lidGeometry = _lids != null ? _map.BuildHazards(new RoundParams { MapId = (byte)Math.Max(0, LoadedMapKey) }, out _) : null;
             }
 
-            _lidBounds = null;
-            if (_lidGeometry != null)
-                for (var g = 0; g < _lidGeometry.LidGrids.Length; g++)
-                {
-                    ref readonly var d = ref _lidGeometry.LidGrids[g];
-                    for (var i = 0; i < d.Count; i++)
-                    {
-                        d.LidCenterMm(i, out var x, out var y, out var z);
-                        var c = new Vector3(x * 0.001f, y * 0.001f, z * 0.001f);
-                        if (_lidBounds is Bounds b) { b.Encapsulate(c); _lidBounds = b; }
-                        else _lidBounds = new Bounds(c, Vector3.one);
-                    }
-                }
+            _gridBounds = null;
         }
 
         /// <summary>One line about the current shot's target (smoke tests / diagnostics).</summary>
@@ -385,6 +391,33 @@ namespace FallRush.Arena.Views
             var vis = _vis != null && _vis[t] != null ? _vis[t].gameObject.activeInHierarchy + "@" + _vis[t].transform.position : "none";
             return $"shot {sh} target {t} present {p.Present} pos ({p.Position.X:F1},{p.Position.Y:F1},{p.Position.Z:F1}) out {Session.Overlay.Agents[t].Out} vis {vis} cam {cam}";
         }
+
+        /// <summary>The director camera (framing tests).</summary>
+        public Camera DirectorCamera => _rig.Camera;
+
+        /// <summary>What the last wide shot framed (world bounds).</summary>
+        public Bounds WideFrame => _rig.MapBounds;
+
+        /// <summary>World bounds of each lid grid of the shown map (lid tops, in hazard order; empty off the Final).</summary>
+        public Bounds[] LidGridBounds()
+        {
+            if (_lidGeometry == null || _lids == null)
+                return Array.Empty<Bounds>();
+            if (_gridBounds != null)
+                return _gridBounds;
+            var r = new Bounds[_lidGeometry.LidGrids.Length];
+            for (var g = 0; g < r.Length; g++)
+            {
+                ref readonly var d = ref _lidGeometry.LidGrids[g];
+                var half = (d.N * d.PitchMm - d.GapMm) * 0.0005f;
+                r[g] = new Bounds(new Vector3(d.OriginXMm, d.TopMm - d.ThicknessMm * 0.5f, d.OriginZMm) * 0.001f,
+                    new Vector3(half * 2f, d.ThicknessMm * 0.001f, half * 2f));
+            }
+
+            return _gridBounds = r;
+        }
+
+        private Bounds[] _gridBounds;
 
         /// <summary>True when timed hazards are posed from the round's own parameters (for the proof / smoke report).</summary>
         public bool HazardsExact => _hz != null;

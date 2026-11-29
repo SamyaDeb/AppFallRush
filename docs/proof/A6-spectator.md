@@ -205,6 +205,44 @@ Open: on the Final the director's wide shot frames from high above (lids small, 
 Screenshots: `docs/proof/a6s/live-2026-11-28/3d-d3-*` (`devnet-live`, `devnet-final`, `after-freeze`, `devnet-end`,
 `t5-2d`, `crash-to-2d`, `ended-match-ok`).
 
+### 7c. D4: the Final's wide shot frames the lid grid, 29 Nov (branch `fin/d4-cam`; not deployed)
+- **Cause** (the §7b "Open" item): the Final's wide framed the bounds of both shelves' lid centres plus every seat not
+  flagged out, from `r × 1.55 + 6 m` at 62°. After a **join mid-Final** (the live check joined at beat 138) the seats
+  knocked out in earlier rounds are not flagged out by the overlay yet (core diagnostic on `devnet-ended-final`: the
+  snapshot says `out: true`, `Overlay.Agents[i].Out` stays false) and keep their last poses, up to 185 m away
+  (Capsule Run's finish). The frame grew to ±35 m, the camera sat at (15, 61, 50) and filmed the clouds with the claw
+  machine a small box at the top. Reproduced in the WebGL build (arena HEAD, release) against a recorded join, and in
+  the editor. Watched from the match start the old wide was nearly right but cut the grid's near edge.
+- **Fix** (Arena Views only: `ArenaCameraRig`, `ArenaSpectate`): the Final's wide frames the main lid grid + the live
+  players standing on a grid (`FinalFrame`; falling / stale poses are left to the follow shots), at a distance fitted to
+  the lens and aspect (`FitDistance`, clear of the round card), 70° down along the grid's columns, so the camera stays
+  inside the claw machine's top rim (±10.6 m, 20 m up) and the rim / claw rail never cross the grid. Other rounds and
+  shots unchanged.
+- **Test** `ArenaFinalFramingTests` (editor PlayMode, the real ArenaSpectate scene, `rec-v11/devnet-league-live.jsonl`,
+  4 samples / s at 16:9 of every settled wide frame: grid inside the frame and ≥ 0.55 of it, horizon at viewport
+  y ≥ 0.6, rim / rail off the grid, players on the grid in frame):
+
+  | case | arena (before) | fin/d4-cam (after) |
+  |---|---|---|
+  | `…_DevnetLive` (from the match start) | **FAIL** 299 / 299 (grid's near edge below the frame) | **PASS** 295 / 295, grid 0.71–0.84 of the frame |
+  | `…_JoinMidFinal` (join at beat 138) | **FAIL** 189 / 189 (grid 0.24 of the frame, cam (15, 61, 50)) | **PASS** 186 / 186, cam ≈ (0, 26–30, 7–9) |
+
+  All Arena tests in Unity (`-testFilter FallRush.Arena`, WebGL editor target): **81 / 81**.
+- **Build:** `ArenaSpectateBuild.WebGLSpectate -fallrushRelease` → `client-unity/Builds/WebGLSpectate` (Build/ 18.50 MB
+  Brotli; `index.html` loads `arena-bridge.js?v=<loader name>`). Browser (Playwright Chromium, 1280×720, local site,
+  recorded join at beat 138): before = clouds, after = the grid fills the middle of the frame; no halt.
+- **Identity:** `m0-android-webgl-identity.sh arena` → CHANGED: `Arena/Views/ArenaCameraRig.cs`, `Arena/Views/ArenaSpectate.cs`
+  (edits) and the new `ArenaFinalFramingTests.cs` (an editor-only PlayTests assembly the script does not model).
+  `w6-identity.mjs arena` → FAIL (2): the two Views edits ("W6 may only add files"). Both are in `FallRush.Arena.Views`
+  (`defineConstraints: UNITY_EDITOR || FALLRUSH_ARENA`, compiled only into the spectator build); `Build.cs`,
+  `ProjectSettings.asset`, `EditorBuildSettings.asset` and `Packages/` unchanged = the main game's build inputs are
+  unchanged. Arena-only edits: pending decision FIN-02.
+- **Seen, not fixed (Core, out of scope):** after a join mid-Final the knocked-out seats still show their rushlings and
+  name tags at their old poses (outside the shelf) and the director can pick them for follow shots.
+- **Note:** on a WebGL editor target the project does not compile `Mobile/Tests` (`EconomyHud.PhoneChips*` is
+  `#if UNITY_ANDROID`); the Unity runs here hid that folder for the run and restored it (nothing committed).
+- Screenshots: `docs/proof/a6s/d4-2026-11-29/` (`web-before-join138-*`, `web-after-join138-*`, `editor-{before,after}-*`).
+
 ## 8. Live matches (29 Nov 02:00 kill-switch check, 2D part)
 - **Live, mock chain, end to end (28 Nov 01:15):** a new `final_only` world on the local gateway (seed 4), watched by the
   2D page inside the cross-origin iframe from beat 1 to the end: the ticker stayed `✓ on the mock chain (test)`, the end

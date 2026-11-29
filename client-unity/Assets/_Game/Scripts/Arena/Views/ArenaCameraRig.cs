@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using FallRush.Arena;
 using UnityEngine;
 
@@ -77,11 +78,19 @@ namespace FallRush.Arena.Views
                 case ShotKind.None:
                 default:
                 {
-                    // Final: a top-angled wide on the lid shelf; elsewhere a high three-quarter view of the whole map
+                    if (Final)
+                    {
+                        // D4: the Final frames its lid shelf (MapBounds = FinalFrame: the grid + the players on it), the
+                        // distance fitted to the lens; it was r × 1.55 + 6 m of bounds that took in every present seat
+                        look = c;
+                        pos = look - Dir(FinalDown, FinalYaw) * FitDistance(MapBounds, FinalDown, FinalYaw, _cam.fieldOfView, _cam.aspect);
+                        return;
+                    }
+
+                    // elsewhere a high three-quarter view of the whole map
                     var r = Mathf.Max(ext.x, ext.z);
                     look = c;
-                    var down = Final ? 62f : 45f;
-                    pos = Orbit(c, r * (Final ? 1.55f : 1.25f) + 6f, down, Final ? 200f : 210f);
+                    pos = Orbit(c, r * 1.25f + 6f, 45f, 210f);
                     return;
                 }
                 case ShotKind.Orbit:
@@ -95,10 +104,76 @@ namespace FallRush.Arena.Views
             }
         }
 
-        private Vector3 Orbit(Vector3 centre, float dist, float downDeg, float yawDeg)
+        private Vector3 Orbit(Vector3 centre, float dist, float downDeg, float yawDeg) => centre - Dir(downDeg, yawDeg) * dist;
+
+        private static Vector3 Dir(float downDeg, float yawDeg) => Quaternion.Euler(downDeg, yawDeg, 0f) * Vector3.forward;
+
+        // ------------------------------------------------------------------ the Final's wide (D4)
+
+        /// <summary>The Final's wide looks straight along the grid's columns (a three-quarter yaw shows the grid as a diamond
+        /// and needs a third more distance), steeply enough that the camera stays inside the claw machine's top rim
+        /// (±10.6 m, 19.6–20 m up) and looks down through the opening: from further out the rim, the claw rail and the glass
+        /// cut across the grid. The horizon stays far above the frame.</summary>
+        public const float FinalDown = 70f;
+        public const float FinalYaw = 180f;
+        /// <summary>Where the framed bounds may reach, in normalised device coordinates (−1..1): clear of the side and
+        /// bottom edges, and of most of the round card / beat ring along the top (≈ 13 % of the height).</summary>
+        public const float FitSide = 0.95f, FitTop = 0.78f, FitBottom = -0.95f;
+        public const float FinalMinDistance = 8f, FinalMaxDistance = 60f;
+
+        /// <summary>
+        /// Distance from the bounds' centre, along the view direction (<paramref name="downDeg"/>, <paramref name="yawDeg"/>),
+        /// at which all 8 corners of <paramref name="b"/> project inside the fit margins. Closed form per corner: with the
+        /// corner at (x, y, z) in camera axes relative to the centre, its NDC x is x / ((d + z)·tan(hfov/2)), so
+        /// d ≥ |x| / (tan·margin) − z; the same for y with the top / bottom margins.
+        /// </summary>
+        public static float FitDistance(Bounds b, float downDeg, float yawDeg, float vfovDeg, float aspect)
         {
-            var d = Quaternion.Euler(downDeg, yawDeg, 0f) * Vector3.forward;
-            return centre - d * dist;
+            var rot = Quaternion.Euler(downDeg, yawDeg, 0f);
+            Vector3 f = rot * Vector3.forward, r = rot * Vector3.right, u = rot * Vector3.up;
+            var tanV = Mathf.Tan(vfovDeg * 0.5f * Mathf.Deg2Rad);
+            var tanH = tanV * Mathf.Max(0.2f, aspect);
+            var d = FinalMinDistance;
+            for (var i = 0; i < 8; i++)
+            {
+                var k = Vector3.Scale(b.extents, new Vector3((i & 1) != 0 ? 1 : -1, (i & 2) != 0 ? 1 : -1, (i & 4) != 0 ? 1 : -1));
+                float x = Vector3.Dot(k, r), y = Vector3.Dot(k, u), z = Vector3.Dot(k, f);
+                d = Mathf.Max(d, Mathf.Abs(x) / (tanH * FitSide) - z);
+                d = Mathf.Max(d, y >= 0f ? y / (tanV * FitTop) - z : -y / (tanV * -FitBottom) - z);
+            }
+
+            return Mathf.Min(d, FinalMaxDistance);
+        }
+
+        /// <summary>
+        /// What the Final's wide frames: the main (largest) lid grid, plus every live player standing on or just above a
+        /// grid (the lower shelf lies under the top one). Players anywhere else are left to the follow shots: falling
+        /// through the clouds, or a stale pose far from the shelf. After a join mid-Final the knocked-out seats are not
+        /// marked out yet and keep their last poses from earlier rounds (up to 185 m away): those stretched the frame to
+        /// ~190 m and the camera framed the clouds from far above (A6-spectator §7b, D4).
+        /// </summary>
+        public static Bounds FinalFrame(Bounds[] grids, IReadOnlyList<Vector3> livePlayers)
+        {
+            var main = 0;
+            for (var g = 1; g < grids.Length; g++)
+                if (grids[g].size.x * grids[g].size.z > grids[main].size.x * grids[main].size.z)
+                    main = g;
+            var b = grids[main];
+            if (livePlayers == null)
+                return b;
+            foreach (var p in livePlayers)
+                for (var g = 0; g < grids.Length; g++)
+                {
+                    var gb = grids[g];
+                    if (Mathf.Abs(p.x - gb.center.x) > gb.extents.x + 1.5f || Mathf.Abs(p.z - gb.center.z) > gb.extents.z + 1.5f
+                        || p.y < gb.max.y - 2.5f || p.y > gb.max.y + 6f)
+                        continue;
+                    b.Encapsulate(p);
+                    b.Encapsulate(p + Vector3.up * 1.6f); // the rushling's head and name tag
+                    break;
+                }
+
+            return b;
         }
 
         /// <summary>Follow-type framing, used by <see cref="Update"/> for every shot kind that names a target.</summary>
