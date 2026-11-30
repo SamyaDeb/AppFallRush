@@ -22,16 +22,22 @@ trap cleanup EXIT INT TERM
 WORK="$STATE/stack"; rm -rf "$WORK" "$STATE/bridge-data" "$STATE/gw-state" "$STATE/setup.json"; mkdir -p "$WORK"; cd "$WORK"
 WALLET=$(solana-keygen pubkey "$HOME/.config/solana/id.json")
 T0=$(date +%s)
-RUST_LOG=info mb-stack --reset \
-  --account mAGicPQYBMvcYveUZA5F5UNNwyHvfYh5xkLS2Fr1mev "$R5/programs/tests/fixtures/local-validator-identity-account.json" \
-  --upgradeable-program "$KP" "$SO" "$WALLET" \
-  --url https://api.devnet.solana.com --clone-upgradeable-program KeyspM2ssCJbqUhQ4k7sveSiY4WjnYsrXkC8oDbwde5 \
-  --clone-upgradeable-program CoREENxT6tW1HoK8ypY1SxRMZTcVPm7R94rH4PZNhX7d \
-  --clone-upgradeable-program ComtrB2KEaWgXsW1dhr1xYL4Ht4Bjj3gXnnL6KMdABq \
-  > "$LOGS/mb-stack.log" 2>&1 < /dev/null &
-PIDS="$!"
-for i in $(seq 1 240); do grep -q "MagicBlock stack is ready" "$LOGS/mb-stack.log" && break; sleep 1; done
-grep -q "MagicBlock stack is ready" "$LOGS/mb-stack.log" || { echo "mb-stack not ready"; tail -30 "$LOGS/mb-stack.log"; exit 1; }
+# the stack clones 3 read-only programs from devnet at start: a transient devnet RPC error kills it, so retry (3 tries)
+for attempt in 1 2 3; do
+  RUST_LOG=info mb-stack --reset \
+    --account mAGicPQYBMvcYveUZA5F5UNNwyHvfYh5xkLS2Fr1mev "$R5/programs/tests/fixtures/local-validator-identity-account.json" \
+    --upgradeable-program "$KP" "$SO" "$WALLET" \
+    --url https://api.devnet.solana.com --clone-upgradeable-program KeyspM2ssCJbqUhQ4k7sveSiY4WjnYsrXkC8oDbwde5 \
+    --clone-upgradeable-program CoREENxT6tW1HoK8ypY1SxRMZTcVPm7R94rH4PZNhX7d \
+    --clone-upgradeable-program ComtrB2KEaWgXsW1dhr1xYL4Ht4Bjj3gXnnL6KMdABq \
+    > "$LOGS/mb-stack.log" 2>&1 < /dev/null &
+  PIDS="$!"
+  for i in $(seq 1 240); do grep -q "MagicBlock stack is ready" "$LOGS/mb-stack.log" && break; sleep 1; done
+  grep -q "MagicBlock stack is ready" "$LOGS/mb-stack.log" && break
+  echo "stack attempt $attempt failed: $(grep -m1 -E "Error|exited" "$LOGS/mb-stack.log" | cut -c1-160)"
+  for p in $PIDS; do kill -TERM "$p" 2>/dev/null; done; PIDS=""; pkill -f "$STACK_RE" 2>/dev/null; sleep 10
+done
+grep -q "MagicBlock stack is ready" "$LOGS/mb-stack.log" || { echo "mb-stack not ready after 3 tries"; tail -30 "$LOGS/mb-stack.log"; exit 1; }
 VRF_ORACLE_SKIP_PREFLIGHT=true RPC_URL=http://localhost:8899 WEBSOCKET_URL=ws://localhost:8900 RUST_LOG=info vrf-oracle > "$LOGS/vrf-base.log" 2>&1 < /dev/null &
 PIDS="$PIDS $!"
 VRF_ORACLE_SKIP_PREFLIGHT=true RPC_URL=http://localhost:7799 WEBSOCKET_URL=ws://localhost:7800 RUST_LOG=info vrf-oracle > "$LOGS/vrf-er.log" 2>&1 < /dev/null &

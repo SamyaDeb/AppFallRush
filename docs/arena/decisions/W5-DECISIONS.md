@@ -46,3 +46,7 @@ caster_act, `frames.rs` event kinds) and changed the code where the objection he
   and never saw it. Fix for any local stack (R5's `scripts/a4-r5.sh` too): fund that account after `mb-stack` is up
   (done in `services/house-agents/realchain/batch.sh`). For the bridge (Track D): a top-up that fails for a reason
   that retrying cannot fix should not block the next match's markets forever (alert + skip after N tries).
+- **R-10 (gateway / Track C, seen on the local real chain):** `POST /internal/v1/chain-events` answers 422 to the
+  bridge's Track F kinds (`MarketsOpened`, `MarketsSettled`; 3 per match in `bridge.log` as `event_refused`): the
+  gateway build R5 uses predates them. Accept them (or ack unknown kinds with 200 and ignore) so market state reaches
+  the views and frames. Verified fix for R-9 the same batch: 0 top-up retries after both matches settled.

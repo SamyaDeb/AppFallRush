@@ -233,7 +233,7 @@ Akash raised the Anthropic usage limit and approved the spend (FIN-07: $15/day, 
 `~/Downloads/fin-c1-llm` off `arena` 77bbdc3. Tooling `82c439b` (`match --world`, `realchain/c1-local.sh` +
 `c1-batch.sh`, `realchain/gate-agent.mjs`), gateway lobby fix `47d9524`; evidence in `docs/proof/a5/c1/` (SHA256SUMS;
 transcripts scanned for every env / keypair value and `sk-ant-`: clean). Circuit breaker and the spend ledger on
-throughout. (`arena-w5`'s own unmerged §13, the 16-match real-chain A/B, is not in this tree.)
+throughout. (`arena-w5`'s 16-match real-chain A/B, its own §13 there, is §14 below.)
 
 **Spend:** ledger total **$11.10** (all of C1, one UTC day, includes the aborted batch). Inside $15/day and $30.
 
@@ -293,3 +293,26 @@ once on the two pool arenas; 0 gateway alerts, `arena_p0_total 0`; heavy lock ta
   skill harness stopped. The lobby now stays visible (closing, joins refused) until the world exists; cargo test green.
   The same first batch also met 429s (it ran beside the quality run) and was aborted; the numbers above are the
   re-run alone.
+
+## 14. Real-chain LLM vs AUTO (branch `arena-w5`) — results when stopped (2026-11-28 05:3x IST, stopped on Akash's request)
+
+16 completed in-match A/B matches on the local real chain (`docs/proof/a5/realchain-ab-16-analysis.json`; raw per-match
+JSON in `services/house-agents/runs/realchain/`, gitignored). Each match: 12 house seats, 6 on the LLM (real tiers),
+6 on AUTO, arms alternating by roster slot and swapped every other match; real-time pacing; 12.7–17.1 min per match.
+
+| Set | Matches | LLM share of rounds survived (0.5 = no edge) | > half | Champions (even) | Sign test p | AUTO in LLM seats |
+|---|---|---|---|---|---|---|
+| all | 16 | mean 0.527, median 0.529 | 9 (1 tie) | 5 / 8 | 0.61 | 7.2 % |
+| without batch ab2x5 (API outage) | 14 | mean 0.543, median 0.531 | 8 (1 tie) | 5 / 7 | 0.58 | 0.29 % |
+
+- **Verdict, honestly:** a small lean toward the LLM on rounds survived, **not significant** at 14–16 matches, and the
+  LLM arm wins **fewer** championships than an even split. "The LLM beats or ties AUTO": tie, not a demonstrated win.
+- **AUTO rate:** 0.29 % when the API is healthy (21 timeouts + a handful of errors in 8,282 LLM decisions) — bar
+  < 10 % ✓. Batch ab2x5 (≈ 23:29Z) hit a burst of API connection errors (no HTTP status); the circuit breaker paused
+  the LLM for 2 min at a time (no hammering) and those seats played AUTO (labelled) — 659 of the 683 fallbacks.
+- **Latency on the real chain:** LLM decision p50 1.97 s, p95 2.86 s, max 5.42 s (8,282 decisions; 12 LLM seats over
+  2 parallel matches) — p95 < 6 s ✓. Early out: 0 / 16 ✓. Gateway alerts: 0.
+- **Not finished:** the series was planned at 40 matches (stopped at 16; batch 6 lost to a transient devnet RPC error
+  while the stack cloned its read-only programs, now retried). To resume: `bash services/house-agents/realchain/ab-series.sh <n>`.
+- **Spend:** ledger total for the run ≈ $13 (≈ $0.55 per A/B match on the real tiers; the Professor's Sonnet seats are
+  most of it), inside the $15/day cap.
