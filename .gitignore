@@ -89,3 +89,6 @@ client-unity/.utmp/
 
 # ---- R5 runs: the throwaway house claim keypair (scripts/a4-r5.sh, FIN-01) ----
 docs/proof/a4/r5/*/scratch/
+
+# ---- raw demo-shoot footage (559 MB 3D take is over GitHub's 100 MB limit; keep locally) ----
+docs/media/demo-shoot/
